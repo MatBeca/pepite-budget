@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.2.2';
+const VERSION = 'v1.2.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -441,9 +441,14 @@ function rituelStep(k) {
 }
 async function rituelDo(k, step, val = true) {
   const up = {};
-  if (step === 'epargne' && val === true && F.reglages.virement) {
-    await addDoc(col('operations'), { sens: 'epargne', montant: F.reglages.virement, categorie: 'epargne', date: today(), note: 'Virement du jour de paie', auteur: user.uid, creeLe: Date.now(), via: 'rituel' });
-    up.epargne = increment(F.reglages.virement);
+  if (step === 'epargne' && val === true) {
+    const v = sheet?.vir != null ? parseEuro(sheet.vir) : F.reglages.virement;
+    if (v == null) { flash('Montant invalide'); return; }
+    if (v !== F.reglages.virement) up['reglages.virement'] = v;
+    if (v) {
+      await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: today(), note: 'Virement du jour de paie', auteur: user.uid, creeLe: Date.now(), via: 'rituel' });
+      up.epargne = increment(v);
+    }
   }
   if (step === 'poche' && val === true) {
     const next = B.cycleOf(k, F.reglages.jourPaie, F.reglages.cycle).next;
@@ -754,7 +759,7 @@ ${b.n ? `<section class="card"><h4>Le cycle précédent</h4><dl class="calc">${[
 <div class="say">${MASCOT('ravie', 'hm', 'coin')}<p>Quatre gestes, deux minutes. C'est le moment de vous payer en premier.</p></div>
 <ol class="rsteps">
 ${s(0, r.avantInscription ? 'Paie reçue (déjà comprise dans votre solde de départ)' : 'Paie reçue', '', '')}
-${s(1, `Virer ${eu(F.reglages.virement || 0)} vers votre épargne`, `<p class="soft small">Faites le virement dans votre appli bancaire, puis revenez cocher. ${paie ? `Paie reçue : ${eu(paie.montant)}.` : ''}</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne">C'est fait</button><button class="btn ghost sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button></div>`)}
+${s(1, 'Virer vers votre épargne', `<label class="ritvir">Montant viré<span class="amt"><input inputmode="decimal" data-f="sheet.vir" value="${esc(sheet.vir ?? inEuro(F.reglages.virement || 0))}"><b>€</b></span></label><p class="soft small">Faites le virement dans votre appli bancaire, puis revenez cocher. Si vous changez le montant, il deviendra votre virement habituel. ${paie ? `Paie reçue : ${eu(paie.montant)}.` : ''}</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne">C'est fait</button><button class="btn ghost sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button></div>`)}
 ${s(2, 'Vérifier les prélèvements du cycle', `<ul class="prel">${prel.map(p => `<li><span>${esc(p.r.libelle)} <small class="soft">${dShort(p.d)}</small></span>${money(p.r.montant)}</li>`).join('') || '<li class="soft">Aucun prélèvement prévu.</li>'}</ul><p class="small">Total : <b>${eu(prel.reduce((a, p) => a + p.r.montant, 0))}</b>. Gardez cette somme sur le compte courant.</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="prelev">J'ai vérifié</button></div>`)}
 ${s(3, 'L\'argent de poche des enfants', poche.length ? `<p class="soft small">${poche.map(x => `${esc(x.libelle)} : ${eu(x.montant)}`).join(', ')}</p>` : `<p class="soft small">Aucun argent de poche prévu. Vous pouvez l'ajouter dans Réglages, comme opération régulière de la catégorie Enfants dont le nom contient « poche ».</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="poche">${poche.length ? 'C\'est versé' : 'Terminer'}</button></div>`)}
 </ol></div>`;
