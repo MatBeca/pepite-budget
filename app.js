@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.8';
+const VERSION = 'v1.0.9';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -216,14 +216,15 @@ const CHARGES = [
   { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true }
 ];
 const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne', 'Assistant IA', 'Presse', 'Salle de sport', 'Box TV', 'Jeux vidéo', 'Applis', 'Dons mensuels'];
+const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
 const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
-  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], kids: false, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
+  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], kids: false, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
 }
 // Le brouillon du premier lancement est gardé sur le téléphone : une mise à jour ou un rechargement ne l'efface pas.
 const obKey = () => 'pb-ob-' + (user?.uid || '');
 function saveOb() { if (ob && user) ls.set(obKey(), JSON.stringify({ ...ob, err: '' })); }
-function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [] } : null; } catch (e) { return null; } }
+function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [], rin: o.rin || [] } : null; } catch (e) { return null; } }
 // Argent de poche repris de l'appli enfants : paie hebdomadaire de chaque enfant, ramenée au mois.
 const pocheMois = () => Math.round((KIDS || []).reduce((s, k) => s + k.weekly * 100, 0) * 52 / 12);
 const pocheTxt = () => (KIDS || []).map(k => `${esc(k.name)} ${eu(Math.round(k.weekly * 100))}`).join(', ');
@@ -233,7 +234,7 @@ function syncPoche() {
   if (r && r.montant !== m) updateDoc(doc(col('recurrences'), r.id), { montant: m }).catch(() => {});
 }
 function obNums() {
-  const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0);
+  const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0) + (ob.rin || []).reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
   const fixes = CHARGES.filter(c => ob.ch[c.k].on && (!c.kid || ob.kids)).reduce((s, c) => s + (c.k === 'poche' && KIDS?.length ? pocheMois() : parseEuro(ob.ch[c.k].m) || 0), 0) + ob.extra.reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
   return { rev, fixes };
 }
@@ -261,6 +262,7 @@ async function finishOb() {
   const add = r => b.set(doc(col('recurrences')), { actif: true, frequence: 'mensuelle', creeLe: now, ...r });
   if (parseEuro(ob.paie)) add({ libelle: 'Salaire', sens: 'entree', montant: parseEuro(ob.paie), categorie: 'salaire', jour, estPaie: true });
   if (parseEuro(ob.paie2)) add({ libelle: 'Second revenu', sens: 'entree', montant: parseEuro(ob.paie2), categorie: 'salaire', jour: Math.min(31, Math.max(1, parseInt(ob.jour2, 10) || jour)), estPaie: false });
+  for (const x of ob.rin || []) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS_IN[x.cat]?.label || 'Revenu', sens: 'entree', montant: parseEuro(x.m), categorie: x.cat || 'autre', jour: Math.min(31, Math.max(1, parseInt(x.j, 10) || 1)), estPaie: false });
   for (const c of CHARGES) { const v = ob.ch[c.k]; if (c.kid && !ob.kids) continue;
     if (c.k === 'poche' && KIDS?.length) { if (v.on) add({ libelle: 'Argent de poche (C\'est Pépite)', sens: 'sortie', montant: pocheMois(), categorie: 'enfants', jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || jour)), lienPepite: true }); continue; }
     if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
@@ -523,7 +525,10 @@ function obView() {
   let body = '';
   if (s === 0) body = head('Vos revenus', 'Commençons par ce qui rentre chaque mois. Des montants approximatifs suffisent, vous pourrez les ajuster.') +
     `<div class="card"><label>Salaire net mensuel${amt('paie', ob.paie)}</label><label>Versé le<select data-f="ob.jour">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === ob.jour ? 'selected' : ''}>${i + 1}</option>`).join('')}</select><span class="soft small">du mois</span></label>
-<label>Un second revenu dans le foyer ? (facultatif)${amt('paie2', ob.paie2)}</label>${ob.paie2 ? `<label>Versé le<select data-f="ob.jour2">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === ob.jour2 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>` : ''}</div>`;
+<label>Un second salaire dans le foyer ? (facultatif)${amt('paie2', ob.paie2)}</label>${ob.paie2 ? `<label>Versé le<select data-f="ob.jour2">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === ob.jour2 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>` : ''}</div>
+<div class="card chlist"><h3>Autres rentrées régulières</h3><p class="soft small">Loyers perçus, allocations familiales, pension, rente… Tout ce qui arrive chaque mois.</p>
+${ob.rin.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.rin.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. loyer Pinel)" maxlength="60"><button class="iconbtn" data-act="obrdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`rin.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.rin.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.rin.${i}.cat">${RCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS_IN[k].ic} ${B.CATS_IN[k].label}</option>`).join('')}</select></div>`).join('')}
+<div class="pills">${[['loyers', 'Loyers perçus'], ['allocations', 'Allocations'], ['autre', 'Autre rentrée']].map(([k, l]) => `<button class="pill" data-act="obradd" data-c="${k}">+ ${l}</button>`).join('')}</div></div>`;
   if (s === 1) body = head('Vos charges fixes', 'Cochez ce que vous payez chaque mois et indiquez le montant. Chaque charge devient une opération régulière.') +
     `<div class="card chlist">${CHARGES.filter(c => !c.kid).map(chLine).join('')}
 ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.extra.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. second crédit immobilier)" maxlength="60"><button class="iconbtn" data-act="obxdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`extra.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.extra.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.extra.${i}.cat">${XCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select></div>`).join('')}
@@ -746,6 +751,8 @@ const ACT = {
   // premier lancement
   obnext: () => { ob.err = ''; if (ob.step === 3) return finishOb(); if (ob.step === 2 && !ob.rep) ob.rep = obDefaultRep(); ob.step++; scrollTo(0, 0); },
   obback: () => { ob.step = Math.max(0, ob.step - 1); },
+  obradd: el => { const c = el.dataset.c; ob.rin.push({ l: c === 'autre' ? '' : B.CATS_IN[c].label, m: '', j: '5', cat: c }); },
+  obrdel: el => { ob.rin.splice(Number(el.dataset.i), 1); },
   obxadd: () => { ob.extra.push({ l: '', m: '', j: '1', cat: 'logement' }); },
   obxdel: el => { ob.extra.splice(Number(el.dataset.i), 1); },
   rep: el => { ob.rep = ob.rep || obDefaultRep(); const k = el.dataset.k; ob.rep[k] = Math.max(0, Math.min(100, ob.rep[k] + Number(el.dataset.d))); },
