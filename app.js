@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.4.3';
+const VERSION = 'v1.4.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -624,7 +624,9 @@ function histView() {
   const tabs = `<div class="tabs2"><button data-act="htab" data-v="ops" aria-pressed="${histTab === 'ops'}">Opérations</button><button data-act="htab" data-v="bilans" aria-pressed="${histTab === 'bilans'}">Bilans</button></div>`;
   if (histTab === 'bilans') {
     const t = targets();
-    return `${topbar()}<main class="view"><h2>Historique</h2>${tabs}${cyclesPasses().map((b, i) => `<section class="card"><h3>${i === 0 ? 'Cycle en cours' : `Du ${dShort(b.start)} au ${dShort(B.addDays(b.next, -1))}`}</h3>
+    const moy = moyennes();
+    const moyCard = moy ? `<section class="card"><h3>En moyenne par mois</h3><p class="soft small">Sur ${moy._n > 1 ? `vos ${moy._n} derniers cycles complets` : 'votre dernier cycle complet'}, prélèvements compris.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers, bud = (F.reglages.budgetsCat || {})[k]; return `<div><dt>${c.ic} ${c.label}</dt><dd>${money(v, '', true)}${bud ? `<small class="soft"> / ${eu(bud, true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : '<section class="card"><h3>En moyenne par mois</h3><p class="soft">Disponible après votre premier cycle complet, de paie à paie.</p></section>';
+    return `${topbar()}<main class="view"><h2>Historique</h2>${tabs}${moyCard}${cyclesPasses().map((b, i) => `<section class="card"><h3>${i === 0 ? 'Cycle en cours' : `Du ${dShort(b.start)} au ${dShort(B.addDays(b.next, -1))}`}</h3>
 <dl class="calc"><div><dt>Rentrées</dt><dd class="g">+${money(b.ent)}</dd></div>${['essentiel', 'plaisir'].map(e => `<div><dt>${B.ENV[e].label}</dt><dd>${money(b.dep[e])} <small class="soft">/ ${eu(t[e], true)}</small></dd></div>`).join('')}<div><dt>Mis de côté</dt><dd class="g">${money(b.ep)}</dd></div><div><dt>Rituel du jour de paie</dt><dd>${rituelOf(b.start).fait ? 'fait' : 'pas encore'}</dd></div></dl></section>`).join('')}</main>${tabbar()}`;
   }
   const q = filt.q.trim().toLowerCase();
@@ -843,17 +845,32 @@ ${vie != null && eng < rev * e.avenir / 100 && floor10(rev - fixes - vie) > virP
 }
 
 // Détail d'une enveloppe sur le cycle en cours. Avenir : comment se construit l'épargne du mois.
+// Dépense moyenne par catégorie sur les derniers cycles complets (jusqu'à 6). null tant qu'aucun cycle n'est complet.
+function moyennes() {
+  const debut = B.key(new Date(F.creeLe || Date.now()));
+  const cs = cyclesPasses(7).slice(1).filter(c => c.start >= debut);
+  if (!cs.length) return null;
+  const t = {};
+  for (const c of cs) for (const o of OPS) if (o.date >= c.start && o.date < c.next && o.sens === 'sortie' && o.categorie !== 'ajustement') t[o.categorie] = (t[o.categorie] || 0) + o.montant;
+  for (const k in t) t[k] = Math.round(t[k] / cs.length);
+  t._n = cs.length;
+  return t;
+}
 function envDetailSheet(e) {
   const c = curCycle(), t = targets(), ops = OPS.filter(o => o.date >= c.start && o.date < c.next && B.envOf(o, envMap()) === e);
   const head = `<div class="sheet"><header><h3>${B.ENV[e].label}</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>`;
   if (e !== 'avenir') {
     const byCat = {};
     for (const o of ops) byCat[o.categorie] = (byCat[o.categorie] || 0) + o.montant;
+    const moy0 = moyennes() || {};
+    for (const k of Object.keys(moy0)) if (k !== '_n' && !(k in byCat) && B.CATS[k] && (envMap()[k] || B.CATS[k].env) === e) byCat[k] = 0;
     for (const [k, v] of Object.entries(F.reglages.budgetsCat || {})) if (v && !(k in byCat) && (envMap()[k] || (B.CATS[k] || {}).env) === e) byCat[k] = 0;
     const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
     const dep = rows.reduce((x, [, v]) => x + v, 0);
+    const moy = moyennes();
     return head + `<p class="soft">${ENVD[e]}. Prévu ce cycle : <b>${eu(t[e], true)}</b> (${F.reglages.repartition[e]} % de vos revenus).</p>
-<dl class="calc">${rows.map(([k, v]) => { const bud = (F.reglages.budgetsCat || {})[k]; return `<div><dt>${(B.CATS[k] || B.CATS.divers).ic} ${(B.CATS[k] || B.CATS.divers).label}${bud ? `<div class="gauge mini${v > bud ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i></div>` : ''}</dt><dd>${money(v)}${bud ? `<small class="soft"> / ${eu(bud, true)}</small>` : ''}</dd></div>`; }).join('') || '<div><dt>Rien pour l\'instant</dt><dd></dd></div>'}<div><dt><b>Dépensé</b></dt><dd><b>${money(dep)}</b></dd></div><div><dt>Reste</dt><dd class="${dep > t[e] ? 'err' : 'g'}">${money(t[e] - dep)}</dd></div></dl></div>`;
+<p class="soft small">${moy ? `« moy. » : moyenne par mois sur vos ${moy._n > 1 ? `${moy._n} derniers cycles complets` : 'dernier cycle complet'}.` : 'La moyenne par mois apparaîtra après votre premier cycle complet.'}</p>
+<dl class="calc">${rows.map(([k, v]) => { const bud = (F.reglages.budgetsCat || {})[k]; return `<div><dt>${(B.CATS[k] || B.CATS.divers).ic} ${(B.CATS[k] || B.CATS.divers).label}${bud ? `<div class="gauge mini${v > bud ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i></div>` : ''}</dt><dd>${money(v)}${bud ? `<small class="soft"> / ${eu(bud, true)}</small>` : ''}${moy && moy[k] != null ? `<small class="moy">moy. ${eu(moy[k], true)}</small>` : ''}</dd></div>`; }).join('') || '<div><dt>Rien pour l\'instant</dt><dd></dd></div>'}<div><dt><b>Dépensé</b></dt><dd><b>${money(dep)}</b></dd></div><div><dt>Reste</dt><dd class="${dep > t[e] ? 'err' : 'g'}">${money(t[e] - dep)}</dd></div></dl></div>`;
   }
   const engs = RECS.filter(r => r.sens === 'sortie' && r.actif !== false && AVENIR_CATS.includes(r.categorie));
   const vir = F.reglages.virement || 0, rit = rituelOf(c.start), fait = rit.epargne === true, saute = rit.epargne === 'skip';
