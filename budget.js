@@ -326,3 +326,32 @@ export const FAMILLES = {
 };
 export const EPARGNE_CATS = Object.keys(FAMILLES);
 export const estEpargne = r => r.sens === 'sortie' && EPARGNE_CATS.includes(r.categorie);
+
+/* ---------- diagnostic détaillé : repères courants, indicateur par indicateur ---------- */
+// Montants mensuels en centimes. Renvoie les indicateurs dans l'ordre de priorité, avec leur niveau et les chiffres utiles.
+export const PRIORITE = ['plan', 'decouvert', 'endettement', 'coussin', 'ordre', 'epargne', 'logement', 'essentiels', 'plaisir', 'crypto', 'diversif'];
+export function avis(x) {
+  const rev = x.rev || 0, pc = a => rev > 0 ? Math.round(a / rev * 1000) / 10 : null, r10 = c => Math.ceil(c / 1000) * 1000;
+  const out = [];
+  out.push({ id: 'plan', niv: x.libre < 0 ? 'rouge' : 'vert', libre: x.libre, manque: Math.max(0, -x.libre) });
+  if (x.decouvert != null) out.push({ id: 'decouvert', v: x.decouvert, niv: x.decouvert === 0 ? 'vert' : x.decouvert === 1 ? 'orange' : 'rouge' });
+  const endet = x.credits == null ? null : pc(x.credits);
+  out.push({ id: 'endettement', v: endet, niv: niveau(endet, 30, 35, false), exces: endet == null ? 0 : Math.max(0, r10(x.credits - rev * 0.35)) });
+  const mois = x.besoin > 0 ? Math.floor(x.coussin / x.besoin * 10) / 10 : null, cible = (x.moisCoussin || 3) * (x.besoin || 0);
+  const manqueC = Math.max(0, cible - (x.coussin || 0));
+  out.push({ id: 'coussin', v: mois, niv: niveau(mois, x.moisCoussin || 3, 1), manque: manqueC, delai: x.prec > 0 && manqueC > 0 ? Math.ceil(manqueC / x.prec) : null });
+  const coussinOk = mois != null && mois >= (x.moisCoussin || 3);
+  out.push({ id: 'ordre', niv: !coussinOk && x.placRisque > 0 ? 'orange' : 'vert', coussinOk, placRisque: x.placRisque, redir: Math.min(x.placRisque || 0, r10(Math.max(5000, manqueC / 6))) });
+  const ep = pc(x.epTot);
+  out.push({ id: 'epargne', v: ep, niv: niveau(ep, 20, 10), manque: Math.max(0, r10(rev * 0.2 - x.epTot)) });
+  if (x.logement > 0) { const lg = pc(x.logement); out.push({ id: 'logement', v: lg, niv: niveau(lg, 33, 40, false) }); }
+  const ess = pc(x.essentiels);
+  out.push({ id: 'essentiels', v: ess, niv: niveau(ess, 50, 60, false), exces: Math.max(0, r10(x.essentiels - rev * 0.5)) });
+  const pl = pc(x.plaisir);
+  out.push({ id: 'plaisir', v: pl, niv: pl == null ? null : pl <= 30 ? 'vert' : 'orange', exces: Math.max(0, r10(x.plaisir - rev * 0.3)) });
+  if (x.crypto > 0 && x.epTot > 0) { const c = Math.round(x.crypto / x.epTot * 1000) / 10; out.push({ id: 'crypto', v: c, niv: niveau(c, 10, 20, false), exces: Math.max(0, r10(x.crypto - x.epTot * 0.1)) }); }
+  if (x.plac >= 20000 && x.famMax) { const d = Math.round(x.famMax.v / x.plac * 100); out.push({ id: 'diversif', v: d, fam: x.famMax.k, niv: d > 70 ? 'orange' : 'vert' }); }
+  return out;
+}
+// Les trois priorités : d'abord le rouge, puis l'orange, dans l'ordre de PRIORITE.
+export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv === 'orange').sort((p, q) => (p.niv === q.niv ? 0 : p.niv === 'rouge' ? -1 : 1) || PRIORITE.indexOf(p.id) - PRIORITE.indexOf(q.id)).slice(0, n);

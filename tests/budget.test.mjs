@@ -97,4 +97,12 @@ assert.equal(ci.budget, 24000); assert.equal(ci.parJour, 8000);
 // Inscription le 22 : une dépense du 5 (avant l'inscription) ne vient pas creuser le quotidien compté sur 9 jours
 const cp = B.chiffreDuMois({ rev: 600000, prel: 270000, epargne: 90000, ops: [{ sens: 'sortie', montant: 60000, categorie: 'courses', date: '2026-11-05' }, { sens: 'sortie', montant: 3000, categorie: 'courses', date: '2026-11-23' }], today: '2026-11-28', depuis: '2026-11-22' });
 assert.equal(cp.budget, 72000); assert.equal(cp.depenses, 3000); assert.equal(cp.reste, 69000);
+// Avis détaillé : 6 000 € de revenus, 2 400 € de crédits, coussin de 3 000 € pour 3 500 € de besoin, 400 € de crypto sur 1 000 € mis de côté
+const av = B.avis({ rev: 600000, libre: 20000, decouvert: 0, credits: 240000, coussin: 300000, besoin: 350000, moisCoussin: 3, prec: 20000, placRisque: 80000, epTot: 100000, logement: 180000, essentiels: 330000, plaisir: 90000, crypto: 40000, plac: 80000, famMax: { k: 'crypto', v: 40000 } });
+const nv = Object.fromEntries(av.map(i => [i.id, i.niv]));
+assert.deepEqual(nv, { plan: 'vert', decouvert: 'vert', endettement: 'rouge', coussin: 'rouge', ordre: 'orange', epargne: 'orange', logement: 'vert', essentiels: 'orange', plaisir: 'vert', crypto: 'rouge', diversif: 'vert' });
+assert.equal(av.find(i => i.id === 'endettement').exces, 30000);
+assert.equal(av.find(i => i.id === 'coussin').manque, 750000); assert.equal(av.find(i => i.id === 'coussin').delai, 38);
+assert.equal(av.find(i => i.id === 'epargne').manque, 20000);
+assert.deepEqual(B.priorites(av).map(i => i.id), ['endettement', 'coussin', 'crypto']);
 console.log('ok, tous les tests passent');

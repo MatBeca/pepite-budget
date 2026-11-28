@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.7.0';
+const VERSION = 'v2.8.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -54,7 +54,7 @@ const MASCOT = (expr = 'contente', cls = '', pose, vb = 'full') => {
 let auth, db, user = null, authReady = false;
 let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [], opsOk = false, recsOk = false;
 let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
-let view = 'home', planSel = null, sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '' };
+let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
 let ob = null, padS = null, arm = null, showCalc = false;
 let theme = ls.get('pb-theme', 'light'), discret = ls.get('pb-discret', '0') === '1', reveal = false, revealT = null;
@@ -170,7 +170,8 @@ const calc = () => calcDe(curMois(), today());
 // Bilan d'un mois terminé, comme s'il était le dernier jour du mois.
 const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
 const points = () => F.points || {};
-const besoin = () => B.besoinMensuel(F, RECS);
+// Dépenses essentielles d'un mois : charges hors plaisir et quotidien essentiel (sans l'épargne).
+const besoin = () => { const t = diagIn(); return t.prelEss + t.quotEss; };
 const epargne = () => F.epargne || 0;
 
 /* ---------- l'escalier ---------- */
@@ -183,7 +184,7 @@ function marches() {
       { id: 'revenus', t: 'Renseigner ce qui rentre', auto: RECS.some(r => r.sens === 'entree') },
       { id: 'charges', t: 'Renseigner ce qui part tout seul', auto: RECS.some(r => r.sens === 'sortie') },
       { id: 'quot', t: 'Estimer votre quotidien, poste par poste', auto: Object.keys(F.reglages.budgetsCat || {}).length > 0 },
-      { id: 'objectif', t: 'Choisir votre objectif d\'épargne', auto: !!F.reglages.profil },
+      { id: 'objectif', t: 'Lire votre diagnostic', auto: !!ls.get('pb-santevu', '') },
       { id: 'sept', t: 'Noter vos dépenses 7 jours d\'affilée (un jour sans dépense compte, s\'il est déclaré)', auto: serie >= 7, prog: `${Math.min(serie, 7)} / 7` },
       { id: 'abos', t: 'Faire le tour de vos abonnements', manual: 'abos' }
     ] },
@@ -218,7 +219,7 @@ const PEPS = [
   ['Débuts', [
     ['premiere', 'paie1', 'Premier pas', 'Noter une première dépense'],
     ['plan', 'tout', 'Plan prêt', 'Renseigner ce qui rentre, ce qui part tout seul et son quotidien'],
-    ['objectif', 'proj2', 'Cap fixé', 'Choisir son objectif d\'épargne'],
+    ['objectif', 'proj2', 'Moitié au vert', 'Avoir au moins la moitié des indicateurs de son diagnostic au vert'],
     ['guide', 'cinq', 'Mode d\'emploi', 'Suivre la visite guidée jusqu\'au bout'],
     ['calcul', 'de10', 'Tout compris', 'Afficher le détail de ce que vous pouvez dépenser'],
     ['installe', 'six', 'À portée de main', 'Installer l\'appli sur l\'écran d\'accueil']]],
@@ -275,10 +276,10 @@ const PEPS = [
     ['ep6m', 'p50', 'Six mois', 'Six mois de dépenses essentielles de côté'],
     ['ep10000', 'cap5', 'Dix mille', 'Avoir 10 000 € d\'épargne disponible'],
     ['ep20000', 'p150', 'Vingt mille', 'Avoir 20 000 € d\'épargne disponible']]],
-  ['Santé financière', [
-    ['sante', 'de100', 'Bilan fait', 'Ouvrir son bilan de santé financière'],
+  ['Diagnostic', [
+    ['sante', 'de100', 'Bilan fait', 'Ouvrir son diagnostic'],
     ['endet', 'proj5', 'Sous la barre', 'Un taux d\'endettement sous 30 %'],
-    ['vert5', 'proj3', 'Tout au vert', 'Les 5 feux de sa santé financière au vert']]],
+    ['vert5', 'proj3', 'Tout au vert', 'Tous les indicateurs de son diagnostic au vert']]],
   ['Savoir et famille', [
     ['fiche', 'lecon3', 'Bien informé', 'Lire la fiche sur l\'épargne de précaution'],
     ['familles', 'bonus50', 'Curieux', 'Lire la fiche des familles de placement'],
@@ -310,10 +311,10 @@ function pepCheck() {
     fiche: !!((E.m3 || {}).actions || {}).fiche, poche: RECS.some(r => r.lienPepite), installe: standalone()
   };
   const L = lignesEp(), plac = L.filter(r => !B.FAMILLES[r.categorie].precaution), rev = B.revenusMensuels(RECS), epm = epPlan();
-  const pts = Object.entries(points()).sort(), faitsP = pts.filter(([, x]) => x.fait), sd = santeData().x, j0 = (F.jours0 || []).length;
+  const pts = Object.entries(points()).sort(), faitsP = pts.filter(([, x]) => x.fait), sd = avisData().x.filter(i => i.niv), j0 = (F.jours0 || []).length;
   Object.assign(c, {
     plan: RECS.some(r => r.sens === 'entree') && RECS.some(r => r.sens === 'sortie' && !B.estEpargne(r)) && Object.keys(F.reglages.budgetsCat || {}).length > 0,
-    objectif: !!F.reglages.profil, guide: ls.get('pb-guide3', '') === '1', calcul: !!ls.get('pb-calcvu', ''),
+    objectif: sd.filter(i => i.niv === 'vert').length * 2 >= sd.length, guide: ls.get('pb-guide3', '') === '1', calcul: !!ls.get('pb-calcvu', ''),
     z5: j0 >= 5, z20: j0 >= 20, s60: serie >= 60, s100: serie >= 100, n500: manual.length >= 500, n1000: manual.length >= 1000,
     auto: L.some(isAuto), rit24: es >= 24,
     precaution: L.some(r => B.FAMILLES[r.categorie].precaution), placement1: plac.length > 0, diversif: new Set(plac.map(r => r.categorie)).size >= 3,
@@ -321,7 +322,7 @@ function pepCheck() {
     point1: faitsP.length >= 1, point12: faitsP.length >= 12, vert3: pts.length >= 3 && pts.slice(-3).every(([, x]) => x.vert === true),
     sobre: done.some(x => x.b.budget > 0 && x.b.reste >= x.b.budget * 0.1), six: done.length >= 6 && done.slice(0, 6).every(x => x.b.reste >= 0),
     ajuste: pts.some(([, x]) => x.ajuste), bonus: pts.some(([, x]) => x.bonus),
-    sante: !!ls.get('pb-santevu', ''), endet: sd[1].v != null && sd[1].v < 30, vert5: sd.every(i => i.niv === 'vert'),
+    sante: !!ls.get('pb-santevu', ''), endet: sd.some(i => i.id === 'endettement' && i.v != null && i.v < 30), vert5: sd.length > 0 && sd.every(i => i.niv === 'vert'),
     ep20000: ep >= 2000000, familles: !!ls.get('pb-famvu', '')
   });
   const have = { ...(F.pepites || {}) };
@@ -421,19 +422,15 @@ function obDefaultRep() {
   return { essentiel: ess, plaisir: Math.max(0, 100 - ess - av), avenir: av };
 }
 
-function obChoisir(id) {
-  const d = B.diagnostic(obDiagIn()), p = d.profils.find(x => x.id === id) || d.profils[0];
-  ob.prof = p.id; ob.rep = B.repartitionPour(d, p.pct); ob.vir = inEuro(p.vir) || '0';
-}
 async function finishOb() {
-  const rep = ob.rep || obDefaultRep(), vir = parseEuro(ob.vir) || 0;
+  const rep = ob.rep || obDefaultRep();
   const jour = Math.min(31, Math.max(1, parseInt(ob.jour, 10) || 5));
   if (!ob.ok) { ob.err = 'Merci d\'accepter la politique de confidentialité pour continuer.'; return render(); }
   const now = Date.now(), b = writeBatch(db);
   b.set(fRef(), {
     membres: [user.uid], familleEnfants: '', creeLe: now, version: VERSION,
     consentement: { date: now, version: PRIVACY_VERSION },
-    reglages: { jourPaie: jour, cycle: 'paie', profil: ob.prof || null, repartition: rep, moisCoussin: 3, virement: 0, epV2: true, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus() },
+    reglages: { jourPaie: jour, cycle: 'paie', repartition: rep, moisCoussin: 3, virement: 0, epV2: true, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus() },
     ancrage: { solde: 0, ts: now },
     epargne: parseEuro(ob.ep) || 0, escalier: {}, statsOff: false
   });
@@ -446,7 +443,6 @@ async function finishOb() {
     if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
   const jx = j => Math.min(31, Math.max(1, parseInt(j, 10) || jour));
   for (const x of ob.pl) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Épargne', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'placement', jour: jx(x.j), manuel: !x.auto });
-  if (vir) add({ libelle: 'Épargne de précaution', sens: 'sortie', montant: vir, categorie: 'livret', jour, manuel: true });
   for (const x of ob.extra) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Charge', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'divers', jour: Math.min(31, Math.max(1, parseInt(x.j, 10) || 1)) });
   try { await b.commit(); ob = null; ls.set(obKey(), ''); sheet = { t: 'bienvenue' }; } catch (e) { console.error(e); ob.err = 'Enregistrement impossible. Vérifiez votre connexion et réessayez.'; }
   render();
@@ -534,24 +530,119 @@ function diagIn() {
   for (const [k, m] of Object.entries(F.reglages.budgetsCat || {})) diagAdd(t, envDe(k), m || 0, true);
   return t;
 }
-const CONSTAT = {
-  essentiel: p => p <= 50 ? 'dans le repère' : p <= 60 ? 'un peu au-dessus du repère' : 'lourd : c\'est là que se joue votre marge',
-  plaisir: p => p <= 30 ? 'dans le repère' : 'au-dessus du repère : c\'est le poste le plus facile à ajuster'
+/* ---------- mon diagnostic : repères courants, indicateur par indicateur ---------- */
+const LOGEMENTS = [['locataire', 'Locataire'], ['credit', 'Propriétaire avec crédit'], ['proprio', 'Propriétaire sans crédit'], ['gratuit', 'Logé gratuitement']];
+const nb = v => String(v).replace('.', ',');
+const estLog = s => s.categorie === 'logement' && !/copro|charge|syndic/i.test(s.libelle || '');
+// sorties : [{ categorie, libelle, m }] par mois ; budgets : quotidien par poste.
+function avisCalc({ rev, sorties, budgets = {}, coussin = 0, besoin: bes = null, moisCoussin = 3, lg = null, dec = null }) {
+  const isEp = x => B.EPARGNE_CATS.includes(x.categorie), env = k => envDe(k);
+  const ch = sorties.filter(x => !isEp(x)), eps = sorties.filter(isEp);
+  const S = (A, f = () => true) => A.filter(f).reduce((t, x) => t + (x.m || 0), 0);
+  const lgQ = ch.some(estLog) && !lg;
+  const estCredit = x => ['remboursement', 'immolocatif'].includes(x.categorie) || (x.categorie === 'assurances' && /cr[ée]dit|emprunt|pr[êe]t/i.test(x.libelle || '')) || (estLog(x) && lg === 'credit');
+  const credits = lgQ ? null : S(ch, estCredit), logement = lg === 'gratuit' ? 0 : S(ch, estLog), creditsHL = S(ch, x => estCredit(x) && !estLog(x));
+  const prelEss = S(ch, x => env(x.categorie) !== 'plaisir'), prelPl = S(ch, x => env(x.categorie) === 'plaisir');
+  const bud = Object.entries(budgets).filter(([k]) => VIECATS.includes(k));
+  const quotEss = bud.filter(([k]) => env(k) !== 'plaisir').reduce((t, [, v]) => t + (v || 0), 0), quotPl = bud.filter(([k]) => env(k) === 'plaisir').reduce((t, [, v]) => t + (v || 0), 0);
+  const prel = S(ch), quot = quotEss + quotPl, epTot = S(eps), prec = S(eps, x => B.FAMILLES[x.categorie].precaution);
+  const fam = {}; for (const x of eps) fam[x.categorie] = (fam[x.categorie] || 0) + x.m;
+  const famP = Object.entries(fam).filter(([k]) => !B.FAMILLES[k].precaution).sort((a, b) => b[1] - a[1]);
+  const libre = rev - prel - quot - epTot, besoinM = bes ?? (prelEss + quotEss);
+  const x = B.avis({ rev, libre, decouvert: dec, credits, coussin, besoin: besoinM, moisCoussin, prec, placRisque: S(eps, y => B.FAMILLES[y.categorie].perte), epTot, logement, essentiels: prelEss + quotEss, plaisir: prelPl + quotPl, crypto: fam.crypto || 0, plac: epTot - prec, famMax: famP.length ? { k: famP[0][0], v: famP[0][1] } : null });
+  return { x, lgQ, rev, logement, creditsHL, autres: prel - logement - creditsHL, prel, quot, epTot, libre, fam, prec, coussin, besoin: besoinM, moisCoussin, ess: prelEss + quotEss, pl: prelPl + quotPl };
+}
+function avisData() {
+  const pts = Object.entries(points()).filter(([, x]) => x.vert != null).sort().slice(-3);
+  return avisCalc({ rev: B.revenusMensuels(RECS), sorties: RECS.filter(r => r.sens === 'sortie' && r.actif !== false).map(r => ({ categorie: r.categorie, libelle: r.libelle, m: B.mensuel(r) })), budgets: F.reglages.budgetsCat || {}, coussin: epargne(), moisCoussin: F.reglages.moisCoussin || 3, lg: F.reglages.logement, dec: pts.length ? pts.filter(([, x]) => x.vert === false).length : null });
+}
+function obAvisData() {
+  const sorties = [];
+  for (const c of CHARGES) { if (c.kid && !ob.kids) continue; const v = ob.ch[c.k]; if (v.on) sorties.push({ categorie: c.cat, libelle: c.l, m: c.k === 'poche' && KIDS?.length ? pocheMois() : parseEuro(v.m) || 0 }); }
+  for (const x of ob.extra) sorties.push({ categorie: x.cat || 'divers', libelle: x.l, m: parseEuro(x.m) || 0 });
+  for (const x of ob.pl) sorties.push({ categorie: x.cat || 'placement', libelle: x.l, m: parseEuro(x.m) || 0 });
+  return avisCalc({ rev: obNums().rev, sorties, budgets: vcToCents(ob.vc), coussin: parseEuro(ob.ep) || 0, lg: ob.lg || null });
+}
+const lvl = n => n === 'vert' ? 'vert' : n === 'orange' ? 'orange' : n === 'rouge' ? 'rouge' : 'gris';
+// Textes : ce que dit le repère, ce que ça veut dire pour vous, ce qu'on peut faire.
+const AV = {
+  plan: { t: 'Votre plan tient-il ?', v: (i) => i.libre >= 0 ? `${eu(i.libre, true)} encore libres chaque mois` : `${eu(i.manque, true)} de trop chaque mois`, rep: 'ce qui sort ne dépasse pas ce qui rentre.',
+    vert: 'Oui : tout ce que vous prévoyez tient dans vos revenus.', rouge: 'Non : vous prévoyez plus que ce que vous gagnez. Le mois finira dans le rouge, ou sur votre épargne.',
+    reco: i => i.niv === 'rouge' ? `Baissez de ${eu(i.manque, true)} par mois vos placements, votre épargne ou votre quotidien.` : '' },
+  decouvert: { t: 'Découvert', v: i => i.v ? `Compte dans le rouge ${i.v > 1 ? `${i.v} fois` : 'une fois'} sur les derniers points du mois` : 'Compte dans le vert à chaque point du mois', rep: 'zéro découvert, car agios et commissions coûtent cher.',
+    vert: 'Rien à signaler.', orange: 'Une fois dans le rouge : à surveiller.', rouge: 'Le rouge revient : c\'est le premier point à régler.',
+    reco: i => i.niv !== 'vert' ? 'Avant d\'épargner plus, visez un mois complet dans le vert : réduisez un temps sorties et achats, et revoyez au point du mois le poste qui a débordé.' : '' },
+  endettement: { t: 'Taux d\'endettement', v: i => i.v == null ? 'Indiquez votre situation de logement plus bas.' : `${nb(i.v)} % de vos revenus partent en crédits`, rep: 'plafond de 35 %, assurance comprise, imposé aux banques par le Haut Conseil de stabilité financière.',
+    vert: 'Vos crédits laissent de la marge : un nouveau projet reste finançable.', orange: 'Vous approchez du plafond : un nouveau crédit serait difficile à obtenir.', rouge: 'Au-dessus de 35 %, une banque refusera en général un nouveau crédit.',
+    reco: i => i.niv === 'rouge' ? `Il faudrait ${eu(i.exces, true)} de mensualités en moins pour repasser sous 35 %. Pistes : changer d'assurance emprunteur (possible à tout moment), rembourser d'abord les crédits à la consommation.` : i.niv === 'orange' ? 'Pas de nouveau crédit pour l\'instant. Une assurance emprunteur moins chère peut faire baisser vos mensualités.' : '' },
+  coussin: { t: 'Épargne de précaution', v: (i, d) => i.v == null ? 'Renseignez vos dépenses pour la calculer.' : `${nb(i.v)} mois de dépenses essentielles de côté (${eu(d.coussin, true)})`, rep: d => `3 à 6 mois de dépenses courantes, selon la plupart des banques et des conseillers. Votre objectif : ${d.moisCoussin} mois, soit ${eu(d.besoin * d.moisCoussin, true)}.`,
+    vert: 'Votre filet de sécurité est en place.', orange: 'C\'est un début : un imprévu un peu lourd vous mettrait en difficulté.', rouge: 'Une panne ou une perte de revenu passerait par le découvert ou par un crédit.',
+    reco: (i, d) => i.manque > 0 ? `Il manque ${eu(i.manque, true)}. ${i.delai ? `Au rythme actuel (${eu(d.prec, true)} par mois), comptez ${i.delai} mois.` : 'Prévoyez une ligne d\'épargne de précaution dans votre plan.'}` : '' },
+  ordre: { t: 'L\'ordre des étapes', v: i => i.coussinOk ? 'Précaution faite : vous pouvez investir' : i.placRisque ? `${eu(i.placRisque, true)} par mois placés avec un risque de perte, précaution incomplète` : 'Pas de placement à risque tant que la précaution n\'est pas faite', rep: 'd\'abord l\'épargne de précaution, ensuite les placements qui peuvent baisser.',
+    vert: 'Vous construisez dans le bon ordre.', orange: 'Si un imprévu tombe, vous pourriez devoir revendre un placement au mauvais moment, voire à perte.',
+    reco: i => i.niv === 'orange' ? `Orientez ${eu(i.redir, true)} par mois de vos placements vers votre épargne de précaution, le temps de la compléter.` : '' },
+  epargne: { t: 'Taux d\'épargne', v: (i, d) => `${nb(i.v ?? 0)} % de vos revenus mis de côté (${eu(d.epTot, true)} par mois)`, rep: '20 % des revenus (règle 50/30/20). Les ménages français épargnent autour de 18 % de leur revenu disponible.',
+    vert: 'Vous mettez de côté autant ou plus que le repère.', orange: 'Un bon rythme pour démarrer.', rouge: 'C\'est trop peu pour faire face aux imprévus et préparer l\'avenir.',
+    reco: (i, d) => i.manque > 0 ? `Pour atteindre 20 % : ${eu(i.manque, true)} de plus par mois. ${d.libre > 0 ? `Vous avez ${eu(d.libre, true)} encore libres : commencez par là.` : 'Cherchez-les d\'abord dans le plaisir et les abonnements.'} Et à chaque hausse de salaire, augmentez votre épargne d'un point.` : '' },
+  logement: { t: 'Logement', v: i => `${nb(i.v)} % de vos revenus pour vous loger`, rep: 'un tiers des revenus au plus.',
+    vert: 'Votre logement pèse raisonnablement.', orange: 'Votre logement pèse lourd : il réduit votre marge pour le reste.', rouge: 'Votre logement absorbe une très grosse part de vos revenus.',
+    reco: i => i.niv !== 'vert' ? 'Difficile à changer vite : gardez-le en tête pour un prochain déménagement ou une renégociation de crédit.' : '' },
+  essentiels: { t: 'Dépenses essentielles', v: i => `${nb(i.v ?? 0)} % de vos revenus`, rep: '50 % au plus (règle 50/30/20) : logement, crédits, énergie, assurances, courses, transport, santé.',
+    vert: 'Vos besoins de base laissent de la place.', orange: 'Les essentiels prennent beaucoup de place.', rouge: 'Les essentiels absorbent la plus grande partie de vos revenus.',
+    reco: i => i.exces > 0 ? `Pour revenir à 50 % : ${eu(i.exces, true)} de moins par mois. Assurances, énergie, box et forfait mobile se renégocient souvent sans rien changer à votre vie.` : '' },
+  plaisir: { t: 'Plaisir', v: i => `${nb(i.v ?? 0)} % de vos revenus`, rep: '30 % au plus (règle 50/30/20) : sorties, loisirs, achats, abonnements.',
+    vert: 'Vous vous faites plaisir sans déborder.', orange: 'Le plaisir déborde un peu.',
+    reco: i => i.exces > 0 ? `${eu(i.exces, true)} de moins par mois pour revenir à 30 %. Commencez par le tour de vos abonnements.` : '' },
+  crypto: { t: 'Crypto-actifs', v: i => `${nb(i.v)} % de ce que vous mettez de côté chaque mois`, rep: 'beaucoup de conseillers recommandent au plus 5 à 10 % de son patrimoine financier, et seulement de l\'argent qu\'on peut se permettre de perdre.',
+    vert: 'Une part mesurée.', orange: 'Une part élevée pour un actif aussi volatil.', rouge: 'Une part très élevée : une chute du marché pèserait lourd sur votre épargne.',
+    reco: i => i.exces > 0 ? `Pour revenir à 10 % : ${eu(i.exces, true)} de moins par mois en crypto, à orienter vers une autre famille.` : '' },
+  diversif: { t: 'Diversification', v: i => `${B.CATS[i.fam].label} : ${i.v} % de vos placements`, rep: 'ne pas mettre tous ses œufs dans le même panier : répartir entre plusieurs familles limite le risque.',
+    vert: 'Vos placements sont répartis.', orange: 'Une seule famille concentre presque tout.',
+    reco: i => i.niv === 'orange' ? 'Pour vos prochains versements, regardez une autre famille. Voir « Les familles de placement ».' : '' }
 };
-function diagHTML(d, sel, act) {
-  const seg = [['Essentiel', d.ess, B.ENV.essentiel.color, d.pct.essentiel, `prélèvements et quotidien · ${CONSTAT.essentiel(d.pct.essentiel)}`],
-    ['Plaisir', d.pl, B.ENV.plaisir.color, d.pct.plaisir, `abonnements, sorties, loisirs · ${CONSTAT.plaisir(d.pct.plaisir)}`],
-    ['Épargne et placements', d.engage, B.ENV.avenir.color, d.pct.avenir, 'ce que vous mettez de côté chaque mois'],
-    [d.reste >= 0 ? 'Pas encore affecté' : 'Manque chaque mois', Math.abs(d.reste), d.reste >= 0 ? 'var(--line)' : 'var(--red)', Math.abs(d.pct.reste), d.reste >= 0 ? 'ce que vous pouvez épargner' : 'vos dépenses dépassent vos revenus']];
-  const etat = p => !p.vir && d.engage && p.etat === 'ok' ? `Ce que vous mettez déjà de côté (${eu(d.engage, true)}) couvre cet objectif.` : p.etat === 'ok' ? `Tenable : il vous reste ${eu(p.marge, true)} de marge par mois.` : p.etat === 'effort' ? `Il faut trouver ${eu(p.manque, true)} par mois, par exemple sur le Plaisir (${eu(d.pl, true)} aujourd'hui).` : `Hors de portée aujourd'hui : il manquerait ${eu(p.manque, true)} par mois.`;
-  return `<div class="card diag"><h3>Où va votre argent</h3><p class="soft small">Sur ${eu(d.rev, true)} de revenus par mois.</p>
-<div class="rbar">${seg.filter(x => x[1] > 0).map(x => `<i style="flex:${x[1]};background:${x[2]}"></i>`).join('')}</div>
-<dl class="calc">${seg.map(([l, v, c, pc, h]) => `<div><dt><span class="dot" style="background:${c}"></span>${l}<small>${h}</small></dt><dd>${money(v, '', true)}<small class="moy">${pc} %</small></dd></div>`).join('')}</dl>
-<p class="soft small">Repère courant : 50 % d'essentiel, 30 % de plaisir, 20 % pour l'avenir. Ce n'est pas une norme, juste un point de comparaison.</p>
-${d.reste < 0 ? `<p class="warn small">Avant toute épargne, il faut retrouver ${eu(-d.reste, true)} par mois. Commencez par le Plaisir, puis par ce qui se renégocie : assurances, énergie, box et forfait mobile.</p>` : ''}</div>
-<h3 class="dh">Choisissez votre objectif</h3><p class="soft small">La part de vos revenus que vous mettez de côté chaque mois${d.engage ? `, en comptant les ${eu(d.engage, true)} déjà prévus` : ''}.</p>
-${d.profils.map(p => `<button class="prof ${p.etat}" data-act="${act}" data-v="${p.id}" aria-pressed="${sel === p.id}"><span class="ph"><b>${p.l}</b>${p.id === d.reco ? '<em class="tag">conseillé</em>' : ''}<small>${p.pct} % de vos revenus mis de côté</small></span><span class="pv"><b>${eu(p.vir, true)}</b><small>à ajouter par mois</small></span><span class="pe">${etat(p)}${p.vir ? ` Soit ${eu(p.an, true)} de côté en un an.` : ''}</span></button>`).join('')}
-<p class="soft small">« Conseillé » : le plus haut objectif tenable avec vos chiffres actuels. Votre épargne de précaution passe avant tout placement.</p>`;
+const avTxt = (k, i, d) => typeof AV[i.id][k] === 'function' ? AV[i.id][k](i, d) : AV[i.id][k];
+function avisRow(i, d) {
+  const T = AV[i.id], r = avTxt('reco', i, d);
+  return `<div class="sante ${lvl(i.niv)}"><span class="feu"></span><div><b>${T.t}</b><small>${avTxt('v', i, d)}</small>${i.niv ? `<p>${T[i.niv] || ''}</p>` : ''}${r ? `<p class="reco">${r}</p>` : ''}<small class="soft">Repère : ${typeof T.rep === 'function' ? T.rep(d) : T.rep}</small></div></div>`;
+}
+// Camembert en anneau, avec sa légende.
+function pie(parts, centre, sub = '', base = 0) {
+  const P = parts.filter(x => x.v > 0), tot = P.reduce((t, x) => t + x.v, 0) || 1, ref = base || tot; let a = 0;
+  const stops = P.map(x => { const s0 = a; a += x.v / tot * 100; return `${x.c} ${s0.toFixed(2)}% ${a.toFixed(2)}%`; }).join(',');
+  return `<div class="piew"><div class="pie" style="background:conic-gradient(${stops || 'var(--line) 0 100%'})"><span><b>${centre}</b>${sub ? `<small>${sub}</small>` : ''}</span></div>
+<ul class="leg">${P.map(x => `<li><i style="background:${x.c}"></i><span>${x.l}</span><b>${Math.round(x.v / ref * 100)} %</b><small>${eu(x.v, true)}</small></li>`).join('')}</ul></div>`;
+}
+const pieRevenus = d => pie([{ l: 'Logement', v: d.logement, c: '#e07a3f' }, { l: 'Autres crédits', v: d.creditsHL, c: '#d4537e' }, { l: 'Autres charges', v: d.autres, c: '#9a94b0' }, { l: 'Quotidien', v: d.quot, c: '#2f6feb' }, { l: 'Épargne et placements', v: d.epTot, c: '#13a05a' }, { l: 'Encore libre', v: Math.max(0, d.libre), c: '#d9cfb8' }],
+  eu(d.rev, true), d.libre < 0 ? `<em class="neg">−${eu(-d.libre, true)} par mois</em>` : 'par mois', d.rev);
+const pieEpargne = d => pie(Object.entries(d.fam).map(([k, v]) => ({ l: B.CATS[k].label, v, c: FAMCOL[k] })), eu(d.epTot, true), 'par mois');
+function cmp5030(d) {
+  const r = d.rev || 1, row = (l, v, rep, bad) => { const pc = Math.round(v / r * 100); return `<div class="cmp"><span>${l}</span><div class="bar"><i class="${bad(pc) ? 'over' : ''}" style="width:${Math.min(100, pc)}%"></i><em style="left:${rep}%"></em></div><b>${pc} %</b><small>repère ${rep} %</small></div>`; };
+  return `<h4>Face à la règle 50/30/20</h4>${row('Essentiels', d.ess, 50, p => p > 50)}${row('Plaisir', d.pl, 30, p => p > 30)}${row('Épargne', d.epTot, 20, p => p < 20)}`;
+}
+// Carte compacte dans Mon plan.
+function diagCard(d) {
+  const x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d.x, 1)[0];
+  return `<button class="card stepc santec" data-act="diag"><span class="feux">${x.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span><small>${v} indicateur${v > 1 ? 's' : ''} au vert sur ${x.length}</small><b>${top ? `À corriger d'abord : ${AV[top.id].t.toLowerCase().replace(/ \?$/, '')}` : 'Tout est au vert'}</b></span>${I.chev}</button>`;
+}
+function diagView() {
+  const d = avisData(), x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, pr = B.priorites(d.x), rouges = x.filter(i => i.niv === 'rouge').length;
+  const lg = F.reglages.logement;
+  return `${topbar()}<main class="view"><button class="backlink" data-act="go" data-v="plan">‹ Mon plan</button><h2>Mon diagnostic</h2>
+<section class="hero"><div class="say">${MASCOT(rouges ? 'inquiete' : v === x.length ? 'fiere' : 'clin-doeil', 'hm', rouges ? 'bite' : 'point')}<p><b>${v} indicateur${v > 1 ? 's' : ''} au vert sur ${x.length}.</b> ${pr.length ? `Voici ${pr.length > 1 ? `les ${pr.length} points` : 'le point'} à travailler en priorité.` : 'Rien à corriger : continuez comme ça.'}</p></div></section>
+${pr.length ? `<section class="card"><h3>Vos priorités</h3>${pr.map((i, n) => `<div class="prio ${i.niv}"><span class="num">${n + 1}</span><div><b>${AV[i.id].t}</b><small>${avTxt('v', i, d)}</small><p>${avTxt('reco', i, d) || AV[i.id][i.niv]}</p></div></div>`).join('')}</section>` : ''}
+<section class="card"><h3>Où vont vos revenus</h3>${pieRevenus(d)}${cmp5030(d)}</section>
+${d.epTot ? `<section class="card"><h3>Où va votre épargne</h3>${pieEpargne(d)}<p class="soft small">${Math.round(d.prec / d.epTot * 100)} % disponible à tout moment sans risque de perte.</p></section>` : ''}
+<section class="card"><h3>Mon avis, ligne par ligne</h3>${d.x.map(i => avisRow(i, d)).join('')}</section>
+<section class="card"><h3>Votre logement</h3><p class="soft small">Pour savoir si votre loyer ou votre mensualité compte comme un crédit.</p><div class="pills">${LOGEMENTS.map(([k, l]) => `<button class="pill" data-act="logset" data-v="${k}" aria-pressed="${lg === k}">${l}</button>`).join('')}</div></section>
+<p class="soft small">Ces repères sont ceux qu'utilisent couramment banques et conseillers. Ils parlent de votre budget et de grandes familles d'épargne, jamais d'un produit. Pour choisir un placement adapté à votre situation, adressez-vous à un conseiller en investissements financiers (CIF) enregistré à l'Orias.</p>
+</main>${tabbar()}`;
+}
+// À l'inscription : la répartition et les priorités, sans rien à choisir.
+function obDiagHTML(d) {
+  const pr = B.priorites(d.x);
+  return `<div class="card"><h3>Où vont vos revenus</h3>${pieRevenus(d)}${cmp5030(d)}</div>
+${pr.length ? `<div class="card"><h3>Vos priorités</h3>${pr.map((i, n) => `<div class="prio ${i.niv}"><span class="num">${n + 1}</span><div><b>${AV[i.id].t}</b><small>${avTxt('v', i, d)}</small><p>${avTxt('reco', i, d) || AV[i.id][i.niv]}</p></div></div>`).join('')}</div>` : '<div class="card"><p>Rien à corriger : votre budget respecte les repères courants.</p></div>'}
+<p class="soft small">Le diagnostic complet, indicateur par indicateur, vous attend dans Mon plan.</p>`;
 }
 
 /* ---------- le point du mois ---------- */
@@ -568,65 +659,6 @@ ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
 ${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
 <div class="row"><button class="btn gr sm" data-act="ptfin" data-m="${m.start}" data-aj="1">Ajuster et terminer</button><button class="btn ghost sm" data-act="ptfin" data-m="${m.start}">Garder et terminer</button></div>` : `<div class="row"><button class="btn gr full" data-act="ptfin" data-m="${m.start}">Terminer le point</button></div>`}</section>`;
-}
-
-/* ---------- bilan santé ---------- */
-const LOGEMENTS = [['locataire', 'Locataire'], ['credit', 'Propriétaire avec crédit'], ['proprio', 'Propriétaire sans crédit'], ['gratuit', 'Logé gratuitement']];
-const nb = v => String(v).replace('.', ',');
-function santeData() {
-  const rev = B.revenusMensuels(RECS), lg = F.reglages.logement;
-  const sorties = RECS.filter(r => r.sens === 'sortie' && r.actif !== false);
-  const estLog = r => r.categorie === 'logement' && !/copro|charge|syndic/i.test(r.libelle || '');
-  const estCredit = r => ['remboursement', 'immolocatif'].includes(r.categorie) || (r.categorie === 'assurances' && /cr[ée]dit|emprunt|pr[êe]t/i.test(r.libelle || '')) || (estLog(r) && lg === 'credit');
-  const lgQ = sorties.some(estLog) && !lg;
-  const credits = lgQ ? null : sorties.filter(estCredit).reduce((x, r) => x + B.mensuel(r), 0);
-  const envDe = k => envMap()[k] || (B.CATS[k] || {}).env;
-  const mc = moisComplets(3);
-  const essPrevu = sorties.filter(r => envDe(r.categorie) === 'essentiel').reduce((x, r) => x + B.mensuel(r), 0) + Object.entries(F.reglages.budgetsCat || {}).filter(([k]) => envDe(k) === 'essentiel').reduce((x, [, v]) => x + v, 0);
-  const epM = epPlan();
-  const pts = Object.entries(points()).filter(([, x]) => x.vert != null).sort().slice(-3), dec = pts.length ? pts.filter(([, x]) => x.vert === false).length : null;
-  return { lgQ, mesure: false, nMois: mc.length, x: B.sante({ rev, credits, essentiel: essPrevu, epargne: epM, coussin: epargne(), besoin: besoin(), moisCoussin: F.reglages.moisCoussin || 3, decouvert: dec }) };
-}
-const SANTE = {
-  coussin: { t: 'Épargne de précaution', v: v => `${nb(v)} mois de dépenses essentielles, pour un objectif de ${F.reglages.moisCoussin || 3}`, vide: 'Renseignez vos revenus et vos prélèvements pour la calculer.',
-    calc: 'Votre épargne de précaution ÷ vos dépenses essentielles d\'un mois.',
-    vert: 'Votre filet de sécurité est en place. Ce que vous mettez de côté en plus peut servir des projets ou des placements de plus long terme.',
-    orange: 'C\'est un bon début. Continuez à la remplir avant d\'investir : c\'est elle qui vous évite le découvert ou un crédit en cas d\'imprévu.',
-    rouge: 'C\'est la priorité : aujourd\'hui, une panne ou une facture imprévue passerait par le découvert. Mettez de côté à chaque paie, même un petit montant.' },
-  endettement: { t: 'Taux d\'endettement', v: v => `${nb(v)} % de vos revenus`, vide: 'Indiquez votre situation de logement plus bas pour le calculer.',
-    calc: 'Vos mensualités de crédit (immobilier, consommation, investissement locatif, assurance emprunteur) ÷ vos revenus.',
-    vert: 'Vos crédits pèsent peu sur votre budget : vous gardez de la marge.',
-    orange: 'Vous approchez de 35 %, le plafond que les banques appliquent en général depuis 2022. Évitez d\'ajouter un crédit.',
-    rouge: 'Au-delà de 35 %, un nouveau crédit est en général refusé. N\'en ajoutez pas, et remboursez d\'abord les plus chers, comme les crédits à la consommation.' },
-  essentiel: { t: 'Dépenses essentielles', v: v => `${nb(v)} % de vos revenus, pour un repère de 50 %`, vide: 'Renseignez vos revenus pour la calculer.',
-    calc: '', vert: 'Vos dépenses indispensables laissent de la place pour le plaisir et l\'épargne.',
-    orange: 'Les essentiels prennent beaucoup de place. Commencez par ce qui se renégocie : assurances, énergie, box et forfait mobile.',
-    rouge: 'Les essentiels avalent la plus grande partie de vos revenus. Renégociez d\'abord assurances, énergie, box et forfait mobile, puis regardez les courses.' },
-  epargne: { t: 'Taux d\'épargne', v: v => `${nb(v)} % de vos revenus, pour un repère de 20 %`, vide: 'Renseignez vos revenus pour le calculer.',
-    calc: 'Tout ce que vous mettez de côté chaque mois (épargne, placements, épargne des enfants) ÷ vos revenus.',
-    vert: 'Vous vous payez en premier : c\'est l\'habitude qui compte le plus.',
-    orange: 'Un bon rythme pour démarrer. Augmenter votre virement d\'un point à chaque hausse de salaire ne se sent presque pas.',
-    rouge: 'Programmez un virement le jour de la paie, même petit. Ce qui reste sur le compte courant finit en général par être dépensé.' },
-  decouvert: { t: 'Risque de découvert', v: v => v ? `Compte passé dans le rouge ${v > 1 ? `${v} fois` : 'une fois'} sur les derniers points du mois` : 'Compte dans le vert à chaque point du mois', vide: 'Disponible après votre premier point du mois.',
-    calc: 'D\'après votre réponse au point du mois.',
-    vert: 'Votre compte reste au-dessus de zéro.',
-    orange: 'Une fois dans le rouge. Les agios et commissions coûtent cher : quand ce que vous pouvez dépenser par jour baisse, décalez une sortie ou un achat.',
-    rouge: 'Le rouge revient. Avant d\'épargner plus, visez un mois complet dans le vert, en réduisant un temps les sorties et les achats.' }
-};
-function santeCard() {
-  const { x } = santeData(), c = n => x.filter(i => i.niv === n).length;
-  if (!x.some(i => i.niv)) return '';
-  const r = c('rouge'), o = c('orange');
-  return `<button class="card stepc santec" data-act="sante"><span class="feux">${x.map(i => `<i class="${i.niv || 'gris'}"></i>`).join('')}</span><span><small>Ma santé financière</small><b>${r ? `${r} point${r > 1 ? 's' : ''} à surveiller` : o ? `${o} point${o > 1 ? 's' : ''} à améliorer` : 'Tout est au vert'}</b></span>${I.chev}</button>`;
-}
-function santeSheet() {
-  const d = santeData(), lg = F.reglages.logement;
-  SANTE.essentiel.calc = d.mesure ? `Moyenne de vos dépenses Essentiel sur ${d.nMois > 1 ? `vos ${d.nMois} derniers mois` : 'le dernier mois'}, prélèvements compris, ÷ vos revenus.` : 'Ce qui part tout seul pour l\'essentiel, plus vos budgets du quotidien essentiels, ÷ vos revenus. Le point du mois recale ces budgets sur vos dépenses réelles.';
-  return simpleSheet('Ma santé financière', `<p class="soft">Cinq repères pour savoir où vous en êtes. Ce sont des repères courants, pas des règles absolues.</p>
-${d.x.map(i => { const T = SANTE[i.id]; return `<div class="sante ${i.niv || 'gris'}"><span class="feu"></span><div><b>${T.t}</b><small>${i.v == null ? T.vide : T.v(i.v)}</small>${i.niv ? `<p>${T[i.niv]}</p>` : ''}<small class="soft">${T.calc}</small></div></div>`; }).join('')}
-<h4>Votre logement</h4><p class="soft small">Pour savoir si votre loyer ou votre mensualité compte comme un crédit.</p>
-<div class="pills">${LOGEMENTS.map(([k, l]) => `<button class="pill" data-act="logset" data-v="${k}" aria-pressed="${lg === k}">${l}</button>`).join('')}</div>
-<p class="soft small">Ces repères parlent de votre budget, jamais d'un produit. Pour choisir un placement adapté à votre situation, adressez-vous à un conseiller en investissements financiers (CIF) enregistré à l'Orias.</p>`);
 }
 
 /* ---------- mois ---------- */
@@ -687,7 +719,7 @@ function topbar() {
 <button class="iconbtn" data-act="discret" aria-label="${discret ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${discret}">${discret ? I.eyeoff : I.eye}</button></header>`;
 }
 function tabbar() {
-  const t = (v, ic, l) => `<button data-act="go" data-v="${v}" aria-current="${view === v || (v === 'escalier' && view === 'pepites') || (v === 'home' && view === 'hist') ? 'page' : 'false'}">${ic}<span>${l}</span></button>`;
+  const t = (v, ic, l) => `<button data-act="go" data-v="${v}" aria-current="${view === v || (v === 'escalier' && view === 'pepites') || (v === 'home' && view === 'hist') || (v === 'plan' && view === 'diag') ? 'page' : 'false'}">${ic}<span>${l}</span></button>`;
   return `<nav class="tabbar"><div>${t('home', I.home, 'Aujourd\'hui')}${t('plan', I.list, 'Mon plan')}<button class="fab" data-act="add" aria-label="Noter une dépense">${I.plus}</button>${t('escalier', I.stairs, 'Mes progrès')}${t('reglages', I.gear, 'Réglages')}</div></nav>`;
 }
 const catLbl = o => o.categorie === 'ajustement' ? B.CAT_AJUST : o.sens === 'epargne' ? B.CAT_EPARGNE : o.sens === 'entree' ? (B.CATS_IN[o.categorie] || B.CATS_IN.autre) : (B.CATS[o.categorie] || B.CATS.divers);
@@ -803,12 +835,11 @@ function epSection(reste) {
   const L = lignesEp().sort((a, b) => B.mensuel(b) - B.mensuel(a)), tot = epPlan(), rev = B.revenusMensuels(RECS);
   const plac = L.filter(r => !B.FAMILLES[r.categorie].precaution), prec = L.filter(r => B.FAMILLES[r.categorie].precaution);
   const sum = A => A.reduce((x, r) => x + B.mensuel(r), 0), libre = reste - tot;
-  const prof = B.PROFILS.find(p => p.id === F.reglages.profil), obj = prof ? Math.round(rev * prof.pct / 100 / 1000) * 1000 : null;
   const fam = {}; for (const r of L) fam[r.categorie] = (fam[r.categorie] || 0) + B.mensuel(r);
   const pc = v => tot ? Math.round(v / tot * 100) : 0, perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
   const cible = besoin() * (F.reglages.moisCoussin || 3);
   return `<section class="card ep"><h3>2. Ce que je fais de ce qui reste</h3>
-<p class="soft small">Il vous reste <b>${eu(reste, true)}</b> par mois. Décidez ce que vous placez, et où, puis ce que vous gardez en épargne de précaution.${obj != null ? ` Votre objectif « ${prof.l} » : ${eu(obj, true)} par mois.` : ''}</p>
+<p class="soft small">Il vous reste <b>${eu(reste, true)}</b> par mois. Décidez ce que vous placez, et où, puis ce que vous gardez en épargne de précaution.</p>
 <h4>Mes placements <span class="iv">${money(sum(plac), '', true)}</span></h4>
 ${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, crypto… C\'est vous qui choisissez : l\'appli ne recommande aucun placement.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="bourse">+ Ajouter un placement</button>
@@ -828,7 +859,6 @@ ${B.EPARGNE_CATS.map(k => { const f = B.FAMILLES[k], c = B.CATS[k]; return `<div
 function planView() {
   const R = F.reglages, rev = B.revenusMensuels(RECS), prel = prelMois();
   const bud = VIECATS.reduce((x, k) => x + ((R.budgetsCat || {})[k] || 0), 0), reste = rev - prel - bud;
-  const d = B.diagnostic(diagIn()), sel = planSel || R.profil || null, cur = d.profils.find(p => p.id === R.profil);
   const row = (act, extra, t, sub, v) => `<button class="pl" data-act="${act}" ${extra}><span><b>${t}</b><small>${sub}</small></span><span class="iv">${v}</span>${I.chev}</button>`;
   return `${topbar()}<main class="view"><h2>Mon plan</h2>
 <section class="card plan"><h3>1. Chaque mois</h3>
@@ -838,12 +868,8 @@ ${row('quot', '', 'Ce qui va partir au cours du mois', 'Votre quotidien : course
 <div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
 ${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
 ${epSection(reste)}
-<h4>3. Mon diagnostic et mon objectif</h4>
-${diagHTML(d, sel, 'planprof')}
-${sel && sel !== R.profil ? `<div class="row"><button class="btn gr full" data-act="plansave">Choisir « ${d.profils.find(p => p.id === sel).l} »</button></div>` : ''}
-${cur ? `<p class="soft small">Votre objectif : <b>${cur.l}</b>. Ce qui manque se règle dans le bloc 2.</p>` : ''}
-<h4>4. Ma santé financière</h4>
-${santeCard() || '<p class="soft small">Renseignez votre foyer pour voir vos indicateurs.</p>'}
+<h4>3. Mon diagnostic</h4>
+${diagCard(avisData())}
 </main>${tabbar()}`;
 }
 
@@ -957,8 +983,7 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
   const dep0 = departDe(today());
   if (s === 5) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. D'ici là, vous réglez votre plan et prenez le pli de noter.` : `Votre suivi commence au 1er ${nomMois(dep0)} : notez ce que vous avez dépensé depuis le 1er, puis chaque jour.`) +
-    `<div class="card"><label>Épargne déjà disponible (facultatif)${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes d'épargne que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient, et elle ne doit pas servir de coussin à la famille.</p></div>
-<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
+    `<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   if (s === 2) {
     const vieO = vcTotal(ob.vc);
     body = head('Votre quotidien', 'Ce que vous payez vous-même au fil du mois, en dehors des prélèvements de l\'étape 2. Une estimation suffit : l\'appli la corrigera avec vos dépenses réelles.') + RULE +
@@ -971,16 +996,15 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
     body = head('Ce que vous faites de ce qui reste', `Il vous reste ${eu(resteO, true)} par mois. Indiquez ce que vous placez déjà, et où, et ce que vous gardez en épargne de précaution. C'est vous qui choisissez : l'appli ne recommande aucun placement.`) +
       `<div class="card chlist">${ob.pl.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.pl.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. Livret A, PEA)" maxlength="60"><button class="iconbtn" data-act="obpdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`pl.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.pl.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === String(x.j) ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.pl.${i}.cat">${B.EPARGNE_CATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select><label class="chk"><input type="checkbox" data-f="ob.pl.${i}.auto" ${x.auto ? 'checked' : ''}><span>Versé automatiquement (sinon, vous le cocherez chaque mois)</span></label></div>`).join('')}
 <div class="pills">${B.EPARGNE_CATS.filter(k => k !== 'epenfants' || ob.kids).map(k => `<button class="pill" data-act="obpadd" data-c="${k}" data-l="${esc(LBL[k])}">+ ${k === 'placement' ? 'Autre' : LBL[k]}</button>`).join('')}</div>
-<p class="soft small">Mis de côté : ${eu(tot, true)} par mois · encore libre : ${eu(resteO - tot, true)}. Rien pour l'instant ? Passez cette étape : le diagnostic vous proposera un objectif.</p></div>`;
+<p class="soft small">Mis de côté : ${eu(tot, true)} par mois · encore libre : ${eu(resteO - tot, true)}. Rien pour l'instant ? Passez cette étape : le diagnostic vous dira par où commencer.</p></div>
+<div class="card"><label>Épargne de précaution déjà disponible${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient.</p></div>`;
   }
   if (s === 4) {
-    const d = B.diagnostic(obDiagIn()), p = d.profils.find(x => x.id === ob.prof);
-    body = head('Votre diagnostic', 'Voici comment se répartit votre budget aujourd\'hui. Choisissez ensuite votre objectif d\'épargne : vous pourrez en changer à tout moment.') + diagHTML(d, ob.prof, 'obprof') +
-      (p && p.vir ? `<p class="soft small">Avec cet objectif, l'appli ajoute à votre plan ${eu(p.vir, true)} d'épargne de précaution par mois, à cocher quand vous l'avez mise de côté. Vous pourrez la répartir autrement dans « Mon plan ».</p>` : '');
+    body = head('Votre diagnostic', 'Voici comment se répartit votre budget, comparé aux repères qu\'utilisent banques et conseillers, et ce qu\'il faudrait travailler en premier.') + obDiagHTML(obAvisData());
   }
-  const can = s === 0 ? !!parseEuro(ob.paie) : s === 4 ? !!ob.prof : true;
+  const can = s === 0 ? !!parseEuro(ob.paie) : true;
   return `<main class="view ob">${s === 0 ? installCard() : ''}${body}${ob.err ? `<p class="err">${esc(ob.err)}</p>` : ''}
-<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 5 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 5 ? 'Lancer le pilotage' : s === 3 ? 'Voir mon diagnostic' : s === 4 && !ob.prof ? 'Choisissez un objectif' : 'Continuer'}</button></div>
+<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 5 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 5 ? 'Lancer le pilotage' : s === 3 ? 'Voir mon diagnostic' : 'Continuer'}</button></div>
 ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Changer de compte</button></div>` : ''}</main>`;
 }
 
@@ -1109,7 +1133,6 @@ function sheetView() {
   else if (t === 'recs') h = recsSheet();
   else if (t === 'rec') h = recEditSheet();
   else if (t === 'quot') h = quotSheet();
-  else if (t === 'sante') h = santeSheet();
   else if (t === 'familles') h = famillesSheet();
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
@@ -1143,7 +1166,7 @@ function render() {
   else if (!unlocked) h = lockView();
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
   else if (!F) h = ob ? obView() + sheetView() : `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
-  else h = ({ home: homeView, plan: planView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView }[view] || homeView)() + sheetView();
+  else h = ({ home: homeView, plan: planView, diag: diagView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView }[view] || homeView)() + sheetView();
   if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
   document.body.classList.toggle('noscroll', !!sheet);
@@ -1190,10 +1213,9 @@ const ACT = {
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
   // premier lancement
-  obnext: () => { ob.err = ''; if (ob.step === 5) return finishOb(); ob.step++; if (ob.step === 4) { const d = B.diagnostic(obDiagIn()); if (ob.prof || d.reco) obChoisir(ob.prof || d.reco); } saveOb(); scrollTo(0, 0); },
+  obnext: () => { ob.err = ''; if (ob.step === 5) return finishOb(); ob.step++; saveOb(); scrollTo(0, 0); },
   obpadd: el => { ob.pl.push({ l: el.dataset.l || '', m: '', j: ob.jour, cat: el.dataset.c, auto: false }); saveOb(); },
   obpdel: el => { ob.pl.splice(Number(el.dataset.i), 1); saveOb(); },
-  obprof: el => { obChoisir(el.dataset.v); saveOb(); },
   obback: () => { ob.step = Math.max(0, ob.step - 1); },
   obradd: el => { const c = el.dataset.c; ob.rin.push({ l: c === 'autre' ? '' : B.CATS_IN[c].label, m: '', j: '5', cat: c }); },
   obrdel: el => { ob.rin.splice(Number(el.dataset.i), 1); },
@@ -1257,8 +1279,6 @@ const ACT = {
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
   quot: () => { sheet = { t: 'quot', q: vcFromF() }; },
   mois: () => { sheet = { t: 'mois' }; },
-  planprof: el => { planSel = el.dataset.v; },
-  plansave: async () => { const d = B.diagnostic(diagIn()), p = d.profils.find(x => x.id === planSel); if (!p) return; await updateDoc(fRef(), { 'reglages.profil': p.id, 'reglages.repartition': B.repartitionPour(d, p.pct) }); planSel = null; flash(`Objectif : ${p.l}`, p.vir ? `Il manque ${eu(p.vir, true)} par mois : ajoutez-les dans « Ce que je fais de ce qui reste ».` : 'Ce que vous mettez déjà de côté couvre cet objectif.'); },
   ptvert: async el => { await updateDoc(fRef(), { [`points.${el.dataset.m}.vert`]: el.dataset.v === '1' }); },
   ptbonus: async el => { const v = Number(el.dataset.v), k = el.dataset.m; await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: today(), note: `Reste de ${nomMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' }); await updateDoc(fRef(), { epargne: increment(v), [`points.${k}.bonus`]: v }); flash(`${eu(v, true)} de plus sur votre épargne`); },
   ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };
@@ -1267,7 +1287,8 @@ const ACT = {
     if (el.dataset.aj) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
   quotsave: async () => { const vc = sheet.q; await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': vcToCents(vc) }); F.reglages.budgetsCat = vcToCents(vc); sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
-  sante: () => { sheet = { t: 'sante' }; ls.set('pb-santevu', '1'); },
+  sante: () => { view = 'diag'; sheet = null; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
+  diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
   familles: () => { sheet = { t: 'familles' }; ls.set('pb-famvu', '1'); },
   logset: async el => { await updateDoc(fRef(), { 'reglages.logement': el.dataset.v }); },
   stats: () => { updateDoc(fRef(), { statsOff: !F.statsOff }); },
