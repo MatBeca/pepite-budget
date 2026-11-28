@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.1.4';
+const VERSION = 'v1.1.5';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -118,9 +118,16 @@ const envMap = () => F?.reglages?.envMap || {};
 const curCycle = () => B.cycleOf(today(), F.reglages.jourPaie, F.reglages.cycle);
 const rituelOf = k => (F.rituels || {})[k] || {};
 const paieRec = () => RECS.find(r => r.estPaie && r.actif !== false);
+const AVENIR_CATS = ['remboursement', 'immolocatif', 'epenfants'];
+const avenirEngage = () => RECS.filter(r => r.sens === 'sortie' && AVENIR_CATS.includes(r.categorie)).reduce((s, r) => s + B.mensuel(r), 0);
+function obAvenirEngage() {
+  return CHARGES.filter(c => ob.ch[c.k].on && (!c.kid || ob.kids) && AVENIR_CATS.includes(c.cat)).reduce((s, c) => s + (parseEuro(ob.ch[c.k].m) || 0), 0)
+    + ob.extra.filter(x => AVENIR_CATS.includes(x.cat)).reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
+}
+const virPropose = (rev, pct, engage) => Math.max(0, Math.round((rev * pct / 100 - engage) / 1000) * 1000);
 function targets() {
   const b = B.budgets(F, RECS);
-  const remb = RECS.filter(r => r.sens === 'sortie' && ['remboursement', 'immolocatif', 'epenfants'].includes(r.categorie)).reduce((s, r) => s + B.mensuel(r), 0);
+  const remb = avenirEngage();
   return { essentiel: b.essentiel, plaisir: b.plaisir, avenir: (F.reglages.virement || 0) + remb };
 }
 function calc() {
@@ -331,7 +338,7 @@ function obDefaultRep() {
 
 async function finishOb() {
   const { rev } = obNums(), rep = ob.rep || obDefaultRep();
-  const vir = ob.vir != null ? (parseEuro(ob.vir) || 0) : Math.round(rev * rep.avenir / 100 / 1000) * 1000;
+  const vir = ob.vir != null ? (parseEuro(ob.vir) || 0) : virPropose(rev, rep.avenir, obAvenirEngage());
   const jour = Math.min(31, Math.max(1, parseInt(ob.jour, 10) || 5));
   if (!ob.ok) { ob.err = 'Merci d\'accepter la politique de confidentialité pour continuer.'; return render(); }
   const now = Date.now(), b = writeBatch(db);
@@ -651,13 +658,13 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
     `<div class="card"><label>Solde actuel de votre compte courant${amt('solde', ob.solde)}</label><p class="soft small">Regardez votre appli bancaire. Mettez un signe moins s'il est négatif, par exemple -120.</p>
 <label>Épargne déjà disponible (facultatif)${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes d'épargne que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient, et elle ne doit pas servir de coussin à la famille.</p></div>`;
   if (s === 3) {
-    const rep = ob.rep || obDefaultRep(), vir = ob.vir != null ? ob.vir : inEuro(Math.round(rev * rep.avenir / 100 / 1000) * 1000);
+    const rep = ob.rep || obDefaultRep(), eng = obAvenirEngage(), vir = ob.vir != null ? ob.vir : inEuro(virPropose(rev, rep.avenir, eng));
     const st = (k, l, d) => `<div class="rep"><span><b>${l}</b><small>${d}</small></span><span class="stp"><button class="iconbtn" data-act="rep" data-k="${k}" data-d="-5" aria-label="Moins">−</button><b>${rep[k]} %</b><button class="iconbtn" data-act="rep" data-k="${k}" data-d="5" aria-label="Plus">+</button></span><span class="soft">${eu(Math.round(rev * rep[k] / 100), true)}</span></div>`;
     body = head('Vos trois enveloppes', 'On part d\'une convention simple, la règle 50 / 30 / 20. Ce n\'est pas une norme : ajustez à votre vie.') +
       `<div class="card">${st('essentiel', 'Essentiel', 'logement, courses, transport, santé')}${st('plaisir', 'Plaisir', 'sorties, loisirs, cadeaux')}${st('avenir', 'Avenir', 'épargne et remboursements')}
 ${rep.essentiel + rep.plaisir + rep.avenir !== 100 ? `<p class="err">Le total fait ${rep.essentiel + rep.plaisir + rep.avenir} % : ajustez pour arriver à 100 %.</p>` : ''}
 ${rev && fixes / rev > 0.5 ? `<p class="soft small">Vos charges fixes représentent ${Math.round(fixes / rev * 100)} % de vos revenus : l'enveloppe Essentiel a été agrandie en conséquence.</p>` : ''}
-<label>Virement d'épargne prévu à chaque paie${amt('vir', vir)}</label><p class="soft small">Commencez petit si besoin : 20 € par mois, c'est déjà une habitude.</p></div>
+<label>Virement vers votre épargne à chaque paie${amt('vir', vir)}</label><p class="soft small">C'est ce que vous virerez vous-même sur votre épargne, au rituel du jour de paie. ${eng ? `Proposition : l'enveloppe Avenir (${eu(Math.round(rev * rep.avenir / 100), true)}) moins ce qui y part déjà chaque mois (crédits, investissement locatif, épargne des enfants : ${eu(eng, true)}). ` : ''}Commencez petit si besoin : 20 € par mois, c'est déjà une habitude.</p></div>
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   }
   const can = s === 0 ? !!parseEuro(ob.paie) : s === 3 ? (() => { const r = ob.rep || obDefaultRep(); return r.essentiel + r.plaisir + r.avenir === 100; })() : true;
@@ -733,7 +740,10 @@ function enveloppesSheet() {
   const st = (k, l) => `<div class="rep"><span><b>${l}</b></span><span class="stp"><button class="iconbtn" data-act="erep" data-k="${k}" data-d="-5">−</button><b>${e[k]} %</b><button class="iconbtn" data-act="erep" data-k="${k}" data-d="5">+</button></span><span class="soft">${eu(Math.round(rev * e[k] / 100), true)}</span></div>`;
   return `<div class="sheet"><header><h3>Enveloppes et épargne prévue</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir')}${tot !== 100 ? `<p class="err">Total : ${tot} %. Il faut arriver à 100 %.</p>` : ''}
-<label>Virement d'épargne à chaque paie<span class="amt"><input inputmode="decimal" data-f="env.vir" value="${esc(e.vir)}"><b>€</b></span></label>
+<label>Virement vers votre épargne à chaque paie<span class="amt"><input inputmode="decimal" data-f="env.vir" value="${esc(e.vir)}"><b>€</b></span></label>
+<p class="soft small">C'est le montant que vous virez vous-même sur votre épargne, au rituel du jour de paie. Il est retiré du chiffre du jour tant qu'il n'est pas fait.</p>
+<dl class="calc"><div><dt>Enveloppe Avenir (${e.avenir} % des revenus)</dt><dd>${eu(Math.round(rev * e.avenir / 100), true)}</dd></div><div><dt>Déjà engagé chaque mois<small>crédits, investissement locatif, épargne des enfants</small></dt><dd>−${eu(avenirEngage(), true)}</dd></div><div><dt>Reste pour votre épargne</dt><dd><b>${eu(virPropose(rev, e.avenir, avenirEngage()), true)}</b></dd></div></dl>
+<button class="link" data-act="virprop">Utiliser ${eu(virPropose(rev, e.avenir, avenirEngage()), true)}</button>${avenirEngage() > rev * e.avenir / 100 ? '<p class="soft small">Vos engagements dépassent déjà l\'enveloppe Avenir : augmentez sa part, ou gardez un petit virement symbolique pour l\'habitude.</p>' : ''}
 <div class="row"><button class="btn" data-act="envsave" ${tot !== 100 ? 'disabled' : ''}>Enregistrer</button></div></div>`;
 }
 
@@ -940,6 +950,7 @@ const ACT = {
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': sheet.c }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
   enveloppes: () => { sheet = { t: 'env', e: { ...F.reglages.repartition, vir: inEuro(F.reglages.virement || 0) } }; },
   erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); },
+  virprop: () => { sheet.e.vir = inEuro(virPropose(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage())) || '0'; },
   envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0; await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v }); sheet = null; flash('Enregistré', 'Les jauges changent tout de suite. Le chiffre du jour, lui, dépend de votre solde, de vos charges à venir et de l\'épargne pas encore virée.'); },
   cats: () => { sheet = { t: 'cats', map: { ...envMap() } }; },
   catenv: el => { sheet.map[el.dataset.k] = el.dataset.v; },
