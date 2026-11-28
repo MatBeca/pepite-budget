@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.1.0';
+const VERSION = 'v2.2.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -317,7 +317,7 @@ function afterData() {
 
 /* ---------- premier lancement ---------- */
 const CHARGES = [
-  { k: 'logement', l: 'Loyer ou crédit immobilier', cat: 'logement', j: 1 },
+  { k: 'logement', l: 'Loyer ou crédit de votre résidence principale', cat: 'logement', j: 1 },
   { k: 'energie', l: 'Électricité et gaz', cat: 'energie', j: 10 },
   { k: 'copro', l: 'Charges de copropriété', cat: 'logement', j: 1 },
   { k: 'eau', l: 'Eau (si facturée à part)', cat: 'energie', j: 15 },
@@ -685,7 +685,7 @@ function homeView() {
   return `${topbar()}<main class="view">
 <section class="hero${c.reste < 0 ? ' neg' : ''}"><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
 <button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Vous pouvez dépenser</span><strong>${money(Math.max(c.parJour, 0), 'cdj', true)}</strong><span class="lbl">par jour jusqu'au ${dLong(fin).replace(/^\w+ /, '')}</span></button>
-${showCalc ? `<dl class="calc"><div><dt>Revenus du mois</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Votre épargne du mois</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Mois entamé à votre inscription<small>quotidien compté sur ${Math.round(c.part * B.diffDays(c.start, c.next))} jours</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>Déjà dépensé ce mois-ci</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Reste</b><small>÷ ${c.jours} jour${c.jours > 1 ? 's' : ''} jusqu'à la fin du mois</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
+${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Placements et épargne</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Mois entamé à votre inscription<small>quotidien compté sur ${Math.round(c.part * B.diffDays(c.start, c.next))} jours</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>Déjà dépensé ce mois-ci</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Reste</b><small>÷ ${c.jours} jour${c.jours > 1 ? 's' : ''} jusqu'à la fin du mois</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
 </section>
 ${installCard()}${pointCard()}${todoCard()}${zeroCard()}
 ${quotCard(c)}
@@ -696,19 +696,30 @@ ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="
 }
 
 /* ---------- mon plan ---------- */
-function epSection() {
+const LOGRULE = 'Votre résidence principale, en loyer ou en crédit, est une charge : il faut bien vous loger. Un bien que vous louez à d\'autres est un placement : famille « Immobilier locatif ».';
+// Lignes d'épargne : nom, famille, automatique ou à cocher, montant.
+const epLignes = L => L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${B.CATS[r.categorie].ic}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('');
+// Bloc 2 : avec ce qui reste, ce que je place (et où) et ce que je garde en épargne de précaution.
+function epSection(reste) {
   const L = lignesEp().sort((a, b) => B.mensuel(b) - B.mensuel(a)), tot = epPlan(), rev = B.revenusMensuels(RECS);
+  const plac = L.filter(r => !B.FAMILLES[r.categorie].precaution), prec = L.filter(r => B.FAMILLES[r.categorie].precaution);
+  const sum = A => A.reduce((x, r) => x + B.mensuel(r), 0), libre = reste - tot;
   const prof = B.PROFILS.find(p => p.id === F.reglages.profil), obj = prof ? Math.round(rev * prof.pct / 100 / 1000) * 1000 : null;
   const fam = {}; for (const r of L) fam[r.categorie] = (fam[r.categorie] || 0) + B.mensuel(r);
-  const pc = v => tot ? Math.round(v / tot * 100) : 0;
-  const sur = L.filter(r => B.FAMILLES[r.categorie].precaution).reduce((x, r) => x + B.mensuel(r), 0);
-  const perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
-  return `<section class="card ep"><h3>${tot ? `${eu(tot, true)} mis de côté chaque mois` : 'Rien de prévu pour l\'instant'}</h3>
-${obj != null ? `<p class="soft small">Objectif « ${prof.l} » : ${eu(obj, true)} par mois. ${tot >= obj ? '<b class="g">Atteint.</b>' : `Il manque <b>${eu(obj - tot, true)}</b>. <button class="link" data-act="recnew" data-v="epargne" data-m="${inEuro(obj - tot)}">Les ajouter</button>`}</p>` : ''}
-${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div>` : ''}
-${L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${B.CATS[r.categorie].ic}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}<small class="moy">${pc(B.mensuel(r))} %</small></span></button>`).join('')}
-${tot ? `<p class="soft small">${pc(sur)} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : '<p class="soft small">Livret, assurance-vie, bourse, immobilier, crypto… Ajoutez ce que vous mettez de côté chaque mois, et où. C\'est vous qui choisissez : l\'appli ne recommande aucun placement.</p>'}
-<div class="row"><button class="btn sm" data-act="recnew" data-v="epargne">Ajouter</button><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>`;
+  const pc = v => tot ? Math.round(v / tot * 100) : 0, perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
+  const cible = besoin() * (F.reglages.moisCoussin || 3);
+  return `<section class="card ep"><h3>2. Ce que je fais de ce qui reste</h3>
+<p class="soft small">Il vous reste <b>${eu(reste, true)}</b> par mois. Décidez ce que vous placez, et où, puis ce que vous gardez en épargne de précaution.${obj != null ? ` Votre objectif « ${prof.l} » : ${eu(obj, true)} par mois.` : ''}</p>
+<h4>Mes placements <span class="iv">${money(sum(plac), '', true)}</span></h4>
+${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, crypto… C\'est vous qui choisissez : l\'appli ne recommande aucun placement.</p>'}
+<button class="link" data-act="recnew" data-v="epargne" data-c="bourse">+ Ajouter un placement</button>
+<h4>Mon épargne de précaution <span class="iv">${money(sum(prec), '', true)}</span></h4>
+${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, pour les imprévus. C\'est par là qu\'on commence.</p>'}
+<button class="link" data-act="recnew" data-v="epargne" data-c="livret">+ Ajouter une épargne de précaution</button>
+<button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
+<div class="pl total"><span><b>${libre >= 0 ? 'Encore libre' : 'Mis de côté en trop'}</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : libre < 0 ? 'Vous mettez de côté plus que ce qui reste : votre chiffre du jour baisse d\'autant. Revoyez un montant.' : 'Tout est réparti.'}</small></span><span class="iv ${libre < 0 ? 'neg' : ''}">${money(Math.abs(libre), '', true)}</span></div>
+${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
+<div class="row"><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>`;
 }
 function famillesSheet() {
   return simpleSheet('Les familles de placement', `<p class="soft">Des repères généraux pour comprendre où va votre argent. Ce n'est pas un conseil : chaque placement a ses propres règles.</p>
@@ -716,24 +727,22 @@ ${B.EPARGNE_CATS.map(k => { const f = B.FAMILLES[k], c = B.CATS[k]; return `<div
 <p class="soft small">Pour choisir un placement adapté à votre situation, adressez-vous à un conseiller en investissements financiers (CIF) enregistré à l'Orias.</p>`);
 }
 function planView() {
-  const R = F.reglages, rev = B.revenusMensuels(RECS), prel = prelMois(), vir = epPlan(), quot = rev - prel - vir;
-  const bud = Object.values(R.budgetsCat || {}).reduce((x, v) => x + (v || 0), 0);
+  const R = F.reglages, rev = B.revenusMensuels(RECS), prel = prelMois();
+  const bud = VIECATS.reduce((x, k) => x + ((R.budgetsCat || {})[k] || 0), 0), reste = rev - prel - bud;
   const d = B.diagnostic(diagIn()), sel = planSel || R.profil || null, cur = d.profils.find(p => p.id === R.profil);
-  const it = (act, t, sub, v, extra = '') => `<button class="item" data-act="${act}" ${extra}><span><b>${t}</b><small>${sub}</small></span><span class="iv">${v}</span>${I.chev}</button>`;
+  const row = (act, extra, t, sub, v) => `<button class="pl" data-act="${act}" ${extra}><span><b>${t}</b><small>${sub}</small></span><span class="iv">${v}</span>${I.chev}</button>`;
   return `${topbar()}<main class="view"><h2>Mon plan</h2>
-<section class="card plan"><h3>Chaque mois</h3><dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(prel, '', true)}</dd></div><div><dt>Mon épargne et mes placements</dt><dd>−${money(vir, '', true)}</dd></div><div><dt><b>Pour le quotidien</b><small>soit environ ${eu(Math.max(0, Math.floor(quot / 30 / 100) * 100), true)} par jour</small></dt><dd><b>${money(quot, '', true)}</b></dd></div></dl>
-${bud && quot - bud > 2000 ? `<p class="soft small">Vos budgets par poste font ${eu(bud, true)} : il reste ${eu(quot - bud, true)} de marge, que vous pouvez dépenser ou mettre de côté.</p>` : bud > quot ? `<p class="warn small">Vos budgets par poste (${eu(bud, true)}) dépassent ce qui reste pour le quotidien. Baissez un budget ou votre épargne.</p>` : ''}</section>
-<h4>1. Mon foyer</h4>
-${it('recs', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', money(rev, '', true), 'data-v="entree"')}
-${it('recs', 'Ce qui part tout seul', 'Loyer, crédits, énergie, assurances, abonnements…', money(prel, '', true), 'data-v="sortie"')}
-${it('quot', 'Mon quotidien', 'Ce que vous payez vous-même : courses, carburant, sorties…', money(bud, '', true))}
-<h4>2. Mon épargne et mes placements</h4>
-${epSection()}
-${it('epedit', 'Mon épargne de précaution', 'Ce que vous avez déjà de côté, disponible en cas d\'imprévu', money(epargne(), '', true))}
+<section class="card plan"><h3>1. Chaque mois</h3>
+${row('recs', 'data-v="entree"', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', `<span class="g">+${money(rev, '', true)}</span>`)}
+${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}
+${row('quot', '', 'Ce qui va partir au cours du mois', 'Votre quotidien : courses, carburant, sorties…', `−${money(bud, '', true)}`)}
+<div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
+${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
+${epSection(reste)}
 <h4>3. Mon diagnostic et mon objectif</h4>
 ${diagHTML(d, sel, 'planprof')}
 ${sel && sel !== R.profil ? `<div class="row"><button class="btn gr full" data-act="plansave">Choisir « ${d.profils.find(p => p.id === sel).l} »</button></div>` : ''}
-${cur ? `<p class="soft small">Votre objectif : <b>${cur.l}</b>. Ce qui manque se règle dans « Mon épargne et mes placements ».</p>` : ''}
+${cur ? `<p class="soft small">Votre objectif : <b>${cur.l}</b>. Ce qui manque se règle dans le bloc 2.</p>` : ''}
 <h4>4. Ma santé financière</h4>
 ${santeCard() || '<p class="soft small">Renseignez votre foyer pour voir vos indicateurs.</p>'}
 </main>${tabbar()}`;
@@ -857,12 +866,12 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
 <dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Prélèvements</dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Dépenses du quotidien</dt><dd>−${eu(vieO || 0, true)}</dd></div><div><dt><b>Reste chaque mois</b></dt><dd><b>${eu(rev - fixes - (vieO || 0), true)}</b></dd></div></dl></div>`;
   }
   if (s === 3) {
-    const tot = ob.pl.reduce((x, l) => x + (parseEuro(l.m) || 0), 0);
+    const tot = ob.pl.reduce((x, l) => x + (parseEuro(l.m) || 0), 0), { rev, fixes } = obNums(), resteO = rev - fixes - (vcTotal(ob.vc) || 0);
     const LBL = { livret: 'Livret d\'épargne', assurancevie: 'Assurance-vie', bourse: 'PEA ou compte-titres', per: 'Épargne retraite', immolocatif: 'Crédit immobilier locatif', immoenligne: 'Immobilier en ligne', crypto: 'Crypto', epenfants: 'Épargne des enfants', placement: '' };
-    body = head('Votre épargne et vos placements', 'Ce que vous mettez déjà de côté chaque mois, et où. C\'est vous qui choisissez vos placements : l\'appli n\'en recommande aucun.') +
+    body = head('Ce que vous faites de ce qui reste', `Il vous reste ${eu(resteO, true)} par mois. Indiquez ce que vous placez déjà, et où, et ce que vous gardez en épargne de précaution. C'est vous qui choisissez : l'appli ne recommande aucun placement.`) +
       `<div class="card chlist">${ob.pl.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.pl.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. Livret A, PEA)" maxlength="60"><button class="iconbtn" data-act="obpdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`pl.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.pl.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === String(x.j) ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.pl.${i}.cat">${B.EPARGNE_CATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select><label class="chk"><input type="checkbox" data-f="ob.pl.${i}.auto" ${x.auto ? 'checked' : ''}><span>Versé automatiquement (sinon, vous le cocherez chaque mois)</span></label></div>`).join('')}
 <div class="pills">${B.EPARGNE_CATS.filter(k => k !== 'epenfants' || ob.kids).map(k => `<button class="pill" data-act="obpadd" data-c="${k}" data-l="${esc(LBL[k])}">+ ${k === 'placement' ? 'Autre' : LBL[k]}</button>`).join('')}</div>
-<p class="soft small">Total : ${eu(tot, true)} par mois. Rien pour l'instant ? Passez cette étape : le diagnostic vous proposera un objectif.</p></div>`;
+<p class="soft small">Mis de côté : ${eu(tot, true)} par mois · encore libre : ${eu(resteO - tot, true)}. Rien pour l'instant ? Passez cette étape : le diagnostic vous proposera un objectif.</p></div>`;
   }
   if (s === 4) {
     const d = B.diagnostic(obDiagIn()), p = d.profils.find(x => x.id === ob.prof);
@@ -908,7 +917,7 @@ function recEditSheet() {
   return `<div class="sheet"><header><h3>${r.id ? 'Modifier' : ep ? 'Épargne ou placement' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'plan' ? 'close' : sheet.back === 'abos' ? 'abos' : 'recs'}" data-v="${r.sens}" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
 ${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>`}
-<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}
+${r.categorie === 'logement' || r.categorie === 'immolocatif' ? `<p class="hint">${LOGRULE}</p>` : ''}<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}
 <label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>
 ${r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
 ${['trimestrielle', 'annuelle'].includes(r.frequence) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || 1)).join('')}</select></label>` : ''}
@@ -1148,7 +1157,7 @@ const ACT = {
   quot: () => { sheet = { t: 'quot', q: vcFromF() }; },
   mois: () => { sheet = { t: 'mois' }; },
   planprof: el => { planSel = el.dataset.v; },
-  plansave: async () => { const d = B.diagnostic(diagIn()), p = d.profils.find(x => x.id === planSel); if (!p) return; await updateDoc(fRef(), { 'reglages.profil': p.id, 'reglages.repartition': B.repartitionPour(d, p.pct) }); planSel = null; flash(`Objectif : ${p.l}`, p.vir ? `Il manque ${eu(p.vir, true)} par mois : ajoutez-les dans « Mon épargne et mes placements ».` : 'Ce que vous mettez déjà de côté couvre cet objectif.'); },
+  plansave: async () => { const d = B.diagnostic(diagIn()), p = d.profils.find(x => x.id === planSel); if (!p) return; await updateDoc(fRef(), { 'reglages.profil': p.id, 'reglages.repartition': B.repartitionPour(d, p.pct) }); planSel = null; flash(`Objectif : ${p.l}`, p.vir ? `Il manque ${eu(p.vir, true)} par mois : ajoutez-les dans « Ce que je fais de ce qui reste ».` : 'Ce que vous mettez déjà de côté couvre cet objectif.'); },
   ptvert: async el => { await updateDoc(fRef(), { [`points.${el.dataset.m}.vert`]: el.dataset.v === '1' }); },
   ptbonus: async el => { const v = Number(el.dataset.v), k = el.dataset.m; await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: today(), note: `Reste de ${nomMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' }); await updateDoc(fRef(), { epargne: increment(v), [`points.${k}.bonus`]: v }); flash(`${eu(v, true)} de plus sur votre épargne`); },
   ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };

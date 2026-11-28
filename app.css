@@ -325,3 +325,9 @@ details.card summary{font-weight:700;cursor:pointer}
 .warn.small{color:var(--red);font-weight:700;font-size:14px;line-height:1.45}
 .fam{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.fam b{display:block;font-weight:800}.fam small{display:block;color:var(--soft);font-size:13px}.fam p{margin:4px 0 0;font-size:14px}
 .ep .opm{text-align:right}.ep .opm .moy{font-weight:700}
+.pl{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;color:var(--ink);font:inherit;cursor:pointer}
+.pl:first-of-type{border-top:0}.pl>span:first-child{flex:1}.pl b{display:block;font-weight:800}.pl small{display:block;color:var(--soft);font-size:13px}
+.pl .iv{font-weight:800;font-size:16px;white-space:nowrap}.pl .iv.neg{color:var(--red)}.pl.total{cursor:default;border-top:2px solid var(--ink);margin-top:4px}.pl.total b{font-size:17px}.pl.total .iv{font-size:19px}
+.pl.sub{padding-left:4px}.ep h4{display:flex;justify-content:space-between;margin:18px 0 4px}.ep h4 .iv{font-weight:800}
+.hint{background:light-dark(#fff6dc,#3a3218);border-radius:12px;padding:10px 12px;font-size:13.5px;margin:0 0 10px}
+.pl>svg{width:18px;height:18px;flex:none;color:var(--soft)}
