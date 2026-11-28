@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.1.3';
+const VERSION = 'v1.1.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -515,6 +515,7 @@ function zeroCard() {
   const lbl = d => d === today() ? 'aujourd\'hui' : 'hier';
   return `<section class="card zero"><p><b>Rien dépensé ${j.map(lbl).join(' ni ')} ?</b> Dites-le en un geste : votre série de jours continue.</p><div class="row">${j.map(d => `<button class="btn ghost sm" data-act="zero" data-d="${d}">Rien ${lbl(d)}</button>`).join('')}</div></section>`;
 }
+const ENVD = { essentiel: 'logement, courses, transport, santé, enfants', plaisir: 'sorties, loisirs, shopping, abonnements', avenir: 'votre épargne, celle des enfants, crédits' };
 function homeView() {
   const c = calc(), st = heroState(c);
   if (st.p === 'wave') ls.set('pb-wave', today());
@@ -522,7 +523,7 @@ function homeView() {
   const due = B.pending(RECS, OPS, B.prevStart(today(), F), c.next, B.depuisOf(F)).filter(p => p.d <= today() && !(st.paie && p.r.id === st.paie.r.id && p.d === st.paie.d));
   const M = marches(), mc = marcheCourante(M), next = mc && mc.actions.find(a => !a.done);
   const needRecal = B.diffDays(F.recaleLe || today(), today()) >= 7 || (new Date().getDay() === 0 && F.recaleLe !== today());
-  const bar = e => { const pct = t[e] ? Math.min(100, Math.round(dep[e] / t[e] * 100)) : 0, ov = t[e] && dep[e] > t[e]; return `<div class="env"><div class="envh"><b>${B.ENV[e].label}</b><span>${money(dep[e], '', true)} <small>/ ${eu(t[e], true)}</small></span></div><div class="gauge${ov ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${pct}%"></i></div></div>`; };
+  const bar = e => { const pct = t[e] ? Math.min(100, Math.round(dep[e] / t[e] * 100)) : 0, ov = t[e] && dep[e] > t[e]; return `<div class="env"><div class="envh"><b>${B.ENV[e].label} <small class="envd">${ENVD[e]}</small></b><span>${money(dep[e], '', true)} <small>/ ${eu(t[e], true)}</small></span></div><div class="gauge${ov ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${pct}%"></i></div></div>`; };
   return `${topbar()}<main class="view">
 <section class="hero${c.parJour < 0 && !st.paie ? ' neg' : ''}"><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
 ${st.paie ? `<div class="row"><button class="btn gold full big" data-act="occok" data-r="${st.paie.r.id}" data-d="${st.paie.d}">Ma paie est arrivée</button></div>` : `<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Vous pouvez dépenser</span><strong>${money(Math.max(c.parJour, 0), 'cdj', true)}</strong><span class="lbl">par jour jusqu'au ${dLong(c.next).replace(/^\w+ /, '')}</span></button>
