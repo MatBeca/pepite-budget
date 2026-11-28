@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.2.3';
+const VERSION = 'v1.2.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1016,7 +1016,7 @@ const ACT = {
   cyc: el => { sheet.c = el.dataset.v; },
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': sheet.c }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
   enveloppes: () => { sheet = { t: 'env', e: { ...F.reglages.repartition, vir: inEuro(F.reglages.virement || 0) } }; },
-  erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); },
+  erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); if (k === 'avenir') sheet.e.vir = inEuro(virPropose(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage())) || '0'; },
   virprop: () => { sheet.e.vir = inEuro(virPropose(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage())) || '0'; },
   envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0; await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v }); sheet = null; flash('Enregistré', 'Les jauges changent tout de suite. Le chiffre du jour, lui, dépend de votre solde, de vos charges à venir et de l\'épargne pas encore virée.'); },
   cats: () => { sheet = { t: 'cats', map: { ...envMap() } }; },
