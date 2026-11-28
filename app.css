@@ -298,3 +298,4 @@ button.env:active{opacity:.7}
 .vct{display:flex;justify-content:space-between;border-top:2px solid var(--line);padding-top:8px;margin-top:2px}
 .gauge.mini{height:6px;margin-top:4px;width:min(160px,100%)}
 .vcl small em{display:block;font-style:normal;color:light-dark(#9a6400,#e0a63a)}
+.rule{display:grid;gap:8px;margin:10px 0;background:var(--glass);border-radius:16px;padding:12px}.rule>div{display:grid;gap:2px}.rule b{font:600 15px Fredoka,sans-serif}.rule span{font-size:13.5px;line-height:1.4;color:var(--soft);font-weight:600}

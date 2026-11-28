@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.4.1';
+const VERSION = 'v1.4.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -723,7 +723,7 @@ function obView() {
 <div class="card chlist"><h3>Autres rentrées régulières</h3><p class="soft small">Loyers perçus, allocations familiales, pension, rente… Tout ce qui arrive chaque mois.</p>
 ${ob.rin.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.rin.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. loyer Pinel)" maxlength="60"><button class="iconbtn" data-act="obrdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`rin.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.rin.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.rin.${i}.cat">${RCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS_IN[k].ic} ${B.CATS_IN[k].label}</option>`).join('')}</select></div>`).join('')}
 <div class="pills">${[['loyers', 'Loyers perçus'], ['allocations', 'Allocations'], ['autre', 'Autre rentrée']].map(([k, l]) => `<button class="pill" data-act="obradd" data-c="${k}">+ ${l}</button>`).join('')}</div></div>`;
-  if (s === 1) body = head('Vos charges fixes', 'Cochez ce que vous payez chaque mois et indiquez le montant. Chaque charge devient une opération régulière.') +
+  if (s === 1) body = head('Vos charges régulières', 'Cochez ce qui est prélevé chaque mois et indiquez le montant et le jour.') + RULE +
     `<div class="card chlist">${CHARGES.filter(c => !c.kid).map(chLine).join('')}
 ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.extra.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. second crédit immobilier)" maxlength="60"><button class="iconbtn" data-act="obxdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`extra.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.extra.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.extra.${i}.cat">${XCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select></div>`).join('')}
 <button class="btn ghost sm full" data-act="obxadd">+ Ajouter une autre charge</button></div>
@@ -739,7 +739,7 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
       `<div class="card">${st('essentiel', 'Essentiel', 'logement, courses, transport, santé')}${st('plaisir', 'Plaisir', 'sorties, loisirs, cadeaux')}${st('avenir', 'Avenir', 'épargne et remboursements')}
 ${rep.essentiel + rep.plaisir + rep.avenir !== 100 ? `<p class="err">Le total fait ${rep.essentiel + rep.plaisir + rep.avenir} % : ajustez pour arriver à 100 %.</p>` : ''}
 ${rev && fixes / rev > 0.5 ? `<p class="soft small">Vos charges fixes représentent ${Math.round(fixes / rev * 100)} % de vos revenus : l'enveloppe Essentiel a été agrandie en conséquence.</p>` : ''}
-<h4>Vie courante par mois (estimation)</h4><p class="soft small">Ce que vous dépensez sans prélèvement. Remplissez ce que vous connaissez, l'appli corrigera avec vos dépenses réelles.</p>${vcInputs('ob.vc', ob.vc)}${vieO != null ? `<p class="soft small">Revenus ${eu(rev, true)} − charges ${eu(fixes, true)} − vie courante ${eu(vieO, true)} : vous pouvez épargner environ <b>${eu(Math.max(0, rev - fixes - vieO), true)}</b> par mois.</p>` : ''}
+<h4>Vie courante par mois (estimation)</h4><p class="soft small">Ce que vous payez vous-même au fil du mois, en dehors des charges régulières de l'étape 2. Remplissez ce que vous connaissez, l'appli corrigera avec vos dépenses réelles.</p>${vcInputs('ob.vc', ob.vc)}${vieO != null ? `<p class="soft small">Revenus ${eu(rev, true)} − charges ${eu(fixes, true)} − vie courante ${eu(vieO, true)} : vous pouvez épargner environ <b>${eu(Math.max(0, rev - fixes - vieO), true)}</b> par mois.</p>` : ''}
 <label>Virement vers votre épargne à chaque paie${amt('vir', vir)}</label><p class="soft small">C'est ce que vous virerez vous-même sur votre épargne, au rituel du jour de paie. ${eng ? `Proposition : l'enveloppe Avenir (${eu(Math.round(rev * rep.avenir / 100), true)}) moins ce qui y part déjà chaque mois (crédits, investissement locatif, épargne des enfants : ${eu(eng, true)}). ` : ''}Commencez petit si besoin : 20 € par mois, c'est déjà une habitude.</p></div>
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   }
@@ -789,7 +789,7 @@ ${s(3, 'L\'argent de poche des enfants', poche.length ? `<p class="soft small">$
 
 function recsSheet() {
   return `<div class="sheet"><header><h3>Revenus et charges régulières</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
-<p class="soft small">Les opérations automatiques sont comptées toutes seules à leur date. Celles « à valider » apparaissent dans « À confirmer ». Le passage de la paie principale lance le rituel.</p>
+${RULE}<p class="soft small">Les opérations automatiques sont comptées toutes seules à leur date. Celles « à valider » apparaissent dans « À confirmer ». Le passage de la paie principale lance le rituel.</p>
 ${RECS.map(r => `<button class="op" data-act="recedit" data-id="${r.id}"><span class="cic">${(r.sens === 'entree' ? B.CATS_IN[r.categorie] : B.CATS[r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(r.libelle)}${r.estPaie ? ' <small class="tag">paie</small>' : ''}${r.actif === false ? ' <small class="tag">en pause</small>' : ''}</b><small>${freqTxt(r)} · ${isAuto(r) ? 'automatique' : 'à valider'}</small></span><span class="opm ${r.sens === 'entree' ? 'g' : ''}">${r.sens === 'entree' ? '+' : '−'}${money(r.montant)}</span></button>`).join('')}
 <div class="row"><button class="btn sm" data-act="recnew" data-v="sortie">Ajouter une charge</button><button class="btn ghost sm" data-act="recnew" data-v="entree">Ajouter un revenu</button></div></div>`;
 }
@@ -814,6 +814,7 @@ ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.e
 
 
 // Vie courante détaillée : un budget par poste de dépense variable (hors prélèvements).
+const RULE = `<div class="rule"><div><b>📅 Charge régulière</b><span>Part toute seule, à une date connue : loyer, crédit, assurance, mutuelle, abonnements, cantine. Si le montant varie un peu (électricité, eau), mettez le montant habituel : vous corrigerez dans l'historique.</span></div><div><b>🛒 Vie courante</b><span>Ce que vous payez vous-même, par carte ou en espèces, au fil du mois : courses, carburant, pharmacie, sorties, cadeaux.</span></div></div>`;
 const VIECATS = ['courses', 'midi', 'transport', 'sante', 'enfants', 'sorties', 'loisirs', 'shopping', 'cadeaux', 'divers'];
 const VIELBL = { transport: 'Carburant et déplacements' };
 const VIEHELP = { courses: 'supermarché, drive, marché', midi: 'cantine d\'entreprise, sandwichs', transport: 'carburant, péages, parking, tickets', sante: 'pharmacie, restes à charge', enfants: 'vêtements, fournitures, sorties', sorties: 'restaurants, cafés, cinéma', loisirs: 'sport, culture, hobbies', shopping: 'vêtements, maison, high-tech', cadeaux: 'anniversaires, fêtes', divers: 'le reste' };
@@ -832,7 +833,7 @@ function enveloppesSheet() {
   const st = (k, l) => `<div class="rep"><span><b>${l}</b></span><span class="stp"><button class="iconbtn" data-act="erep" data-k="${k}" data-d="-5">−</button><b>${e[k]} %</b><button class="iconbtn" data-act="erep" data-k="${k}" data-d="5">+</button></span><span class="soft">${eu(Math.round(rev * e[k] / 100), true)}</span></div>`;
   return `<div class="sheet"><header><h3>Enveloppes et épargne prévue</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir')}${tot !== 100 ? `<p class="err">Total : ${tot} %. Il faut arriver à 100 %.</p>` : ''}
-<h4>Vie courante par mois</h4><p class="soft small">Ce que vous dépensez sans prélèvement, poste par poste. Une estimation suffit : l'appli la corrigera avec vos dépenses réelles.</p>${vcInputs('env.vc', e.vc)}
+<h4>Vie courante par mois</h4>${RULE}<p class="soft small">Indiquez ici la vie courante, poste par poste. Une estimation suffit : l'appli la corrigera avec vos dépenses réelles.</p>${vcInputs('env.vc', e.vc)}
 ${mes != null ? `<p class="soft small">Mesuré sur vos derniers cycles : <b>${eu(mes, true)}</b> par mois. <span class="soft">Comparez avec votre total.</span></p>` : '<p class="soft small">Une estimation suffit pour commencer. Après votre premier cycle complet, l\'appli vous donnera le chiffre réel.</p>'}
 <dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Charges régulières<small>prélèvements, crédits, épargne des enfants…</small></dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Vie courante</dt><dd>${vie != null ? '−' + eu(vie, true) : 'à indiquer'}</dd></div><div><dt><b>Ce que vous pouvez épargner</b></dt><dd><b>${vie != null ? eu(Math.max(0, rev - fixes - vie), true) : '?'}</b></dd></div></dl>
 ${vie != null && eng < rev * e.avenir / 100 && floor10(rev - fixes - vie) > virPropose(rev, e.avenir, eng) ? `<p class="soft small">Votre enveloppe Avenir (${e.avenir} %) limite la proposition à ${eu(virPropose(rev, e.avenir, eng), true)}.</p>` : ''}
