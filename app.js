@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.4.4';
+const VERSION = 'v1.5.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -18,6 +18,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const EUR = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 const EUR0 = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, minimumFractionDigits: 0 });
 const eu = (c, round) => (round || c % 100 === 0 ? EUR0 : EUR).format(c / 100);
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const money = (c, cls = '', round) => `<span class="mny ${cls} ${discret && !reveal ? 'mask' : ''}">${eu(c, round)}</span>`;
 const today = () => B.key(new Date());
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -91,6 +92,7 @@ try {
       }, () => { KIDS = []; }));
       subs.push(onSnapshot(fRef(), s => {
         F = s.exists() ? { id: s.id, ...s.data() } : null; fLoaded = true;
+        if (F?.reglages) F.reglages.cycle = 'paie'; // le chiffre du jour va toujours de paie à paie ; le suivi, lui, se fait au mois civil
         if (F && !subsF.length) listenFoyer();
         if (!F) ob = ob || loadOb() || newOb();
         afterData();
@@ -116,6 +118,13 @@ function usage(field, extra = {}) {
 /* ---------- données dérivées ---------- */
 const envMap = () => F?.reglages?.envMap || {};
 const curCycle = () => B.cycleOf(today(), F.reglages.jourPaie, F.reglages.cycle);
+// Suivi au mois civil. La paie reçue à partir du 20 et le virement de son rituel comptent pour le mois suivant.
+let memoS = { o: null, r: null, v: [] };
+const opsM = () => { if (memoS.o !== OPS || memoS.r !== RECS) memoS = { o: OPS, r: RECS, v: B.opsSuivi(OPS, RECS.filter(r => r.estPaie).map(r => r.id)) }; return memoS.v; };
+const curMois = () => ({ start: B.debutMois(today()), next: B.moisSuivant(today()) });
+const debutSuivi = () => B.key(new Date(F.creeLe || Date.now()));
+const moyDispo = () => { const d = debutSuivi(); return B.moisSuivant(d.endsWith('-01') ? d : B.moisSuivant(d)); };
+const nomMois = (k, an) => { const d = B.parse(k); return MOIS[d.getMonth()] + (an ? ' ' + d.getFullYear() : ''); };
 const rituelOf = k => (F.rituels || {})[k] || {};
 const paieRec = () => RECS.find(r => r.estPaie && r.actif !== false);
 // Une opération régulière est automatique (prélèvement, virement) sauf si on a choisi de la valider à la main.
@@ -136,7 +145,7 @@ const virCalc = (rev, pct, engage, fixes, vie) => vie == null ? virPropose(rev, 
 function vieMesuree() {
   if (!F) return null;
   const debut = B.key(new Date(F.creeLe || Date.now()));
-  const cs = cyclesPasses(4).slice(1).filter(c => c.start >= debut);
+  const cs = moisComplets(3);
   if (!cs.length) return null;
   const tot = cs.reduce((t, c) => t + OPS.filter(o => o.date >= c.start && o.date < c.next && o.sens === 'sortie' && !o.recurrenceId && o.categorie !== 'ajustement').reduce((x, o) => x + o.montant, 0), 0);
   return Math.round(tot / cs.length);
@@ -212,8 +221,8 @@ const PEPS = [
     ['rit12', 's52', 'Une année', '12 rituels d\'affilée']]],
   ['Budget tenu', [
     ['noneg', 'calme', 'Sans découvert', 'Finir un cycle sans chiffre du jour négatif'],
-    ['plaisir', 'bonus1', 'Plaisir maîtrisé', 'Finir un cycle avec l\'enveloppe Plaisir dans les clous'],
-    ['trois', 'trois', 'Trois cycles', '3 cycles d\'affilée avec Essentiel et Plaisir dans les clous'],
+    ['plaisir', 'bonus1', 'Plaisir maîtrisé', 'Finir un mois avec l\'enveloppe Plaisir dans les clous'],
+    ['trois', 'trois', 'Trois mois', '3 mois d\'affilée avec Essentiel et Plaisir dans les clous'],
     ['recal4', 'recu1', 'Bien calé', 'Faire 4 points du solde'],
     ['precis', 'style', 'Au centime près', 'Un point du solde juste à 10 € près'],
     ['abos', 'savant', 'Grand ménage', 'Faire le tour de ses abonnements']]],
@@ -242,12 +251,12 @@ function pepCheck() {
   const manual = OPS.filter(o => !o.recurrenceId && o.sens === 'sortie' && o.categorie !== 'ajustement');
   const serie = B.serieMax(OPS, F.jours0 || []), rits = Object.values(F.rituels || {}).filter(r => r.fait), rs = rituelSerie();
   // Seuls les cycles complets comptent : pas le cycle entamé à l'inscription.
-  const debut = B.key(new Date(F.creeLe || Date.now())), done = cyclesPasses(14).slice(1).filter(c => c.n > 0 && c.start >= debut);
+  const debut = B.key(new Date(F.creeLe || Date.now())), done = moisComplets(12).filter(c => c.n > 0), doneP = cyclesPasses(14).slice(1).filter(c => c.n > 0 && c.start >= debut);
   const ok = c => (!t.essentiel || c.dep.essentiel <= t.essentiel) && (!t.plaisir || c.dep.plaisir <= t.plaisir);
   const c = {
     zero: (F.jours0 || []).length >= 1, premiere: manual.length >= 1, sept: serie >= 7, quatorze: serie >= 14, trente: serie >= 30, cent: manual.length >= 100,
     rit1: rits.length >= 1, ritep: rits.some(r => r.epargne === true), rit3: rs >= 3, rit6: rs >= 6, rit12: rs >= 12,
-    noneg: done.some(x => !(F.neg || {})[x.start]), plaisir: done.some(x => t.plaisir && x.dep.plaisir <= t.plaisir),
+    noneg: doneP.some(x => !(F.neg || {})[x.start]), plaisir: done.some(x => t.plaisir && x.dep.plaisir <= t.plaisir),
     trois: done.length >= 3 && done.slice(0, 3).every(ok), recal4: (F.recalN || 0) >= 4, precis: !!F.recalPrecis,
     abos: !!((E.m1 || {}).actions || {}).abos,
     m1: !!M[0].ok, m2: !!M[1].ok, m3: !!M[2].ok,
@@ -487,10 +496,83 @@ const rituelSerie = () => {
   return n;
 };
 
+
+/* ---------- réajustement des budgets en début de mois ---------- */
+function ajustCard() {
+  const mc = moisComplets(3); if (!mc.length) return '';
+  const m = mc[0]; if ((F.ajust || {})[m.start]) return '';
+  const lst = B.ajustements(OPS, F.reglages.budgetsCat || {}, mc, VIECATS);
+  if (!lst.length) return '';
+  return `<section class="card recal"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p>Bilan de ${nomMois(m.start)} : ${lst.length > 1 ? `${lst.length} budgets` : 'un budget'} à revoir ?</p></div>
+<dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
+<p class="soft small">Ajuster, c'est caler vos budgets sur ce que vous dépensez vraiment. Garder un budget dépassé, c'est viser moins le mois prochain.</p>
+<div class="row"><button class="btn gr sm" data-act="ajustok" data-m="${m.start}">Ajuster</button><button class="btn ghost sm" data-act="ajustnon" data-m="${m.start}">Garder mes budgets</button></div></section>`;
+}
+
+/* ---------- bilan santé ---------- */
+const LOGEMENTS = [['locataire', 'Locataire'], ['credit', 'Propriétaire avec crédit'], ['proprio', 'Propriétaire sans crédit'], ['gratuit', 'Logé gratuitement']];
+const nb = v => String(v).replace('.', ',');
+function santeData() {
+  const rev = B.revenusMensuels(RECS), lg = F.reglages.logement;
+  const sorties = RECS.filter(r => r.sens === 'sortie' && r.actif !== false);
+  const estLog = r => r.categorie === 'logement' && !/copro|charge|syndic/i.test(r.libelle || '');
+  const estCredit = r => ['remboursement', 'immolocatif'].includes(r.categorie) || (r.categorie === 'assurances' && /cr[ée]dit|emprunt|pr[êe]t/i.test(r.libelle || '')) || (estLog(r) && lg === 'credit');
+  const lgQ = sorties.some(estLog) && !lg;
+  const credits = lgQ ? null : sorties.filter(estCredit).reduce((x, r) => x + B.mensuel(r), 0);
+  const envDe = k => envMap()[k] || (B.CATS[k] || {}).env;
+  const mc = moisComplets(3);
+  const essReel = mc.length ? Math.round(mc.reduce((x, m) => x + m.dep.essentiel, 0) / mc.length) : null;
+  const essPrevu = sorties.filter(r => envDe(r.categorie) === 'essentiel').reduce((x, r) => x + B.mensuel(r), 0) + Object.entries(F.reglages.budgetsCat || {}).filter(([k]) => envDe(k) === 'essentiel').reduce((x, [, v]) => x + v, 0);
+  const epM = (F.reglages.virement || 0) + sorties.filter(r => ['epenfants', 'placement'].includes(r.categorie)).reduce((x, r) => x + B.mensuel(r), 0);
+  const dec = cyclesPasses(3).filter(c => (F.neg || {})[c.start]).length;
+  return { lgQ, mesure: essReel != null, nMois: mc.length, x: B.sante({ rev, credits, essentiel: essReel ?? essPrevu, epargne: epM, coussin: epargne(), besoin: besoin(), moisCoussin: F.reglages.moisCoussin || 3, decouvert: dec }) };
+}
+const SANTE = {
+  coussin: { t: 'Épargne de précaution', v: v => `${nb(v)} mois de dépenses essentielles, pour un objectif de ${F.reglages.moisCoussin || 3}`, vide: 'Renseignez vos revenus et vos prélèvements pour la calculer.',
+    calc: 'Votre épargne de précaution ÷ vos dépenses essentielles d\'un mois.',
+    vert: 'Votre filet de sécurité est en place. Ce que vous mettez de côté en plus peut servir des projets ou des placements de plus long terme.',
+    orange: 'C\'est un bon début. Continuez à la remplir avant d\'investir : c\'est elle qui vous évite le découvert ou un crédit en cas d\'imprévu.',
+    rouge: 'C\'est la priorité : aujourd\'hui, une panne ou une facture imprévue passerait par le découvert. Mettez de côté à chaque paie, même un petit montant.' },
+  endettement: { t: 'Taux d\'endettement', v: v => `${nb(v)} % de vos revenus`, vide: 'Indiquez votre situation de logement plus bas pour le calculer.',
+    calc: 'Vos mensualités de crédit (immobilier, consommation, investissement locatif, assurance emprunteur) ÷ vos revenus.',
+    vert: 'Vos crédits pèsent peu sur votre budget : vous gardez de la marge.',
+    orange: 'Vous approchez de 35 %, le plafond que les banques appliquent en général depuis 2022. Évitez d\'ajouter un crédit.',
+    rouge: 'Au-delà de 35 %, un nouveau crédit est en général refusé. N\'en ajoutez pas, et remboursez d\'abord les plus chers, comme les crédits à la consommation.' },
+  essentiel: { t: 'Dépenses essentielles', v: v => `${nb(v)} % de vos revenus, pour un repère de 50 %`, vide: 'Renseignez vos revenus pour la calculer.',
+    calc: '', vert: 'Vos dépenses indispensables laissent de la place pour le plaisir et l\'épargne.',
+    orange: 'Les essentiels prennent beaucoup de place. Commencez par ce qui se renégocie : assurances, énergie, box et forfait mobile.',
+    rouge: 'Les essentiels avalent la plus grande partie de vos revenus. Renégociez d\'abord assurances, énergie, box et forfait mobile, puis regardez les courses.' },
+  epargne: { t: 'Taux d\'épargne', v: v => `${nb(v)} % de vos revenus, pour un repère de 20 %`, vide: 'Renseignez vos revenus pour le calculer.',
+    calc: 'Votre virement d\'épargne à chaque paie, plus l\'épargne des enfants et vos placements programmés, ÷ vos revenus.',
+    vert: 'Vous vous payez en premier : c\'est l\'habitude qui compte le plus.',
+    orange: 'Un bon rythme pour démarrer. Augmenter votre virement d\'un point à chaque hausse de salaire ne se sent presque pas.',
+    rouge: 'Programmez un virement le jour de la paie, même petit. Ce qui reste sur le compte courant finit en général par être dépensé.' },
+  decouvert: { t: 'Risque de découvert', v: v => v ? `Chiffre du jour passé sous zéro sur ${v} des 3 derniers cycles` : 'Chiffre du jour jamais passé sous zéro sur les 3 derniers cycles', vide: '',
+    calc: 'Un cycle va d\'une paie à la suivante.',
+    vert: 'Votre compte reste au-dessus de zéro.',
+    orange: 'Une fois dans le rouge. Les agios et commissions coûtent cher : quand le chiffre du jour passe sous zéro, décalez une dépense Plaisir.',
+    rouge: 'Le rouge revient. Avant d\'épargner plus, visez un cycle complet sans passer sous zéro, en baissant un temps l\'enveloppe Plaisir.' }
+};
+function santeCard() {
+  const { x } = santeData(), c = n => x.filter(i => i.niv === n).length;
+  if (!x.some(i => i.niv)) return '';
+  const r = c('rouge'), o = c('orange');
+  return `<button class="card stepc santec" data-act="sante"><span class="feux">${x.map(i => `<i class="${i.niv || 'gris'}"></i>`).join('')}</span><span><small>Ma santé financière</small><b>${r ? `${r} point${r > 1 ? 's' : ''} à surveiller` : o ? `${o} point${o > 1 ? 's' : ''} à améliorer` : 'Tout est au vert'}</b></span>${I.chev}</button>`;
+}
+function santeSheet() {
+  const d = santeData(), lg = F.reglages.logement;
+  SANTE.essentiel.calc = d.mesure ? `Moyenne de vos dépenses Essentiel sur ${d.nMois > 1 ? `vos ${d.nMois} derniers mois` : 'le dernier mois'}, prélèvements compris, ÷ vos revenus.` : 'Vos prélèvements essentiels et vos budgets du quotidien ÷ vos revenus. Après un mois complet, l\'appli prendra vos dépenses réelles.';
+  return simpleSheet('Ma santé financière', `<p class="soft">Cinq repères pour savoir où vous en êtes. Ce sont des repères courants, pas des règles absolues.</p>
+${d.x.map(i => { const T = SANTE[i.id]; return `<div class="sante ${i.niv || 'gris'}"><span class="feu"></span><div><b>${T.t}</b><small>${i.v == null ? T.vide : T.v(i.v)}</small>${i.niv ? `<p>${T[i.niv]}</p>` : ''}<small class="soft">${T.calc}</small></div></div>`; }).join('')}
+<h4>Votre logement</h4><p class="soft small">Pour savoir si votre loyer ou votre mensualité compte comme un crédit.</p>
+<div class="pills">${LOGEMENTS.map(([k, l]) => `<button class="pill" data-act="logset" data-v="${k}" aria-pressed="${lg === k}">${l}</button>`).join('')}</div>
+<p class="soft small">Ces repères parlent de votre budget, jamais d'un produit. Pour choisir un placement adapté à votre situation, adressez-vous à un conseiller en investissements financiers (CIF) enregistré à l'Orias.</p>`);
+}
+
 /* ---------- bilans ---------- */
-function bilan(start, next) {
-  const ops = OPS.filter(o => o.date >= start && o.date < next);
-  const dep = B.depenses(OPS, start, next, envMap());
+function bilan(start, next, src = OPS) {
+  const ops = src.filter(o => o.date >= start && o.date < next);
+  const dep = B.depenses(ops, start, next, envMap());
   const ent = ops.filter(o => o.sens === 'entree' && o.categorie !== 'ajustement').reduce((s, o) => s + o.montant, 0);
   const ep = ops.filter(o => o.sens === 'epargne').reduce((s, o) => s + o.montant, 0);
   return { start, next, dep, ent, ep, n: ops.length };
@@ -501,6 +583,15 @@ function cyclesPasses(n = 6) {
   for (let i = 0; i < n; i++) { out.push(bilan(c.start, c.next)); if (c.start <= debut) break; c = B.cycleOf(B.addDays(c.start, -1), F.reglages.jourPaie, F.reglages.cycle); }
   return out;
 }
+// Mois civils, du mois en cours au mois de l'inscription.
+function moisPasses(n = 6) {
+  const out = [], d = debutSuivi(); let st = B.debutMois(today());
+  for (let i = 0; i < n; i++) { out.push(bilan(st, B.moisSuivant(st), opsM())); if (st <= d) break; st = B.moisPrecedent(st); }
+  return out;
+}
+// Mois complets depuis l'inscription, du plus récent au plus ancien.
+const moisComplets = (n = 6) => moisPasses(n + 1).slice(1).filter(m => m.start >= debutSuivi());
+const ritDuMois = m => Object.keys(F.rituels || {}).filter(k => F.rituels[k].fait).find(k => { const d = B.dateSuivi({ via: 'rituel', date: k }); return d >= m.start && d < m.next; });
 
 
 /* ---------- visite guidée ---------- */
@@ -557,17 +648,17 @@ function opRow(o) {
 }
 
 function heroState(c) {
-  const t = targets(), dep = B.depenses(OPS, c.start, c.next, envMap());
+  const t = targets(), m = curMois(), dep = B.depenses(opsM(), m.start, m.next, envMap());
   const last = OPS.find(o => !o.recurrenceId && o.via !== 'rituel');
   const z = (F.jours0 || []).slice().sort().at(-1), lastD = [last?.date, z].filter(Boolean).sort().at(-1);
   const sansSaisie = lastD ? B.diffDays(lastD, today()) : B.diffDays(B.key(new Date(F.creeLe)), today());
   const paie = paieRec(), paiePend = paie && !isAuto(paie) && B.pending([paie], OPS, c.start, c.next, B.depuisOf(F)).find(p => p.d <= today());
   const over = ['plaisir', 'essentiel'].find(e => t[e] > 0 && dep[e] > t[e]);
   const near = ['plaisir', 'essentiel'].find(e => t[e] > 0 && dep[e] >= t[e] * 0.8);
-  const fin = `jusqu'au ${B.parse(c.next).getDate()}`;
+  const fin = 'd\'ici la fin du mois';
   if (paiePend) return { e: 'ravie', p: 'coin', paie: paiePend, txt: `C'est le jour de paie ! Dès que votre salaire de ${eu(paie.montant)} est arrivé, confirmez-le pour lancer votre rituel et recalculer votre chiffre du jour.` };
   if (c.parJour < 0) return { e: 'inquiete', p: 'bite', txt: `Attention : il manque ${eu(-c.dispo, true)} pour finir le cycle. Regardons vos dépenses Plaisir.` };
-  if (over) return { e: 'colere', txt: `${B.ENV[over].label} dépasse de ${eu(dep[over] - t[over], true)} ce cycle. Ça arrive : on ralentit ${fin} ?` };
+  if (over) return { e: 'colere', txt: `${B.ENV[over].label} dépasse de ${eu(dep[over] - t[over], true)} en ${nomMois(m.start)}. Ça arrive : on ralentit ${fin} ?` };
   if (sansSaisie >= 3) return { e: 'endormie', txt: `Pas de dépense notée depuis ${sansSaisie} jours. Un petit rattrapage ?` };
   if (near) return { e: 'inquiete', txt: `${B.ENV[near].label} est utilisée à ${Math.round(dep[near] / t[near] * 100)} %. Il reste ${eu(t[near] - dep[near], true)} ${fin}.` };
   const s = B.serieActuelle(OPS, today(), F.jours0 || []);
@@ -598,7 +689,7 @@ const ENVD = { essentiel: 'logement, courses, transport, santé, enfants', plais
 function homeView() {
   const c = calc(), st = heroState(c);
   if (st.p === 'wave') ls.set('pb-wave', today());
-  const t = targets(), dep = B.depenses(OPS, c.start, c.next, envMap());
+  const t = targets(), m = curMois(), dep = B.depenses(opsM(), m.start, m.next, envMap());
   const due = B.pending(RECS.filter(r => !isAuto(r)), OPS, B.prevStart(today(), F), c.next, B.depuisOf(F)).filter(p => p.d <= today() && !(st.paie && p.r.id === st.paie.r.id && p.d === st.paie.d));
   const M = marches(), mc = marcheCourante(M), next = mc && mc.actions.find(a => !a.done);
   const needRecal = B.diffDays(F.recaleLe || today(), today()) >= 7 || (new Date().getDay() === 0 && F.recaleLe !== today());
@@ -612,8 +703,9 @@ ${showCalc && !st.paie ? `<dl class="calc"><div><dt>Solde estimé du compte cour
 ${installCard()}
 ${needRecal ? `<section class="card recal"><h3>Petit point du solde</h3><p>Votre compte courant affiche-t-il bien ${money(c.solde)} ?</p><div class="row"><button class="btn gr sm" data-act="recalok">Oui</button><button class="btn ghost sm" data-act="recal">Non, corriger</button></div></section>` : ''}
 ${due.length ? `<section class="card"><h3>À confirmer</h3><p class="soft small">Ces opérations se valident à la main : touchez « C'est fait » une fois réglées.</p>${due.slice(0, 6).map(p => `<div class="due"><span class="cic">${(p.r.sens === 'entree' ? B.CATS_IN[p.r.categorie] : B.CATS[p.r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(p.r.libelle)}</b><small>${dShort(p.d)} · <button class="link" data-act="occedit" data-r="${p.r.id}" data-d="${p.d}">modifier</button></small></span><span class="opm ${p.r.sens === 'entree' ? 'g' : ''}">${p.r.sens === 'entree' ? '+' : '−'}${money(p.r.montant)}</span><button class="btn ${p.r.estPaie ? 'gold' : 'gr'} sm" data-act="occok" data-r="${p.r.id}" data-d="${p.d}">${p.r.estPaie ? 'Ma paie est arrivée' : 'C\'est fait'}</button></div>`).join('')}${due.length > 6 ? `<p class="soft small">Et ${due.length - 6} autre${due.length - 6 > 1 ? 's' : ''}.</p>` : ''}</section>` : ''}
-${ritCard(c)}${zeroCard()}
-<section class="card"><h3>Mes enveloppes du cycle</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}<p class="soft small">Touchez une enveloppe pour voir son détail.</p></section>
+${ritCard(c)}${zeroCard()}${ajustCard()}
+<section class="card"><h3>Mes enveloppes de ${nomMois(m.start)}</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}<p class="soft small">Touchez une enveloppe pour voir son détail.</p></section>
+${santeCard()}
 ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="num">${mc.n}</span><span><small>Marche ${mc.n} · ${mc.titre}</small><b>${next ? next.t : 'Marche franchie !'}</b></span>${I.chev}</button>` : ''}
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
 <section class="card"><h3>Dernières opérations</h3>${OPS.length ? OPS.slice(0, 5).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -625,9 +717,9 @@ function histView() {
   if (histTab === 'bilans') {
     const t = targets();
     const moy = moyennes();
-    const moyCard = moy ? `<section class="card"><h3>En moyenne par mois</h3><p class="soft small">Sur ${moy._n > 1 ? `vos ${moy._n} derniers cycles complets` : 'votre dernier cycle complet'}, prélèvements compris.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers, bud = (F.reglages.budgetsCat || {})[k]; return `<div><dt>${c.ic} ${c.label}</dt><dd>${money(v, '', true)}${bud ? `<small class="soft"> / ${eu(bud, true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : '<section class="card"><h3>En moyenne par mois</h3><p class="soft">Disponible après votre premier cycle complet, de paie à paie.</p></section>';
-    return `${topbar()}<main class="view"><h2>Historique</h2>${tabs}${moyCard}${cyclesPasses().map((b, i) => `<section class="card"><h3>${i === 0 ? 'Cycle en cours' : `Du ${dShort(b.start)} au ${dShort(B.addDays(b.next, -1))}`}</h3>
-<dl class="calc"><div><dt>Rentrées</dt><dd class="g">+${money(b.ent)}</dd></div>${['essentiel', 'plaisir'].map(e => `<div><dt>${B.ENV[e].label}</dt><dd>${money(b.dep[e])} <small class="soft">/ ${eu(t[e], true)}</small></dd></div>`).join('')}<div><dt>Mis de côté</dt><dd class="g">${money(b.ep)}</dd></div><div><dt>Rituel du jour de paie</dt><dd>${rituelOf(b.start).fait ? 'fait' : 'pas encore'}</dd></div></dl></section>`).join('')}</main>${tabbar()}`;
+    const moyCard = moy ? `<section class="card"><h3>En moyenne par mois</h3><p class="soft small">Sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}, prélèvements compris.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers, bud = (F.reglages.budgetsCat || {})[k]; return `<div><dt>${c.ic} ${c.label}</dt><dd>${money(v, '', true)}${bud ? `<small class="soft"> / ${eu(bud, true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : '<section class="card"><h3>En moyenne par mois</h3><p class="soft">Disponible après votre premier mois complet, du 1er au dernier jour.</p></section>';
+    return `${topbar()}<main class="view"><h2>Historique</h2>${tabs}${moyCard}${moisPasses().map((b, i) => `<section class="card"><h3>${i === 0 ? `${cap(nomMois(b.start))} (en cours)` : cap(nomMois(b.start, true))}</h3>
+<dl class="calc"><div><dt>Rentrées</dt><dd class="g">+${money(b.ent)}</dd></div>${['essentiel', 'plaisir'].map(e => `<div><dt>${B.ENV[e].label}</dt><dd>${money(b.dep[e])} <small class="soft">/ ${eu(t[e], true)}</small></dd></div>`).join('')}<div><dt>Mis de côté</dt><dd class="g">${money(b.ep)}</dd></div><div><dt>Rituel du jour de paie</dt><dd>${ritDuMois(b) ? `fait le ${dShort(ritDuMois(b))}` : i === 0 ? 'pas encore' : 'non fait'}</dd></div></dl></section>`).join('')}<p class="soft small">Une paie reçue à partir du 20 compte pour le mois suivant : c'est elle qui le finance.</p></main>${tabbar()}`;
   }
   const q = filt.q.trim().toLowerCase();
   const list = OPS.filter(o => (filt.env === 'tout' || (filt.env === 'entree' ? o.sens === 'entree' : B.envOf(o, envMap()) === filt.env)) && (!q || (o.note || '').toLowerCase().includes(q) || catLbl(o).label.toLowerCase().includes(q)));
@@ -671,7 +763,7 @@ function reglagesView() {
   return `${topbar()}<main class="view"><h2>Réglages</h2>
 <h4>Mon budget</h4>
 ${it('recs', 'Prélèvements et virements automatiques', `Ce qui arrive ou part tout seul : ${money(rev, '', true)} de revenus, ${money(ch, '', true)} de prélèvements par mois`)}
-${it('paie', 'Jour de paie et cycle', `Le ${R.jourPaie} du mois · ${R.cycle === 'mois' ? 'mois civil' : 'de paie à paie'}`)}
+${it('paie', 'Jour de paie', `Le ${R.jourPaie} du mois`)}
 ${it('envavenir', 'Mon épargne du mois', 'Comment elle se construit : prélèvements, virement, total')}
 ${it('enveloppes', 'Enveloppes et épargne prévue', `${R.repartition.essentiel} / ${R.repartition.plaisir} / ${R.repartition.avenir} · virement de ${eu(R.virement || 0, true)}`)}
 ${it('cats', 'Catégories et enveloppes', 'Rattacher chaque catégorie à une enveloppe')}
@@ -776,7 +868,7 @@ function rituelSheet(k) {
   if (step >= 4) {
     const prev = B.cycleOf(B.addDays(k, -1), F.reglages.jourPaie, F.reglages.cycle), b = bilan(prev.start, prev.next), t = targets(), n = rituelSerie();
     return `<div class="sheet cele">${MASCOT('ravie', 'xl', 'coin', 'wide')}<h3>Rituel fait !</h3><p>${n > 1 ? `${n} cycles d'affilée. ` : ''}Vous vous êtes payé en premier : c'est la meilleure habitude qui soit.</p>
-${b.n ? `<section class="card"><h4>Le cycle précédent</h4><dl class="calc">${['essentiel', 'plaisir'].map(e => `<div><dt>${B.ENV[e].label}</dt><dd>${money(b.dep[e])} <small class="soft">/ ${eu(t[e], true)}</small></dd></div>`).join('')}<div><dt>Mis de côté</dt><dd class="g">${money(b.ep)}</dd></div></dl></section>` : ''}
+${b.n ? `<section class="card"><h4>Depuis votre dernière paie</h4><dl class="calc">${['essentiel', 'plaisir'].map(e => `<div><dt>${B.ENV[e].label}</dt><dd>${money(b.dep[e])} <small class="soft">/ ${eu(t[e], true)}</small></dd></div>`).join('')}<div><dt>Mis de côté</dt><dd class="g">${money(b.ep)}</dd></div></dl></section>` : ''}
 <button class="btn full" data-act="close">Voir mon nouveau chiffre du jour</button></div>`;
   }
   return `<div class="sheet rit"><header><h3>Votre paie est arrivée</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
@@ -836,7 +928,7 @@ function enveloppesSheet() {
   return `<div class="sheet"><header><h3>Enveloppes et épargne prévue</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir')}${tot !== 100 ? `<p class="err">Total : ${tot} %. Il faut arriver à 100 %.</p>` : ''}
 <h4>Dépenses du quotidien par mois</h4>${RULE}<p class="soft small">Indiquez ici vos dépenses du quotidien, poste par poste. Une estimation suffit : l'appli la corrigera avec vos dépenses réelles.</p>${vcInputs('env.vc', e.vc)}
-${mes != null ? `<p class="soft small">Mesuré sur vos derniers cycles : <b>${eu(mes, true)}</b> par mois. <span class="soft">Comparez avec votre total.</span></p>` : '<p class="soft small">Une estimation suffit pour commencer. Après votre premier cycle complet, l\'appli vous donnera le chiffre réel.</p>'}
+${mes != null ? `<p class="soft small">Mesuré sur vos derniers mois : <b>${eu(mes, true)}</b> par mois. <span class="soft">Comparez avec votre total.</span></p>` : '<p class="soft small">Une estimation suffit pour commencer. Après votre premier mois complet, l\'appli vous donnera le chiffre réel.</p>'}
 <dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Prélèvements et virements<small>loyer, crédits, assurances, épargne des enfants…</small></dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Dépenses du quotidien</dt><dd>${vie != null ? '−' + eu(vie, true) : 'à indiquer'}</dd></div><div><dt><b>Ce que vous pouvez épargner</b></dt><dd><b>${vie != null ? eu(Math.max(0, rev - fixes - vie), true) : '?'}</b></dd></div></dl>
 ${vie != null && eng < rev * e.avenir / 100 && floor10(rev - fixes - vie) > virPropose(rev, e.avenir, eng) ? `<p class="soft small">Votre enveloppe Avenir (${e.avenir} %) limite la proposition à ${eu(virPropose(rev, e.avenir, eng), true)}.</p>` : ''}
 <label>Virement vers votre épargne à chaque paie<span class="amt"><input inputmode="decimal" data-f="env.vir" value="${esc(e.vir)}"><b>€</b></span></label>
@@ -844,20 +936,19 @@ ${vie != null && eng < rev * e.avenir / 100 && floor10(rev - fixes - vie) > virP
 <div class="row"><button class="btn" data-act="envsave" ${tot !== 100 ? 'disabled' : ''}>Enregistrer</button></div></div>`;
 }
 
-// Détail d'une enveloppe sur le cycle en cours. Avenir : comment se construit l'épargne du mois.
-// Dépense moyenne par catégorie sur les derniers cycles complets (jusqu'à 6). null tant qu'aucun cycle n'est complet.
+// Détail d'une enveloppe sur le mois en cours. Avenir : comment se construit l'épargne du mois.
+// Dépense moyenne par catégorie sur les derniers mois complets (jusqu'à 6). null tant qu'aucun mois n'est complet.
 function moyennes() {
-  const debut = B.key(new Date(F.creeLe || Date.now()));
-  const cs = cyclesPasses(7).slice(1).filter(c => c.start >= debut);
+  const cs = moisComplets(6);
   if (!cs.length) return null;
   const t = {};
-  for (const c of cs) for (const o of OPS) if (o.date >= c.start && o.date < c.next && o.sens === 'sortie' && o.categorie !== 'ajustement') t[o.categorie] = (t[o.categorie] || 0) + o.montant;
+  for (const c of cs) for (const o of opsM()) if (o.date >= c.start && o.date < c.next && o.sens === 'sortie' && o.categorie !== 'ajustement') t[o.categorie] = (t[o.categorie] || 0) + o.montant;
   for (const k in t) t[k] = Math.round(t[k] / cs.length);
   t._n = cs.length;
   return t;
 }
 function envDetailSheet(e) {
-  const c = curCycle(), t = targets(), ops = OPS.filter(o => o.date >= c.start && o.date < c.next && B.envOf(o, envMap()) === e);
+  const c = curCycle(), m = curMois(), t = targets(), ops = opsM().filter(o => o.date >= m.start && o.date < m.next && B.envOf(o, envMap()) === e);
   const head = `<div class="sheet"><header><h3>${B.ENV[e].label}</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>`;
   if (e !== 'avenir') {
     const byCat = {};
@@ -868,8 +959,8 @@ function envDetailSheet(e) {
     const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
     const dep = rows.reduce((x, [, v]) => x + v, 0);
     const moy = moyennes();
-    return head + `<p class="soft">${ENVD[e]}. Prévu ce cycle : <b>${eu(t[e], true)}</b> (${F.reglages.repartition[e]} % de vos revenus).</p>
-<p class="soft small">${moy ? `« moy. » : moyenne par mois sur vos ${moy._n > 1 ? `${moy._n} derniers cycles complets` : 'dernier cycle complet'}.` : 'La moyenne par mois apparaîtra après votre premier cycle complet.'}</p>
+    return head + `<p class="soft">${ENVD[e]}. Prévu en ${nomMois(m.start)} : <b>${eu(t[e], true)}</b> (${F.reglages.repartition[e]} % de vos revenus).</p>
+<p class="soft small">${moy ? `« moy. » : moyenne par mois sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}.` : `La moyenne par mois apparaîtra le 1er ${nomMois(moyDispo())}, après votre premier mois complet.`}</p>
 <dl class="calc">${rows.map(([k, v]) => { const bud = (F.reglages.budgetsCat || {})[k]; return `<div><dt>${(B.CATS[k] || B.CATS.divers).ic} ${(B.CATS[k] || B.CATS.divers).label}${bud ? `<div class="gauge mini${v > bud ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i></div>` : ''}</dt><dd>${money(v)}${bud ? `<small class="soft"> / ${eu(bud, true)}</small>` : ''}${moy && moy[k] != null ? `<small class="moy">moy. ${eu(moy[k], true)}</small>` : ''}</dd></div>`; }).join('') || '<div><dt>Rien pour l\'instant</dt><dd></dd></div>'}<div><dt><b>Dépensé</b></dt><dd><b>${money(dep)}</b></dd></div><div><dt>Reste</dt><dd class="${dep > t[e] ? 'err' : 'g'}">${money(t[e] - dep)}</dd></div></dl></div>`;
   }
   const engs = RECS.filter(r => r.sens === 'sortie' && r.actif !== false && AVENIR_CATS.includes(r.categorie));
@@ -879,9 +970,9 @@ function envDetailSheet(e) {
 <h4>1. Ce qui part tout seul chaque mois</h4>
 <dl class="calc">${engs.map(r => `<div><dt>${(B.CATS[r.categorie] || {}).ic || ''} ${esc(r.libelle)}<small>${(B.CATS[r.categorie] || {}).label || ''} · ${dShort(B.occurrences(r, c.start, c.next)[0] || c.start)}</small></dt><dd>${money(B.mensuel(r))}</dd></div>`).join('') || '<div><dt>Aucun crédit, investissement ou épargne des enfants enregistré</dt><dd></dd></div>'}<div><dt><b>Sous-total</b></dt><dd><b>${money(engTot)}</b></dd></div></dl>
 <h4>2. Votre virement vers votre épargne</h4>
-<dl class="calc"><div><dt>Montant prévu à chaque paie<small>${fait ? 'fait pour ce cycle' : saute ? 'pas ce mois-ci' : 'à faire au rituel du jour de paie'}</small></dt><dd>${money(vir)}</dd></div></dl>
+<dl class="calc"><div><dt>Montant prévu à chaque paie<small>${fait ? 'fait pour cette paie' : saute ? 'pas ce mois-ci' : 'à faire au rituel du jour de paie'}</small></dt><dd>${money(vir)}</dd></div></dl>
 <h4>3. Le total</h4>
-<dl class="calc"><div><dt>Avenir prévu chaque mois</dt><dd><b>${money(engTot + vir)}</b></dd></div><div><dt>Enveloppe Avenir (${F.reglages.repartition.avenir} % des revenus)</dt><dd>${eu(Math.round(B.revenusMensuels(RECS) * F.reglages.repartition.avenir / 100), true)}</dd></div><div><dt>Déjà parti ce cycle</dt><dd>${money(dep)}</dd></div></dl>
+<dl class="calc"><div><dt>Avenir prévu chaque mois</dt><dd><b>${money(engTot + vir)}</b></dd></div><div><dt>Enveloppe Avenir (${F.reglages.repartition.avenir} % des revenus)</dt><dd>${eu(Math.round(B.revenusMensuels(RECS) * F.reglages.repartition.avenir / 100), true)}</dd></div><div><dt>Déjà parti en ${nomMois(m.start)}</dt><dd>${money(dep)}</dd></div></dl>
 <p class="soft small">Votre épargne de précaution (le coussin de l'escalier) ne grossit qu'avec le virement de l'étape 2 : les crédits et l'épargne des enfants préparent l'avenir, mais ce n'est pas de l'argent disponible en cas de coup dur.</p>
 <div class="row"><button class="btn sm" data-act="enveloppes">Modifier mon virement</button><button class="btn ghost sm" data-act="recs">Mes prélèvements</button></div></div>`;
 }
@@ -947,13 +1038,14 @@ function sheetView() {
   else if (t === 'env') h = enveloppesSheet();
   else if (t === 'cats') h = catsSheet();
   else if (t === 'envdet') h = envDetailSheet(sheet.e);
+  else if (t === 'sante') h = santeSheet();
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
   else if (t === 'marche') h = marcheSheet(sheet.ns || [sheet.n]);
   else if (t === 'bienvenue') { const c = calc(); h = `<div class="sheet cele">${MASCOT('contente', 'xl', 'wave', 'wide')}<h3>Bienvenue !</h3><p>Voici votre premier chiffre du jour : <b>${eu(Math.max(0, c.parJour), true)}</b> par jour jusqu'à votre prochaine paie.</p><p class="soft">Notez chaque dépense avec le bouton +, confirmez vos opérations régulières quand elles tombent, et laissez-vous guider par l'escalier.</p><button class="btn full" data-act="guidego">Comment ça marche ?</button></div>`; }
   else if (t === 'recal') h = simpleSheet('Recaler le solde', `<p>Ouvrez votre appli bancaire et indiquez le solde réel de votre compte courant. L'écart sera noté comme un ajustement dans l'historique.</p><p class="soft small">Solde estimé par l'appli : ${eu(calc().solde)}</p><label>Solde réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v || '')}" placeholder="-120 ou 1 243,50"><b>€</b></span></label>`, `<div class="row"><button class="btn" data-act="recalsave">Enregistrer</button></div>`);
   else if (t === 'ep') h = simpleSheet('Mon épargne disponible', `<p>Le total de ce que vous avez de côté et pourriez utiliser en cas d'imprévu (livrets, comptes d'épargne), sans l'épargne de vos enfants. L'appli ne le voit pas : c'est vous qui le tenez à jour.</p><label>Montant<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? inEuro(epargne()))}"><b>€</b></span></label>`, `<div class="row"><button class="btn" data-act="epsave">Enregistrer</button></div>`);
-  else if (t === 'paie') h = simpleSheet('Jour de paie et cycle', `<label>Jour de paie<select data-f="sheet.j">${Array.from({ length: 31 }, (_, i) => `<option ${i + 1 === Number(sheet.j) ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label><div class="pills">${[['paie', 'De paie à paie'], ['mois', 'Mois civil']].map(([k, l]) => `<button class="pill" data-act="cyc" data-v="${k}" aria-pressed="${sheet.c === k}">${l}</button>`).join('')}</div><p class="soft small">« De paie à paie » colle mieux à la réalité : le budget repart à chaque salaire.</p>`, `<div class="row"><button class="btn" data-act="paiesave">Enregistrer</button></div>`);
+  else if (t === 'paie') h = simpleSheet('Jour de paie', `<label>Jour de paie<select data-f="sheet.j">${Array.from({ length: 31 }, (_, i) => `<option ${i + 1 === Number(sheet.j) ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label><p class="soft small">Le chiffre du jour court jusqu'à votre prochaine paie : c'est elle qui remet de l'argent sur le compte. Les enveloppes, bilans et moyennes se suivent au mois civil, du 1er au dernier jour. Une paie reçue à partir du 20 compte pour le mois suivant, puisque c'est elle qui le finance.</p>`, `<div class="row"><button class="btn" data-act="paiesave">Enregistrer</button></div>`);
   else if (t === 'mois') h = simpleSheet('La taille de votre coussin', `<p>On conseille souvent 3 mois de dépenses essentielles, et plutôt 6 si vos revenus sont irréguliers (indépendant, intérim, primes variables).</p><div class="pills">${[3, 4, 5, 6].map(n => `<button class="pill" data-act="moisset" data-v="${n}" aria-pressed="${(F.reglages.moisCoussin || 3) === n}">${n} mois</button>`).join('')}</div><p class="soft small">Soit ${eu(besoin() * (F.reglages.moisCoussin || 3), true)} avec ${F.reglages.moisCoussin || 3} mois.</p>`, `<div class="row"><button class="btn gr" data-act="moisok">Valider</button></div>`);
   else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>`, `<div class="row"><button class="btn gr" data-act="occsave">Confirmer</button></div>`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
@@ -1101,13 +1193,17 @@ const ACT = {
   recdel: async () => { if (arm !== 'recdel') { arm = 'recdel'; return; } await deleteDoc(doc(col('recurrences'), sheet.r.id)); arm = null; sheet = { t: sheet.back === 'abos' ? 'abos' : 'recs' }; },
   paie: () => { sheet = { t: 'paie', j: F.reglages.jourPaie, c: F.reglages.cycle }; },
   cyc: el => { sheet.c = el.dataset.v; },
-  paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': sheet.c }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
+  paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': 'paie' }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
   enveloppes: () => { sheet = { t: 'env', e: { ...F.reglages.repartition, vir: inEuro(F.reglages.virement || 0) || '0', vc: vcFromF() } }; },
   erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); if (k === 'avenir') sheet.e.vir = inEuro(envProp()) || '0'; },
   virprop: () => { sheet.e.vir = inEuro(envProp()) || '0'; },
   envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0, vie = vcTotal(e.vc); await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v, 'reglages.vieCourante': vie ?? null, 'reglages.budgetsCat': vcToCents(e.vc) }); sheet = null; flash('Enregistré', 'Les jauges changent tout de suite. Le chiffre du jour, lui, dépend de votre solde, de vos charges à venir et de l\'épargne pas encore virée.'); },
   envavenir: () => { sheet = { t: 'envdet', e: 'avenir' }; },
   envdet: el => { sheet = { t: 'envdet', e: el.dataset.e }; },
+  sante: () => { sheet = { t: 'sante' }; },
+  logset: async el => { await updateDoc(fRef(), { 'reglages.logement': el.dataset.v }); },
+  ajustok: async el => { const mc = moisComplets(3), bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS, bc, mc, VIECATS)) bc[a.k] = a.prop; const vie = VIECATS.reduce((x, k) => x + (bc[k] || 0), 0); await updateDoc(fRef(), { 'reglages.budgetsCat': bc, 'reglages.vieCourante': vie || null, [`ajust.${el.dataset.m}`]: 'ajuste' }); flash('Budgets ajustés', 'Le virement d\'épargne proposé au prochain rituel en tient compte.'); },
+  ajustnon: async el => { await updateDoc(fRef(), { [`ajust.${el.dataset.m}`]: 'garde' }); flash('Budgets gardés'); },
   cats: () => { sheet = { t: 'cats', map: { ...envMap() } }; },
   catenv: el => { sheet.map[el.dataset.k] = el.dataset.v; },
   catsave: async () => { await updateDoc(fRef(), { 'reglages.envMap': sheet.map }); sheet = null; flash('Enregistré'); },

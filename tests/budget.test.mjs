@@ -62,4 +62,19 @@ const r6 = B.chiffreDuJour({ F, ops: [], recs: recs3, today: '2026-10-24', ritue
 assert.equal(r6.entrees, 62000); // le loyer du 12 octobre n'a pas été noté : il est encore attendu
 const r7 = B.chiffreDuJour({ F, ops: [], recs: [...recs, { id: 'sal2', sens: 'entree', montant: 180000, jour: 1 }], today: '2026-10-24', rituel: {} });
 assert.equal(r7.entrees, 180000); assert.equal(r7.parJour, Math.floor((124000 + 180000 - 85000) / 12 / 100) * 100);
+// Suivi au mois civil : la paie du 28 finance le mois suivant, celle du 3 son propre mois
+assert.equal(B.dateSuivi({ sens: 'entree', categorie: 'salaire', date: '2026-11-28' }), '2026-12-01');
+assert.equal(B.dateSuivi({ sens: 'entree', categorie: 'salaire', date: '2026-12-03' }), '2026-12-03');
+assert.equal(B.dateSuivi({ sens: 'epargne', via: 'rituel', date: '2026-12-31' }), '2027-01-01');
+assert.equal(B.dateSuivi({ sens: 'sortie', categorie: 'courses', date: '2026-11-28' }), '2026-11-28');
+assert.equal(B.debutMois('2026-11-28'), '2026-11-01'); assert.equal(B.moisPrecedent('2026-01-15'), '2025-12-01');
+// Réajustement : courses dépassées, santé sans budget, sorties non notées laissées tranquilles
+const nov = { start: '2026-11-01', next: '2026-12-01' }, oct = { start: '2026-10-01', next: '2026-11-01' };
+const opsA = [['2026-11-03', 70000, 'courses'], ['2026-11-20', 64000, 'courses'], ['2026-10-10', 126000, 'courses'], ['2026-11-12', 4500, 'sante'], ['2026-11-15', 2000, 'loisirs']].map(([date, montant, categorie]) => ({ sens: 'sortie', date, montant, categorie }));
+const aj = B.ajustements(opsA, { courses: 120000, sorties: 20000 }, [nov, oct], ['courses', 'sante', 'sorties', 'loisirs']);
+assert.deepEqual(aj.map(a => [a.k, a.dep, a.prop]), [['courses', 134000, 130000], ['sante', 4500, 2000]]);
+// Bilan santé
+const s1 = B.sante({ rev: 400000, credits: 150000, essentiel: 180000, epargne: 60000, coussin: 500000, besoin: 200000, moisCoussin: 3, decouvert: 0 });
+assert.deepEqual(s1.map(x => x.niv), ['orange', 'rouge', 'vert', 'orange', 'vert']);
+assert.equal(s1[1].v, 37.5); assert.equal(s1[0].v, 2.5);
 console.log('ok, tous les tests passent');

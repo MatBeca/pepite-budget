@@ -206,3 +206,52 @@ export function padPress(buf, k) {
   if (buf === '0') return k;
   return buf + k;
 }
+
+/* ---------- suivi au mois civil ---------- */
+// Le chiffre du jour court de paie à paie ; les bilans, moyennes et budgets se suivent du 1er au dernier jour du mois.
+export const debutMois = k => k.slice(0, 8) + '01';
+export const moisSuivant = k => { const d = parse(k); return key(new Date(d.getFullYear(), d.getMonth() + 1, 1)); };
+export const moisPrecedent = k => { const d = parse(k); return key(new Date(d.getFullYear(), d.getMonth() - 1, 1)); };
+// Une paie reçue à partir du 20, et le virement d'épargne de son rituel, financent le mois suivant : ils y sont rattachés.
+export const JOUR_BASCULE = 20;
+export function dateSuivi(o, paieIds = []) {
+  const paie = (o.sens === 'entree' && (o.categorie === 'salaire' || paieIds.includes(o.recurrenceId))) || o.via === 'rituel';
+  return paie && parse(o.date).getDate() >= JOUR_BASCULE ? moisSuivant(o.date) : o.date;
+}
+export const opsSuivi = (ops, paieIds = []) => ops.map(o => { const d = dateSuivi(o, paieIds); return d === o.date ? o : { ...o, date: d }; });
+
+// Fin de mois : pour chaque catégorie du quotidien, dépensé (saisies à la main) face au budget prévu.
+// mois : mois complets, du plus récent au plus ancien. La proposition est la moyenne des 3 derniers, arrondie à 10 €.
+export function ajustements(ops, budgetsCat = {}, mois = [], cats = []) {
+  if (!mois.length) return [];
+  const last = mois[0], ref = mois.slice(0, 3);
+  const sum = (m, k) => ops.reduce((s, o) => s + (o.sens === 'sortie' && !o.recurrenceId && o.categorie === k && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
+  const out = [];
+  for (const k of cats) {
+    const bud = budgetsCat[k] || 0, dep = sum(last, k);
+    if (!dep) continue; // rien noté : on ne baisse pas un budget sur une absence de saisie
+    if (!bud && dep < 3000) continue;
+    if (bud && Math.abs(dep - bud) < Math.max(2000, bud * 0.1)) continue;
+    const moy = Math.round(ref.reduce((s, m) => s + sum(m, k), 0) / ref.length);
+    const prop = Math.max(1000, Math.round(moy / 1000) * 1000);
+    if (prop === bud) continue;
+    out.push({ k, bud, dep, moy, prop, n: ref.length });
+  }
+  return out.sort((a, b) => Math.abs(b.dep - b.bud) - Math.abs(a.dep - a.bud));
+}
+
+/* ---------- bilan santé ---------- */
+// asc : plus c'est haut, mieux c'est. Sinon, plus c'est bas, mieux c'est.
+export const niveau = (v, vert, rouge, asc = true) => v == null ? null : asc ? (v >= vert ? 'vert' : v < rouge ? 'rouge' : 'orange') : (v <= vert ? 'vert' : v > rouge ? 'rouge' : 'orange');
+export function sante(x) {
+  const pct = a => (a == null || !(x.rev > 0)) ? null : Math.round(a / x.rev * 1000) / 10;
+  const mois = x.besoin > 0 ? Math.floor(x.coussin / x.besoin * 10) / 10 : null;
+  const endet = pct(x.credits), ess = pct(x.essentiel), ep = pct(x.epargne);
+  return [
+    { id: 'coussin', v: mois, niv: niveau(mois, x.moisCoussin || 3, 1) },
+    { id: 'endettement', v: endet, niv: niveau(endet, 30, 35, false) },
+    { id: 'essentiel', v: ess, niv: niveau(ess, 50, 60, false) },
+    { id: 'epargne', v: ep, niv: niveau(ep, 20, 10) },
+    { id: 'decouvert', v: x.decouvert, niv: x.decouvert == null ? null : x.decouvert === 0 ? 'vert' : x.decouvert === 1 ? 'orange' : 'rouge' }
+  ];
+}
