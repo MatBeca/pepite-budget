@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import * as B from '../budget.js';
+
+// Cycle de paie : paie le 5, aujourd'hui le 24 octobre (mois de 31 jours)
+let c = B.cycleOf('2026-10-24', 5);
+assert.deepEqual(c, { start: '2026-10-05', next: '2026-11-05' });
+assert.equal(B.diffDays('2026-10-24', c.next), 12);
+assert.deepEqual(B.cycleOf('2026-10-05', 5), { start: '2026-10-05', next: '2026-11-05' });
+assert.deepEqual(B.cycleOf('2026-10-04', 5), { start: '2026-09-05', next: '2026-10-05' });
+assert.deepEqual(B.cycleOf('2026-02-15', 31), { start: '2026-01-31', next: '2026-02-28' });
+assert.deepEqual(B.cycleOf('2026-02-15', 1, 'mois'), { start: '2026-02-01', next: '2026-03-01' });
+
+// Occurrences
+assert.deepEqual(B.occurrences({ jour: 1 }, '2026-10-05', '2026-11-05'), ['2026-11-01']);
+assert.deepEqual(B.occurrences({ jour: 31 }, '2026-02-01', '2026-03-01'), ['2026-02-28']);
+assert.deepEqual(B.occurrences({ frequence: 'annuelle', jour: 15, mois: 3 }, '2026-02-20', '2026-03-20'), ['2026-03-15']);
+assert.deepEqual(B.occurrences({ frequence: 'annuelle', jour: 15, mois: 3 }, '2026-04-01', '2026-05-01'), []);
+assert.deepEqual(B.occurrences({ frequence: 'trimestrielle', jour: 10, mois: 1 }, '2026-01-01', '2026-12-31'), ['2026-01-10', '2026-04-10', '2026-07-10', '2026-10-10']);
+assert.deepEqual(B.occurrences({ frequence: 'hebdomadaire', jour: 3 }, '2026-11-01', '2026-11-15'), ['2026-11-04', '2026-11-11']);
+
+// Exemple du cahier des charges : 1 240 €, loyer 750 € le 1er non confirmé, épargne 100 € à faire, le 24, paie le 5 -> 32 €
+const F = { ancrage: { solde: 124000, ts: new Date(2026, 9, 3).getTime() }, reglages: { jourPaie: 5, cycle: 'paie', virement: 10000, repartition: { essentiel: 50, plaisir: 30, avenir: 20 } } };
+const recs = [{ id: 'loyer', sens: 'sortie', montant: 75000, jour: 1, categorie: 'logement' }, { id: 'paie', sens: 'entree', montant: 250000, jour: 5, estPaie: true, categorie: 'salaire' }];
+const r = B.chiffreDuJour({ F, ops: [], recs, today: '2026-10-24', rituel: {} });
+assert.equal(r.jours, 12); assert.equal(r.aVenir, 75000); assert.equal(r.parJour, 3200);
+// Loyer confirmé : il est déjà sorti du solde et ne compte plus à venir
+const ops = [{ sens: 'sortie', montant: 75000, recurrenceId: 'loyer', occ: '2026-11-01', date: '2026-10-25', creeLe: new Date(2026, 9, 25).getTime() }];
+const r2 = B.chiffreDuJour({ F, ops, recs, today: '2026-10-24', rituel: { epargne: true } });
+assert.equal(r2.solde, 49000); assert.equal(r2.aVenir, 0); assert.equal(r2.parJour, 4000);
+// Négatif : arrondi vers le bas
+const r3 = B.chiffreDuJour({ F: { ...F, ancrage: { solde: 50000, ts: F.ancrage.ts } }, ops: [], recs, today: '2026-10-24', rituel: {} });
+assert.ok(r3.parJour < 0);
+
+// Mensualisation et budgets
+assert.equal(B.mensuel({ montant: 120000, frequence: 'annuelle' }), 10000);
+assert.equal(B.revenusMensuels(recs), 250000);
+assert.deepEqual(B.budgets(F, recs), { essentiel: 125000, plaisir: 75000, avenir: 50000 });
+assert.equal(B.besoinMensuel(F, recs), 125000);
+
+// Pavé
+let b = ''; for (const k of ['6', '2', ',', '5']) b = B.padPress(b, k);
+assert.equal(b, '62,5'); assert.equal(B.toCents(b), 6250);
+assert.equal(B.toCents('0,05'), 5); assert.equal(B.padPress('12,34', '9'), '12,34'); assert.equal(B.padPress('0', '7'), '7');
+
+// Séries
+const days = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-05'].map(d => ({ sens: 'sortie', date: d, categorie: 'courses', montant: 100 }));
+assert.equal(B.serieMax(days), 3); assert.equal(B.serieActuelle(days, '2026-11-05'), 1); assert.equal(B.serieActuelle(days, '2026-11-04'), 3);
+// Inscription en cours de cycle : les échéances passées et l'épargne du cycle sont déjà dans le solde de départ
+const F2 = { ...F, ancrage: { solde: 124000, ts: new Date(2026, 10, 28, 10).getTime() } };
+const recs2 = [...recs, { id: 'ener', sens: 'sortie', montant: 9000, jour: 10 }];
+const r4 = B.chiffreDuJour({ F: F2, ops: [], recs: recs2, today: '2026-11-28', rituel: {} });
+assert.equal(r4.aVenir, 75000); assert.equal(r4.epargneAFaire, 0); assert.equal(r4.jours, 7); assert.equal(r4.parJour, Math.floor((124000 - 75000) / 7 / 100) * 100);
+assert.equal(B.pending(recs2, [], '2026-11-05', '2026-12-05', '2026-11-28').length, 1);
+// Loyer du 1er décembre oublié : le 6 décembre, il compte encore dans le reste à engager
+const r5 = B.chiffreDuJour({ F: F2, ops: [], recs, today: '2026-12-06', rituel: { epargne: true } });
+assert.equal(r5.aVenir, 75000 + 75000); // 1er décembre oublié + 1er janvier
+console.log('ok, tous les tests passent');

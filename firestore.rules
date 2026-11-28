@@ -1,0 +1,74 @@
+// Règles communes aux deux applis (C'est Pépite et C'est Pépite Budget), qui partagent le projet Firebase tresor-famille.
+// À coller en entier dans la console Firebase > Firestore Database > Règles. Ne jamais coller seulement une partie.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Le créateur de Pépite peut lire (jamais modifier) toutes les familles, pour le tableau de bord d'usage.
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email == "matthieu.becamel@gmail.com";
+    }
+    // Chaque famille ne voit et ne modifie que ses propres données.
+    match /familles/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if request.auth != null && request.auth.uid == uid;
+      match /enfants/{enfant} {
+        allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+        allow write: if request.auth != null && request.auth.uid == uid;
+      }
+      // Téléphones des parents abonnés aux notifications.
+      match /push/{appareil} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+    // Lecture groupée de tous les enfants, pour le tableau de bord.
+    match /{chemin=**}/enfants/{enfant} {
+      allow read: if isAdmin();
+    }
+    // Avis envoyés depuis l'appli : chaque famille peut en déposer, seul le créateur les lit.
+    match /avis/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000;
+      allow read, delete: if isAdmin();
+    }
+    // File des notifications : chaque famille dépose ses événements, la tâche planifiée les envoie puis les efface.
+    match /push_queue/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.type in ['cadeau', 'palier', 'objectif', 'serie', 'bourse', 'test'];
+    }
+    // Clé publique des notifications : lisible par les familles connectées, écrite par le créateur.
+    match /config/push {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+    // Clé privée des notifications : seulement le créateur (et la tâche planifiée, via la clé de service).
+    match /config/pushPrivate {
+      allow read, write: if isAdmin();
+    }
+    // ---------- C'est Pépite Budget (appli parents) ----------
+    // Un foyer appartient à ses membres. En V1, l'identifiant du foyer est celui de son créateur.
+    function membreFoyer(f) {
+      return request.auth != null && (request.auth.uid == f
+        || request.auth.uid in get(/databases/$(database)/documents/foyers/$(f)).data.membres);
+    }
+    match /foyers/{f} {
+      allow read: if isAdmin() || (request.auth != null && (request.auth.uid == f || request.auth.uid in resource.data.membres));
+      allow create: if request.auth != null && request.auth.uid == f && request.resource.data.membres == [request.auth.uid];
+      allow update: if membreFoyer(f) && request.resource.data.membres == resource.data.membres;
+      allow delete: if membreFoyer(f);
+      match /operations/{id} { allow read, write: if membreFoyer(f); }
+      match /recurrences/{id} { allow read, write: if membreFoyer(f); }
+      match /usage/{semaine} { allow read: if isAdmin() || membreFoyer(f); allow write: if membreFoyer(f); }
+    }
+    // Lecture groupée des mesures d'usage du budget, pour le tableau de bord du créateur.
+    match /{chemin=**}/usage/{semaine} {
+      allow read: if isAdmin();
+    }
+    // Anciennes données de la première version, lues une fois pour l'import.
+    match /tresor/{doc} {
+      allow read: if isAdmin();
+    }
+  }
+}
