@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.2';
+const VERSION = 'v1.0.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -86,7 +86,7 @@ try {
       subs.push(onSnapshot(fRef(), s => {
         F = s.exists() ? { id: s.id, ...s.data() } : null; fLoaded = true;
         if (F && !subsF.length) listenFoyer();
-        if (!F) ob = ob || newOb();
+        if (!F) ob = ob || loadOb() || newOb();
         afterData();
       }, e => { console.error(e); fLoaded = true; render(); }));
     }
@@ -211,6 +211,10 @@ const XCATS = ['logement', 'remboursement', 'energie', 'assurances', 'transport'
 function newOb() {
   return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
 }
+// Le brouillon du premier lancement est gardé sur le téléphone : une mise à jour ou un rechargement ne l'efface pas.
+const obKey = () => 'pb-ob-' + (user?.uid || '');
+function saveOb() { if (ob && user) ls.set(obKey(), JSON.stringify({ ...ob, err: '' })); }
+function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [] } : null; } catch (e) { return null; } }
 function obNums() {
   const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0);
   const fixes = CHARGES.filter(c => ob.ch[c.k].on).reduce((s, c) => s + (parseEuro(ob.ch[c.k].m) || 0), 0) + ob.extra.reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
@@ -242,7 +246,7 @@ async function finishOb() {
   if (parseEuro(ob.paie2)) add({ libelle: 'Second revenu', sens: 'entree', montant: parseEuro(ob.paie2), categorie: 'salaire', jour: Math.min(31, Math.max(1, parseInt(ob.jour2, 10) || jour)), estPaie: false });
   for (const c of CHARGES) { const v = ob.ch[c.k]; if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
   for (const x of ob.extra) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Charge', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'divers', jour: Math.min(31, Math.max(1, parseInt(x.j, 10) || 1)) });
-  try { await b.commit(); ob = null; sheet = { t: 'bienvenue' }; } catch (e) { console.error(e); ob.err = 'Enregistrement impossible. Vérifiez votre connexion et réessayez.'; }
+  try { await b.commit(); ob = null; ls.set(obKey(), ''); sheet = { t: 'bienvenue' }; } catch (e) { console.error(e); ob.err = 'Enregistrement impossible. Vérifiez votre connexion et réessayez.'; }
   render();
 }
 
@@ -802,6 +806,7 @@ document.addEventListener('click', async e => {
   const f = ACT[el.dataset.act]; if (!f) return;
   if (el.tagName === 'BUTTON') e.preventDefault();
   try { await f(el, e); } catch (err) { console.error(err); flash('Oups, une erreur est survenue.'); }
+  if (ob && !F) saveOb();
   render();
 });
 function setPath(obj, path, val) { const ks = path.split('.'); let o = obj; for (const k of ks.slice(0, -1)) o = o[k]; o[ks.at(-1)] = val; }
@@ -810,7 +815,7 @@ function update(el, commit) {
   const v = el.type === 'checkbox' ? el.checked : el.value;
   const [root, ...rest] = f.split('.');
   const live = el.type === 'checkbox' || el.tagName === 'SELECT';
-  if (root === 'ob') { setPath(ob, rest.join('.'), v); if (live || commit) render(); return; }
+  if (root === 'ob') { setPath(ob, rest.join('.'), v); saveOb(); if (live || commit) render(); return; }
   if (root === 'pad') { padS[rest[0]] = v; if (rest[0] === 'date' && commit) render(); return; }
   if (root === 'rec') { sheet.r[rest[0]] = v; if (live) render(); return; }
   if (root === 'env') { sheet.e.vir = v; return; }
