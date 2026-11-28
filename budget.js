@@ -255,3 +255,30 @@ export function sante(x) {
     { id: 'decouvert', v: x.decouvert, niv: x.decouvert == null ? null : x.decouvert === 0 ? 'vert' : x.decouvert === 1 ? 'orange' : 'rouge' }
   ];
 }
+
+/* ---------- diagnostic et objectif d'épargne ---------- */
+// Part des revenus consacrée à l'avenir (virement + ce qui part déjà : crédits d'investissement, épargne des enfants…).
+export const PROFILS = [
+  { id: 'petit', l: 'Petit épargnant', pct: 10 },
+  { id: 'moyen', l: 'Épargnant moyen', pct: 20 },
+  { id: 'gros', l: 'Gros épargnant', pct: 30 }
+];
+// x : montants mensuels en centimes. rev, prelEss, prelPlaisir (prélevés), engage (Avenir déjà prélevé), quotEss, quotPlaisir (dépenses du quotidien).
+export function diagnostic(x) {
+  const rev = x.rev || 0, ess = (x.prelEss || 0) + (x.quotEss || 0), pl = (x.prelPlaisir || 0) + (x.quotPlaisir || 0), engage = x.engage || 0;
+  const reste = rev - ess - pl - engage;
+  const pc = v => rev > 0 ? Math.round(v / rev * 100) : 0;
+  const profils = PROFILS.map(p => {
+    const vir = Math.max(0, Math.floor((rev * p.pct / 100 - engage) / 1000) * 1000);
+    const manque = Math.max(0, vir - Math.max(0, reste));
+    const etat = manque === 0 ? 'ok' : manque <= pl ? 'effort' : 'hors';
+    return { ...p, vir, manque, etat, marge: Math.max(0, reste - vir), an: vir * 12 };
+  });
+  const reco = [...profils].reverse().find(p => p.etat === 'ok') || profils.find(p => p.etat === 'effort') || profils[0];
+  return { rev, ess, pl, engage, reste, quot: (x.quotEss || 0) + (x.quotPlaisir || 0), pct: { essentiel: pc(ess), plaisir: pc(pl), avenir: pc(engage), reste: pc(reste) }, profils, reco: reco.id };
+}
+// Enveloppes qui découlent d'un objectif : Avenir = l'objectif, Essentiel = au moins 50 % ou le besoin réel, Plaisir = le reste.
+export function repartitionPour(d, pct) {
+  const ess = Math.min(100 - pct, Math.max(50, Math.ceil(d.pct.essentiel / 5) * 5));
+  return { essentiel: ess, plaisir: 100 - pct - ess, avenir: pct };
+}

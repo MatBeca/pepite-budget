@@ -305,3 +305,14 @@ button.env:active{opacity:.7}
 .sante{display:flex;gap:12px;padding:12px 0;border-bottom:1px dashed var(--line)}.sante .feu{margin-top:5px;width:14px;height:14px}
 .sante b{display:block;font:600 16px Fredoka,sans-serif}.sante small{display:block;font-size:13px}.sante p{margin:6px 0 4px;font-size:14.5px}
 .sante.rouge small:first-of-type{color:var(--red);font-weight:700}
+.rbar{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:10px 0 4px;gap:2px}.rbar i{display:block;min-width:4px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:1px}
+h3.dh{margin:22px 0 2px}
+.prof{display:grid;grid-template-columns:1fr auto;gap:4px 12px;width:100%;text-align:left;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px 16px;margin:10px 0;color:var(--ink);font:inherit;cursor:pointer}
+.prof[aria-pressed=true]{border-color:var(--grow);box-shadow:0 0 0 3px light-dark(#d5f2e2,#1d3b2e)}
+.prof .ph b{font:600 17px Fredoka,sans-serif}.prof .ph small,.prof .pv small{display:block;color:var(--soft);font-size:12.5px}
+.prof .ph .tag{margin-left:8px;font-style:normal;background:var(--grow);color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;vertical-align:2px}
+.prof .pv{text-align:right}.prof .pv b{font:600 19px Fredoka,sans-serif}
+.prof .pe{grid-column:1/-1;font-size:13.5px;padding-left:10px;border-left:3px solid var(--grow)}
+.prof.effort .pe{border-color:var(--gold)}.prof.hors{opacity:.75}.prof.hors .pe{border-color:var(--red)}
+details.card summary{font-weight:700;cursor:pointer}

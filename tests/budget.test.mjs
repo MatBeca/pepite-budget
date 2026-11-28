@@ -77,4 +77,14 @@ assert.deepEqual(aj.map(a => [a.k, a.dep, a.prop]), [['courses', 134000, 130000]
 const s1 = B.sante({ rev: 400000, credits: 150000, essentiel: 180000, epargne: 60000, coussin: 500000, besoin: 200000, moisCoussin: 3, decouvert: 0 });
 assert.deepEqual(s1.map(x => x.niv), ['orange', 'rouge', 'vert', 'orange', 'vert']);
 assert.equal(s1[1].v, 37.5); assert.equal(s1[0].v, 2.5);
+// Diagnostic : 6 000 € de revenus, 2 700 € prélevés dont 300 € d'épargne des enfants et 100 € d'abonnements, 1 500 € de quotidien
+const dg = B.diagnostic({ rev: 600000, prelEss: 230000, prelPlaisir: 10000, engage: 30000, quotEss: 120000, quotPlaisir: 30000 });
+assert.equal(dg.reste, 180000); assert.deepEqual(dg.pct, { essentiel: 58, plaisir: 7, avenir: 5, reste: 30 });
+assert.deepEqual(dg.profils.map(p => [p.id, p.vir, p.etat]), [['petit', 30000, 'ok'], ['moyen', 90000, 'ok'], ['gros', 150000, 'ok']]);
+assert.equal(dg.reco, 'gros');
+const dg2 = B.diagnostic({ rev: 300000, prelEss: 160000, prelPlaisir: 5000, engage: 0, quotEss: 80000, quotPlaisir: 30000 });
+assert.deepEqual(dg2.profils.map(p => [p.id, p.vir, p.manque, p.etat]), [['petit', 30000, 5000, 'effort'], ['moyen', 60000, 35000, 'effort'], ['gros', 90000, 65000, 'hors']]);
+assert.equal(dg2.reco, 'petit');
+assert.deepEqual(B.repartitionPour(dg, 30), { essentiel: 60, plaisir: 10, avenir: 30 });
+assert.deepEqual(B.repartitionPour(dg2, 20), { essentiel: 80, plaisir: 0, avenir: 20 });
 console.log('ok, tous les tests passent');
