@@ -56,4 +56,10 @@ const r5 = B.chiffreDuJour({ F: F2, ops: [], recs, today: '2026-12-06', rituel: 
 assert.equal(r5.aVenir, 75000 + 75000); // 1er décembre oublié + 1er janvier
 // Un jour déclaré sans dépense ne casse pas la série
 assert.equal(B.serieMax(days, ['2026-11-04']), 5); assert.equal(B.serieActuelle(days, '2026-11-05', ['2026-11-04']), 5);
+// Un second revenu attendu avant la paie principale compte dans le reste pour vivre
+const recs3 = [...recs, { id: 'loyerp', sens: 'entree', montant: 62000, jour: 12 }];
+const r6 = B.chiffreDuJour({ F, ops: [], recs: recs3, today: '2026-10-24', rituel: {} });
+assert.equal(r6.entrees, 62000); // le loyer du 12 octobre n'a pas été noté : il est encore attendu
+const r7 = B.chiffreDuJour({ F, ops: [], recs: [...recs, { id: 'sal2', sens: 'entree', montant: 180000, jour: 1 }], today: '2026-10-24', rituel: {} });
+assert.equal(r7.entrees, 180000); assert.equal(r7.parJour, Math.floor((124000 + 180000 - 85000) / 12 / 100) * 100);
 console.log('ok, tous les tests passent');

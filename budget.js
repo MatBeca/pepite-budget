@@ -131,10 +131,12 @@ export function chiffreDuJour({ F, ops, recs, today, rituel }) {
   const aVenir = pending(recs.filter(r => r.sens === 'sortie'), ops, prevStart(today, F), next, depuis).reduce((t, p) => t + p.r.montant, 0);
   // Cycle commencé avant le solde de départ : l'épargne de ce cycle est déjà faite ou n'était pas prévue.
   const epargneAFaire = rituel?.epargne || start < depuis ? 0 : (F.reglages.virement || 0);
+  // Rentrées régulières attendues avant la paie principale (second salaire, loyers perçus, allocations…) : elles financent aussi le cycle.
+  const entrees = pending(recs.filter(r => r.sens === 'entree' && !r.estPaie), ops, prevStart(today, F), next, depuis).reduce((t, p) => t + p.r.montant, 0);
   const jours = Math.max(1, diffDays(today, next));
-  const dispo = s - aVenir - epargneAFaire;
+  const dispo = s + entrees - aVenir - epargneAFaire;
   const parJour = Math.floor(dispo / jours / 100) * 100;
-  return { solde: s, aVenir, epargneAFaire, jours, dispo, parJour, start, next };
+  return { solde: s, entrees, aVenir, epargneAFaire, jours, dispo, parJour, start, next };
 }
 
 /* ---------- enveloppes ---------- */
