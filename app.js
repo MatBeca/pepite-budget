@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.0.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -57,6 +57,14 @@ let ob = null, padS = null, arm = null, showCalc = false;
 let theme = ls.get('pb-theme', 'light'), discret = ls.get('pb-discret', '0') === '1', reveal = false, revealT = null;
 let pinHash = ls.get('pb-pin', ''), unlocked = !pinHash, pinBuf = '', pinErr = false;
 let route = location.hash.slice(1);
+// Installation sur l'écran d'accueil
+const UA = navigator.userAgent, isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+const isMobile = isIOS || /Android/i.test(UA);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEv = null, installHide = ls.get('pb-install-off', '') === '1';
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; render(); });
+addEventListener('appinstalled', () => { installEv = null; installHide = true; render(); });
+const installCard = () => (!isMobile || standalone() || installHide) ? '' : `<section class="card install"><div class="say">${MASCOT('contente', 'hm', 'wave')}<p>Installez l'appli sur votre écran d'accueil : elle s'ouvrira en plein écran, comme les autres, et le raccourci « Ajouter une dépense » sera disponible.</p></div><div class="row">${installEv ? '<button class="btn sm" data-act="install">Installer</button>' : `<button class="btn sm" data-act="installhow">Comment faire ?</button>`}<button class="btn ghost sm" data-act="installoff">Plus tard</button></div></section>`;
 const params = new URLSearchParams(location.search);
 let pendingAdd = params.has('add');
 document.documentElement.dataset.theme = theme;
@@ -394,6 +402,7 @@ ${st.paie ? `<div class="row"><button class="btn gold full big" data-act="occok"
 ${c.parJour < 0 ? `<p class="warn">Il manque ${money(-c.dispo, '', true)} pour finir le cycle.</p>` : ''}`}
 ${showCalc && !st.paie ? `<dl class="calc"><div><dt>Solde estimé du compte courant</dt><dd>${money(c.solde)}</dd></div><div><dt>Prélèvements à venir d'ici la paie</dt><dd>${c.aVenir ? '−' : ''}${money(c.aVenir)}</dd></div><div><dt>Épargne prévue pas encore virée</dt><dd>${c.epargneAFaire ? '−' : ''}${money(c.epargneAFaire)}</dd></div><div><dt>Reste pour vivre</dt><dd><b>${money(c.dispo)}</b></dd></div><div><dt>Jours jusqu'à la veille de la paie</dt><dd>${c.jours}</dd></div></dl>` : ''}
 </section>
+${installCard()}
 ${needRecal ? `<section class="card recal"><h3>Petit point du solde</h3><p>Votre compte courant affiche-t-il bien ${money(c.solde)} ?</p><div class="row"><button class="btn gr sm" data-act="recalok">Oui</button><button class="btn ghost sm" data-act="recal">Non, corriger</button></div></section>` : ''}
 ${due.length ? `<section class="card"><h3>À confirmer</h3><p class="soft small">Ces opérations régulières sont arrivées à échéance. Un tap pour confirmer.</p>${due.slice(0, 6).map(p => `<div class="due"><span class="cic">${(p.r.sens === 'entree' ? B.CATS_IN[p.r.categorie] : B.CATS[p.r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(p.r.libelle)}</b><small>${dShort(p.d)} · <button class="link" data-act="occedit" data-r="${p.r.id}" data-d="${p.d}">modifier</button></small></span><span class="opm ${p.r.sens === 'entree' ? 'g' : ''}">${p.r.sens === 'entree' ? '+' : '−'}${money(p.r.montant)}</span><button class="btn ${p.r.estPaie ? 'gold' : 'gr'} sm" data-act="occok" data-r="${p.r.id}" data-d="${p.d}">${p.r.estPaie ? 'Ma paie est arrivée' : 'C\'est fait'}</button></div>`).join('')}${due.length > 6 ? `<p class="soft small">Et ${due.length - 6} autre${due.length - 6 > 1 ? 's' : ''}.</p>` : ''}</section>` : ''}
 <section class="card"><h3>Mes enveloppes du cycle</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}</section>
@@ -502,7 +511,7 @@ ${rev && fixes / rev > 0.5 ? `<p class="soft small">Vos charges fixes représent
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   }
   const can = s === 0 ? !!parseEuro(ob.paie) : s === 3 ? (() => { const r = ob.rep || obDefaultRep(); return r.essentiel + r.plaisir + r.avenir === 100; })() : true;
-  return `<main class="view ob">${body}${ob.err ? `<p class="err">${esc(ob.err)}</p>` : ''}
+  return `<main class="view ob">${s === 0 ? installCard() : ''}${body}${ob.err ? `<p class="err">${esc(ob.err)}</p>` : ''}
 <div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 3 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 3 ? 'Voir mon chiffre du jour' : 'Continuer'}</button></div>
 ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Changer de compte</button></div>` : ''}</main>`;
 }
@@ -640,6 +649,7 @@ function sheetView() {
   else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>`, `<div class="row"><button class="btn gr" data-act="occsave">Confirmer</button></div>`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
   else if (t === 'pin') h = simpleSheet(pinHash ? 'Retirer le code' : 'Choisir un code', pinHash ? '<p>Le code d\'accès sera retiré de ce téléphone.</p>' : `<p>4 chiffres, demandés à chaque ouverture sur ce téléphone.</p><input class="pinin" inputmode="numeric" maxlength="4" data-f="sheet.v" value="${esc(sheet.v || '')}" autocomplete="off">`, `<div class="row"><button class="btn" data-act="pinsave">${pinHash ? 'Retirer' : 'Activer'}</button></div>`);
+  else if (t === 'installhow') h = simpleSheet('Installer l\'appli', isIOS ? `<ol class="steps"><li>Ouvrez cette page dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li><li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>` : `<ol class="steps"><li>Ouvrez cette page dans <b>Chrome</b>.</li><li>Touchez le menu <b>⋮</b> en haut à droite.</li><li>Choisissez <b>Installer l'application</b> ou <b>Ajouter à l'écran d'accueil</b>.</li></ol>`, '<div class="row"><button class="btn full" data-act="close">J\'ai compris</button></div>');
   else if (t === 'privacy') h = `<div class="sheet">${privacyHTML({ contact: CONTACT, back: 'close' })}</div>`;
   return `<div class="scrim" data-act="scrim">${h}</div>`;
 }
@@ -693,6 +703,9 @@ const ACT = {
   reset: async () => { if (!form.email) { form.err = 'Indiquez votre e-mail, puis touchez de nouveau « Mot de passe oublié ».'; return; } try { await sendPasswordResetEmail(auth, form.email); flash('E-mail envoyé', 'Suivez le lien pour choisir un nouveau mot de passe.'); } catch (e) { form.err = 'Envoi impossible. Vérifiez l\'adresse.'; } },
   logout: async () => { await signOut(auth); view = 'home'; sheet = null; ob = null; ls.set('pb-pin', ''); pinHash = ''; unlocked = true; },
   privacy: () => { sheet = { t: 'privacy' }; },
+  install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
+  installhow: () => { sheet = { t: 'installhow' }; },
+  installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
   // premier lancement
   obnext: () => { ob.err = ''; if (ob.step === 3) return finishOb(); if (ob.step === 2 && !ob.rep) ob.rep = obDefaultRep(); ob.step++; scrollTo(0, 0); },

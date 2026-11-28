@@ -253,3 +253,5 @@ svg.masc{overflow:hidden;animation:mpop .5s cubic-bezier(.3,1.5,.5,1) both;trans
 svg.masc .mstar{transform-box:fill-box;transform-origin:center;animation:mspark 4.2s ease-in-out 1s infinite}
 .p-wave{transform-origin:66px 118px;animation:mwave 1.5s ease-in-out .5s 2}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.card.install{border-color:var(--blue);background:light-dark(#f3f7ff,#1f2740)}
+.steps{margin:8px 0;padding-left:22px;display:grid;gap:8px;font-weight:600}
