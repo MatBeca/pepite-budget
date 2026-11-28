@@ -11,7 +11,7 @@ L'appli des parents de la famille C'est Pépite : le budget au quotidien, puis l
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `app.css`, `app.js` | l'appli (rendu par `render()`, actions par `data-act`) |
-| `budget.js` | calculs purs : cycles, échéances, chiffre du jour, enveloppes, séries |
+| `budget.js` | calculs purs : mois, échéances, montant du jour, diagnostic, séries |
 | `mascot.js`, `pepites.js` | la mascotte et les dessins des pépites (copies de l'appli enfants) |
 | `legal.js` | politique de confidentialité |
 | `firestore.rules` | règles **communes aux deux applis**, à coller en entier dans la console Firebase |
