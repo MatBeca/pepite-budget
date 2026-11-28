@@ -24,7 +24,8 @@ export const CATS = {
   abonnements: { label: 'Abonnements', ic: '📺', env: 'plaisir' },
   divers: { label: 'Divers', ic: '📦', env: 'plaisir' },
   remboursement: { label: 'Remboursement de dette', ic: '📉', env: 'avenir' },
-  immolocatif: { label: 'Investissement locatif (crédit, charges)', ic: '🏢', env: 'avenir' }
+  immolocatif: { label: 'Investissement locatif (crédit, charges)', ic: '🏢', env: 'avenir' },
+  epenfants: { label: 'Épargne des enfants', ic: '🐷', env: 'avenir' }
 };
 export const CATS_IN = {
   salaire: { label: 'Salaire', ic: '💼' },

@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.1.1';
+const VERSION = 'v1.1.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -120,7 +120,7 @@ const rituelOf = k => (F.rituels || {})[k] || {};
 const paieRec = () => RECS.find(r => r.estPaie && r.actif !== false);
 function targets() {
   const b = B.budgets(F, RECS);
-  const remb = RECS.filter(r => r.sens === 'sortie' && ['remboursement', 'immolocatif'].includes(r.categorie)).reduce((s, r) => s + B.mensuel(r), 0);
+  const remb = RECS.filter(r => r.sens === 'sortie' && ['remboursement', 'immolocatif', 'epenfants'].includes(r.categorie)).reduce((s, r) => s + B.mensuel(r), 0);
   return { essentiel: b.essentiel, plaisir: b.plaisir, avenir: (F.reglages.virement || 0) + remb };
 }
 function calc() {
@@ -291,11 +291,12 @@ const CHARGES = [
   { k: 'creche', l: 'Crèche ou assistante maternelle', cat: 'enfants', j: 5, kid: true },
   { k: 'ecole', l: 'École (cantine, garderie, études)', cat: 'enfants', j: 10, kid: true },
   { k: 'loisirsenf', l: 'Loisirs des enfants (sport, musique…)', cat: 'enfants', j: 10, kid: true },
-  { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true }
+  { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true },
+  { k: 'epenfants', l: 'Épargne pour les enfants (livrets, total par mois)', cat: 'epenfants', j: 5, kid: true }
 ];
 const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne', 'Assistant IA', 'Presse', 'Salle de sport', 'Box TV', 'Jeux vidéo', 'Applis', 'Dons mensuels'];
 const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
-const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
+const XCATS = ['logement', 'immolocatif', 'remboursement', 'epenfants', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
   return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], kids: false, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
 }
@@ -413,7 +414,7 @@ async function rituelDo(k, step, val = true) {
   }
   if (step === 'poche' && val === true) {
     const next = B.cycleOf(k, F.reglages.jourPaie, F.reglages.cycle).next;
-    for (const p of B.pending(RECS.filter(r => r.categorie === 'enfants' && r.sens === 'sortie' && /poche/i.test(r.libelle || '')), OPS, k, next)) await confirmOcc(p.r.id, p.d);
+    for (const p of B.pending(RECS.filter(r => r.categorie === 'enfants' && r.sens === 'sortie' && /poche/i.test(r.libelle || '')), OPS, k, next, B.depuisOf(F))) await confirmOcc(p.r.id, p.d);
   }
   up[`rituels.${k}.${step}`] = val;
   if (step === 'poche') up[`rituels.${k}.fait`] = Date.now();
@@ -499,6 +500,12 @@ function heroState(c) {
   return { e: 'contente', p: ls.get('pb-wave', '') === today() ? 'rest' : 'wave', txt: 'Vous êtes dans les clous.' };
 }
 
+// Paie arrivée avant l'inscription : on propose quand même le rituel du cycle en cours.
+function ritCard(c) {
+  const r = rituelOf(c.start);
+  if (r.fait || c.start >= B.depuisOf(F) || !paieRec()) return '';
+  return `<section class="card recal"><div class="say">${MASCOT('ravie', 'hm', 'coin')}<p>Votre paie du ${dShort(c.start)} est arrivée avant votre inscription. Faites votre premier rituel maintenant : deux minutes pour vous payer en premier.</p></div><div class="row"><button class="btn gold full" data-act="ritstart" data-k="${c.start}">Faire mon rituel</button></div></section>`;
+}
 // Jours sans saisie : on propose de les déclarer « sans dépense » pour garder la série.
 function zeroCard() {
   const notes = new Set(OPS.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date).concat(F.jours0 || []));
@@ -525,7 +532,7 @@ ${showCalc && !st.paie ? `<dl class="calc"><div><dt>Solde estimé du compte cour
 ${installCard()}
 ${needRecal ? `<section class="card recal"><h3>Petit point du solde</h3><p>Votre compte courant affiche-t-il bien ${money(c.solde)} ?</p><div class="row"><button class="btn gr sm" data-act="recalok">Oui</button><button class="btn ghost sm" data-act="recal">Non, corriger</button></div></section>` : ''}
 ${due.length ? `<section class="card"><h3>À confirmer</h3><p class="soft small">Ces opérations régulières sont arrivées à échéance. Un tap pour confirmer.</p>${due.slice(0, 6).map(p => `<div class="due"><span class="cic">${(p.r.sens === 'entree' ? B.CATS_IN[p.r.categorie] : B.CATS[p.r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(p.r.libelle)}</b><small>${dShort(p.d)} · <button class="link" data-act="occedit" data-r="${p.r.id}" data-d="${p.d}">modifier</button></small></span><span class="opm ${p.r.sens === 'entree' ? 'g' : ''}">${p.r.sens === 'entree' ? '+' : '−'}${money(p.r.montant)}</span><button class="btn ${p.r.estPaie ? 'gold' : 'gr'} sm" data-act="occok" data-r="${p.r.id}" data-d="${p.d}">${p.r.estPaie ? 'Ma paie est arrivée' : 'C\'est fait'}</button></div>`).join('')}${due.length > 6 ? `<p class="soft small">Et ${due.length - 6} autre${due.length - 6 > 1 ? 's' : ''}.</p>` : ''}</section>` : ''}
-${zeroCard()}
+${ritCard(c)}${zeroCard()}
 <section class="card"><h3>Mes enveloppes du cycle</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}</section>
 ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="num">${mc.n}</span><span><small>Marche ${mc.n} · ${mc.titre}</small><b>${next ? next.t : 'Marche franchie !'}</b></span>${I.chev}</button>` : ''}
 <section class="card"><h3>Dernières opérations</h3>${OPS.length ? OPS.slice(0, 5).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -677,7 +684,7 @@ ${p.editId ? `<div class="row"><button class="btn danger sm" data-act="opdel">${
 function rituelSheet(k) {
   const r = rituelOf(k), step = rituelStep(k), next = B.cycleOf(k, F.reglages.jourPaie, F.reglages.cycle).next;
   const paie = OPS.find(o => o.recurrenceId && o.occ === k && RECS.find(x => x.id === o.recurrenceId)?.estPaie);
-  const prel = B.pending(RECS.filter(x => x.sens === 'sortie'), OPS, k, next);
+  const prel = B.pending(RECS.filter(x => x.sens === 'sortie'), OPS, k, next, B.depuisOf(F));
   const poche = RECS.filter(x => x.categorie === 'enfants' && x.sens === 'sortie' && /poche/i.test(x.libelle || ''));
   const s = (i, t, body, act) => `<li class="rs ${step > i ? 'done' : step === i ? 'cur' : ''}"><span class="tick">${step > i ? I.check : i + 1}</span><div><b>${t}</b>${step === i ? body + act : ''}</div></li>`;
   if (step >= 4) {
@@ -689,7 +696,7 @@ ${b.n ? `<section class="card"><h4>Le cycle précédent</h4><dl class="calc">${[
   return `<div class="sheet rit"><header><h3>Votre paie est arrivée</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 <div class="say">${MASCOT('ravie', 'hm', 'coin')}<p>Quatre gestes, deux minutes. C'est le moment de vous payer en premier.</p></div>
 <ol class="rsteps">
-${s(0, 'Paie reçue', '', '')}
+${s(0, r.avantInscription ? 'Paie reçue (déjà comprise dans votre solde de départ)' : 'Paie reçue', '', '')}
 ${s(1, `Virer ${eu(F.reglages.virement || 0)} vers votre épargne`, `<p class="soft small">Faites le virement dans votre appli bancaire, puis revenez cocher. ${paie ? `Paie reçue : ${eu(paie.montant)}.` : ''}</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne">C'est fait</button><button class="btn ghost sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button></div>`)}
 ${s(2, 'Vérifier les prélèvements du cycle', `<ul class="prel">${prel.map(p => `<li><span>${esc(p.r.libelle)} <small class="soft">${dShort(p.d)}</small></span>${money(p.r.montant)}</li>`).join('') || '<li class="soft">Aucun prélèvement prévu.</li>'}</ul><p class="small">Total : <b>${eu(prel.reduce((a, p) => a + p.r.montant, 0))}</b>. Gardez cette somme sur le compte courant.</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="prelev">J'ai vérifié</button></div>`)}
 ${s(3, 'L\'argent de poche des enfants', poche.length ? `<p class="soft small">${poche.map(x => `${esc(x.libelle)} : ${eu(x.montant)}`).join(', ')}</p>` : `<p class="soft small">Aucun argent de poche prévu. Vous pouvez l'ajouter dans Réglages, comme opération régulière de la catégorie Enfants dont le nom contient « poche ».</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="poche">${poche.length ? 'C\'est versé' : 'Terminer'}</button></div>`)}
@@ -732,7 +739,7 @@ ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir
 function catsSheet() {
   const map = sheet.map;
   return `<div class="sheet"><header><h3>Catégories et enveloppes</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
-${Object.entries(B.CATS).filter(([k]) => !['remboursement', 'immolocatif'].includes(k)).map(([k, c]) => { const cur = map[k] || c.env; return `<div class="catrow"><span>${c.ic} ${c.label}</span><span class="pills">${['essentiel', 'plaisir'].map(e => `<button class="pill" data-act="catenv" data-k="${k}" data-v="${e}" aria-pressed="${cur === e}">${B.ENV[e].label}</button>`).join('')}</span></div>`; }).join('')}
+${Object.entries(B.CATS).filter(([k]) => !['remboursement', 'immolocatif', 'epenfants'].includes(k)).map(([k, c]) => { const cur = map[k] || c.env; return `<div class="catrow"><span>${c.ic} ${c.label}</span><span class="pills">${['essentiel', 'plaisir'].map(e => `<button class="pill" data-act="catenv" data-k="${k}" data-v="${e}" aria-pressed="${cur === e}">${B.ENV[e].label}</button>`).join('')}</span></div>`; }).join('')}
 <div class="row"><button class="btn" data-act="catsave">Enregistrer</button></div></div>`;
 }
 
@@ -852,6 +859,7 @@ const ACT = {
   privacy: () => { sheet = { t: 'privacy' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
+  ritstart: async el => { const k = el.dataset.k; await updateDoc(fRef(), { [`rituels.${k}.montant`]: true, [`rituels.${k}.avantInscription`]: true, [`rituels.${k}.debut`]: Date.now() }); sheet = { t: 'rituel', k }; },
   zero: async el => { await updateDoc(fRef(), { jours0: arrayUnion(el.dataset.d) }); usage('zero'); flash('Journée sans dépense notée', 'Bravo, ça compte dans votre série.'); },
   pepzoom: el => { sheet = { t: 'pepzoom', id: el.dataset.id }; },
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
