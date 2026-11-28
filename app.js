@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.2.0';
+const VERSION = 'v2.3.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -334,7 +334,7 @@ const CHARGES = [
 ];
 const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne', 'Assistant IA', 'Presse', 'Salle de sport', 'Box TV', 'Jeux vidéo', 'Applis', 'Dons mensuels'];
 const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
-const XCATS = ['logement', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
+const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
   return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], pl: [], kids: false, vc: {}, ep: '', rep: null, vir: null, ok: false, err: '' };
 }
@@ -696,7 +696,7 @@ ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="
 }
 
 /* ---------- mon plan ---------- */
-const LOGRULE = 'Votre résidence principale, en loyer ou en crédit, est une charge : il faut bien vous loger. Un bien que vous louez à d\'autres est un placement : famille « Immobilier locatif ».';
+const LOGRULE = 'Un crédit immobilier est une charge, qu\'il s\'agisse de votre résidence principale ou d\'un bien que vous louez : vous êtes engagé jusqu\'au bout. Les loyers que vous percevez vont dans « Ce qui rentre ».';
 // Lignes d'épargne : nom, famille, automatique ou à cocher, montant.
 const epLignes = L => L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${B.CATS[r.categorie].ic}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('');
 // Bloc 2 : avec ce qui reste, ce que je place (et où) et ce que je garde en épargne de précaution.
