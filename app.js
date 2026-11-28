@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.4.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -815,11 +815,15 @@ ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.e
 
 // Vie courante détaillée : un budget par poste de dépense variable (hors prélèvements).
 const VIECATS = ['courses', 'midi', 'transport', 'sante', 'enfants', 'sorties', 'loisirs', 'shopping', 'cadeaux', 'divers'];
-const VIEHELP = { courses: 'supermarché, drive, marché', midi: 'cantine d\'entreprise, sandwichs', transport: 'carburant, péages, tickets', sante: 'pharmacie, restes à charge', enfants: 'vêtements, fournitures, sorties', sorties: 'restaurants, cafés, cinéma', loisirs: 'sport, culture, hobbies', shopping: 'vêtements, maison, high-tech', cadeaux: 'anniversaires, fêtes', divers: 'le reste' };
+const VIELBL = { transport: 'Carburant et déplacements' };
+const VIEHELP = { courses: 'supermarché, drive, marché', midi: 'cantine d\'entreprise, sandwichs', transport: 'carburant, péages, parking, tickets', sante: 'pharmacie, restes à charge', enfants: 'vêtements, fournitures, sorties', sorties: 'restaurants, cafés, cinéma', loisirs: 'sport, culture, hobbies', shopping: 'vêtements, maison, high-tech', cadeaux: 'anniversaires, fêtes', divers: 'le reste' };
 const vcTotal = vc => { const vals = VIECATS.map(k => parseEuro(vc?.[k])).filter(v => v != null); return vals.length ? vals.reduce((a, b) => a + b, 0) : null; };
 const vcFromF = () => { const bc = F.reglages.budgetsCat; if (bc) return Object.fromEntries(VIECATS.map(k => [k, bc[k] ? inEuro(bc[k]) : ''])); const v = F.reglages.vieCourante; return Object.fromEntries(VIECATS.map(k => [k, k === 'courses' && v ? inEuro(v) : ''])); };
 const vcToCents = vc => Object.fromEntries(VIECATS.map(k => [k, parseEuro(vc[k])]).filter(([, v]) => v));
-const vcInputs = (prefix, vc) => `<div class="vc">${VIECATS.map(k => `<label class="vcl"><span>${B.CATS[k].ic} ${B.CATS[k].label}<small>${VIEHELP[k]}</small></span><span class="amt"><input inputmode="decimal" data-f="${prefix}.${k}" value="${esc(vc[k] || '')}" placeholder="0"><b>€</b></span></label>`).join('')}<div class="vct"><span>Total vie courante</span><b>${eu(vcTotal(vc) || 0, true)} par mois</b></div></div>`;
+// Part déjà prélevée chaque mois pour une catégorie (abonnement de transport, cantine…) : à ne pas compter deux fois.
+const fixeCat = k => F ? RECS.filter(r => r.sens === 'sortie' && r.categorie === k && r.actif !== false).reduce((t, r) => t + B.mensuel(r), 0)
+  : ob ? CHARGES.filter(c => c.cat === k && ob.ch[c.k]?.on && (!c.kid || ob.kids)).reduce((t, c) => t + (parseEuro(ob.ch[c.k].m) || 0), 0) + (ob.extra || []).filter(x => x.cat === k).reduce((t, x) => t + (parseEuro(x.m) || 0), 0) : 0;
+const vcInputs = (prefix, vc) => `<div class="vc">${VIECATS.map(k => `<label class="vcl"><span>${B.CATS[k].ic} ${VIELBL[k] || B.CATS[k].label}<small>${VIEHELP[k]}${fixeCat(k) ? `<em>déjà prélevé : ${eu(fixeCat(k), true)} par mois, n'indiquez que le reste</em>` : ''}</small></span><span class="amt"><input inputmode="decimal" data-f="${prefix}.${k}" value="${esc(vc[k] || '')}" placeholder="0"><b>€</b></span></label>`).join('')}<div class="vct"><span>Total vie courante</span><b>${eu(vcTotal(vc) || 0, true)} par mois</b></div></div>`;
 const envProp = () => virCalc(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage(), B.chargesMensuelles(RECS), vcTotal(sheet.e.vc));
 function enveloppesSheet() {
   const e = sheet.e, rev = B.revenusMensuels(RECS), tot = e.essentiel + e.plaisir + e.avenir;

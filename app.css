@@ -297,3 +297,4 @@ button.env:active{opacity:.7}
 .vcl .amt input{min-height:42px;font-size:18px}
 .vct{display:flex;justify-content:space-between;border-top:2px solid var(--line);padding-top:8px;margin-top:2px}
 .gauge.mini{height:6px;margin-top:4px;width:min(160px,100%)}
+.vcl small em{display:block;font-style:normal;color:light-dark(#9a6400,#e0a63a)}
