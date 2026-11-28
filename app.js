@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.10';
+const VERSION = 'v1.0.11';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -432,7 +432,7 @@ function homeView() {
 <section class="hero${c.parJour < 0 && !st.paie ? ' neg' : ''}"><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
 ${st.paie ? `<div class="row"><button class="btn gold full big" data-act="occok" data-r="${st.paie.r.id}" data-d="${st.paie.d}">Ma paie est arrivée</button></div>` : `<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Vous pouvez dépenser</span><strong>${money(Math.max(c.parJour, 0), 'cdj', true)}</strong><span class="lbl">par jour jusqu'au ${dLong(c.next).replace(/^\w+ /, '')}</span></button>
 ${c.parJour < 0 ? `<p class="warn">Il manque ${money(-c.dispo, '', true)} pour finir le cycle.</p>` : ''}`}
-${showCalc && !st.paie ? `<dl class="calc"><div><dt>Solde estimé du compte courant</dt><dd>${money(c.solde)}</dd></div><div><dt>Prélèvements à venir d'ici la paie</dt><dd>${c.aVenir ? '−' : ''}${money(c.aVenir)}</dd></div><div><dt>Épargne prévue pas encore virée</dt><dd>${c.epargneAFaire ? '−' : ''}${money(c.epargneAFaire)}</dd></div><div><dt>Reste pour vivre</dt><dd><b>${money(c.dispo)}</b></dd></div><div><dt>Jours jusqu'à la veille de la paie</dt><dd>${c.jours}</dd></div></dl>` : ''}
+${showCalc && !st.paie ? `<dl class="calc"><div><dt>Solde estimé du compte courant</dt><dd>${money(c.solde)}</dd></div><div><dt>Prélèvements à venir d'ici la paie</dt><dd>${c.aVenir ? '−' : ''}${money(c.aVenir)}</dd></div><div><dt>Épargne prévue pas encore virée${!c.epargneAFaire && c.start < B.depuisOf(F) ? '<small>comptée à partir de votre prochaine paie</small>' : ''}</dt><dd>${c.epargneAFaire ? '−' : ''}${money(c.epargneAFaire)}</dd></div><div><dt>Reste pour vivre</dt><dd><b>${money(c.dispo)}</b></dd></div><div><dt>Jours jusqu'à la veille de la paie</dt><dd>${c.jours}</dd></div></dl>` : ''}
 </section>
 ${installCard()}
 ${needRecal ? `<section class="card recal"><h3>Petit point du solde</h3><p>Votre compte courant affiche-t-il bien ${money(c.solde)} ?</p><div class="row"><button class="btn gr sm" data-act="recalok">Oui</button><button class="btn ghost sm" data-act="recal">Non, corriger</button></div></section>` : ''}
@@ -827,7 +827,7 @@ const ACT = {
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': sheet.c }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
   enveloppes: () => { sheet = { t: 'env', e: { ...F.reglages.repartition, vir: inEuro(F.reglages.virement || 0) } }; },
   erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); },
-  envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0; await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v }); sheet = null; flash('Enregistré'); },
+  envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0; await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v }); sheet = null; flash('Enregistré', 'Les jauges changent tout de suite. Le chiffre du jour, lui, dépend de votre solde, de vos charges à venir et de l\'épargne pas encore virée.'); },
   cats: () => { sheet = { t: 'cats', map: { ...envMap() } }; },
   catenv: el => { sheet.map[el.dataset.k] = el.dataset.v; },
   catsave: async () => { await updateDoc(fRef(), { 'reglages.envMap': sheet.map }); sheet = null; flash('Enregistré'); },
