@@ -7,8 +7,9 @@ import { firebaseConfig, CONTACT } from './config.js';
 import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
+import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.0.11';
+const VERSION = 'v1.1.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -50,7 +51,7 @@ const MASCOT = (expr = 'contente', cls = '', pose, vb = 'full') => {
 
 /* ---------- état ---------- */
 let auth, db, user = null, authReady = false;
-let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [];
+let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [], opsOk = false, recsOk = false;
 let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
 let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
@@ -82,7 +83,7 @@ try {
   onAuthStateChanged(auth, u => {
     user = u; authReady = true;
     subs.forEach(f => f()); subsF.forEach(f => f()); subs = []; subsF = [];
-    F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null;
+    F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null; opsOk = false; recsOk = false;
     if (u) {
       subs.push(onSnapshot(doc(db, 'familles', u.uid), s => {
         KIDS = s.exists() ? (s.data().kids || []).map(k => ({ id: k.id, name: k.name || 'Enfant', weekly: Number(k.weekly) || 0, test: !!k.test })).filter(k => k.weekly > 0) : [];
@@ -100,8 +101,8 @@ try {
 } catch (e) { console.error(e); authReady = true; }
 
 function listenFoyer() {
-  subsF.push(onSnapshot(col('operations'), s => { OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
-  subsF.push(onSnapshot(col('recurrences'), s => { RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
+  subsF.push(onSnapshot(col('operations'), s => { opsOk = true; OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
+  subsF.push(onSnapshot(col('recurrences'), s => { recsOk = true; RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
   usage('ouvertures');
 }
 
@@ -167,6 +168,82 @@ function marches() {
 }
 const marcheCourante = M => M.find(m => !m.ok) || null;
 
+/* ---------- les pépites (badges), même collection que l'appli enfants ---------- */
+const PEPS = [
+  ['Débuts', [
+    ['premiere', 'paie1', 'Premier pas', 'Noter une première dépense'],
+    ['sept', 's3', 'Une semaine', 'Noter ses dépenses 7 jours d\'affilée'],
+    ['quatorze', 's5', 'Deux semaines', 'Noter ses dépenses 14 jours d\'affilée'],
+    ['trente', 's10', 'Un mois entier', 'Noter ses dépenses 30 jours d\'affilée'],
+    ['cent', 'p10', 'Cent', 'Noter 100 dépenses']]],
+  ['Rituel du jour de paie', [
+    ['rit1', 'gain1', 'Premier rituel', 'Faire un premier rituel du jour de paie'],
+    ['ritep', 'cap2', 'Payé en premier', 'Faire le virement d\'épargne pendant le rituel'],
+    ['rit3', 's15', 'Trois paies', '3 rituels d\'affilée'],
+    ['rit6', 's26', 'Six paies', '6 rituels d\'affilée'],
+    ['rit12', 's52', 'Une année', '12 rituels d\'affilée']]],
+  ['Budget tenu', [
+    ['noneg', 'calme', 'Sans découvert', 'Finir un cycle sans chiffre du jour négatif'],
+    ['plaisir', 'bonus1', 'Plaisir maîtrisé', 'Finir un cycle avec l\'enveloppe Plaisir dans les clous'],
+    ['trois', 'trois', 'Trois cycles', '3 cycles d\'affilée avec Essentiel et Plaisir dans les clous'],
+    ['recal4', 'recu1', 'Bien calé', 'Faire 4 points du solde'],
+    ['precis', 'style', 'Au centime près', 'Un point du solde juste à 10 € près'],
+    ['abos', 'savant', 'Grand ménage', 'Faire le tour de ses abonnements']]],
+  ['L\'escalier', [
+    ['m1', 'lecon1', 'Y voir clair', 'Franchir la marche 1'],
+    ['m2', 'projet0', 'Un mois d\'avance', 'Franchir la marche 2'],
+    ['m3', 's78', 'Le coussin', 'Franchir la marche 3']]],
+  ['Épargne', [
+    ['ep1000', 'de1', 'Mille', 'Avoir 1 000 € d\'épargne disponible'],
+    ['ep1m', 'cap', 'Un mois de côté', 'Un mois de dépenses essentielles de côté'],
+    ['ep3m', 'p25', 'Trois mois', 'Trois mois de dépenses essentielles de côté'],
+    ['ep5000', 'cap4', 'Cinq mille', 'Avoir 5 000 € d\'épargne disponible'],
+    ['ep6m', 'p50', 'Six mois', 'Six mois de dépenses essentielles de côté'],
+    ['ep10000', 'cap5', 'Dix mille', 'Avoir 10 000 € d\'épargne disponible']]],
+  ['Savoir et famille', [
+    ['fiche', 'lecon3', 'Bien informé', 'Lire la fiche sur l\'épargne de précaution'],
+    ['poche', 'projet', 'En famille', 'Relier l\'argent de poche à l\'appli C\'est Pépite'],
+    ['installe', 'six', 'À portée de main', 'Installer l\'appli sur l\'écran d\'accueil'],
+    ['collec', 'collec', 'Collectionneur', 'Gagner 20 pépites']]]
+];
+const PEP = Object.fromEntries(PEPS.flatMap(([, l]) => l.map(([id, mat, t, c]) => [id, { id, mat, t, c }])));
+const pepSVG = (id, cls = 'pep') => `<svg class="${cls}" viewBox="2 8 60 52" aria-hidden="true">${matSVG(MATS[PEP[id].mat])}</svg>`;
+const mystPep = (cls = 'pep') => `<svg class="${cls}" viewBox="2 8 60 52" aria-hidden="true">${mystSVG()}</svg>`;
+function pepCheck() {
+  const E = F.escalier || {}, M = marches(), bm = besoin(), ep = epargne(), t = targets();
+  const manual = OPS.filter(o => !o.recurrenceId && o.sens === 'sortie' && o.categorie !== 'ajustement');
+  const serie = B.serieMax(OPS), rits = Object.values(F.rituels || {}).filter(r => r.fait), rs = rituelSerie();
+  // Seuls les cycles complets comptent : pas le cycle entamé à l'inscription.
+  const debut = B.key(new Date(F.creeLe || Date.now())), done = cyclesPasses(14).slice(1).filter(c => c.n > 0 && c.start >= debut);
+  const ok = c => (!t.essentiel || c.dep.essentiel <= t.essentiel) && (!t.plaisir || c.dep.plaisir <= t.plaisir);
+  const c = {
+    premiere: manual.length >= 1, sept: serie >= 7, quatorze: serie >= 14, trente: serie >= 30, cent: manual.length >= 100,
+    rit1: rits.length >= 1, ritep: rits.some(r => r.epargne === true), rit3: rs >= 3, rit6: rs >= 6, rit12: rs >= 12,
+    noneg: done.some(x => !(F.neg || {})[x.start]), plaisir: done.some(x => t.plaisir && x.dep.plaisir <= t.plaisir),
+    trois: done.length >= 3 && done.slice(0, 3).every(ok), recal4: (F.recalN || 0) >= 4, precis: !!F.recalPrecis,
+    abos: !!((E.m1 || {}).actions || {}).abos,
+    m1: !!M[0].ok, m2: !!M[1].ok, m3: !!M[2].ok,
+    ep1000: ep >= 100000, ep5000: ep >= 500000, ep10000: ep >= 1000000,
+    ep1m: bm > 0 && ep >= bm, ep3m: bm > 0 && ep >= bm * 3, ep6m: bm > 0 && ep >= bm * 6,
+    fiche: !!((E.m3 || {}).actions || {}).fiche, poche: RECS.some(r => r.lienPepite), installe: standalone()
+  };
+  const have = { ...(F.pepites || {}) };
+  const n = Object.keys(PEP).filter(id => have[id] || c[id]).length;
+  c.collec = n >= 20;
+  return Object.keys(PEP).filter(id => c[id] && !have[id]);
+}
+let pepQueue = [], pepSyncing = false;
+function syncPepites() {
+  if (!F || pepSyncing) return;
+  const nw = pepCheck();
+  if (!nw.length) return;
+  pepSyncing = true;
+  const up = Object.fromEntries(nw.map(id => [`pepites.${id}`, today()]));
+  updateDoc(fRef(), up).catch(console.error).finally(() => { pepSyncing = false; });
+  pepQueue.push(...nw);
+}
+function showPepites() { if (pepQueue.length && !sheet && unlocked) { sheet = { t: 'peps', ids: [...new Set(pepQueue)] }; pepQueue = []; } }
+
 // Enregistre les actions automatiques une fois atteintes (une action gagnée reste gagnée) et les marches franchies.
 let syncing = false;
 function syncEscalier() {
@@ -194,7 +271,7 @@ function trackNeg() {
 
 function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
-  if (F) { syncEscalier(); trackNeg(); }
+  if (F && opsOk && recsOk) { syncEscalier(); trackNeg(); syncPepites(); showPepites(); }
   render();
 }
 
@@ -393,7 +470,7 @@ function topbar() {
 <button class="iconbtn" data-act="discret" aria-label="${discret ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${discret}">${discret ? I.eyeoff : I.eye}</button></header>`;
 }
 function tabbar() {
-  const t = (v, ic, l) => `<button data-act="go" data-v="${v}" aria-current="${view === v ? 'page' : 'false'}">${ic}<span>${l}</span></button>`;
+  const t = (v, ic, l) => `<button data-act="go" data-v="${v}" aria-current="${view === v || (v === 'escalier' && view === 'pepites') ? 'page' : 'false'}">${ic}<span>${l}</span></button>`;
   return `<nav class="tabbar"><div>${t('home', I.home, 'Accueil')}${t('hist', I.list, 'Historique')}<button class="fab" data-act="add" aria-label="Ajouter une dépense">${I.plus}</button>${t('escalier', I.stairs, 'Escalier')}${t('reglages', I.gear, 'Réglages')}</div></nav>`;
 }
 const catLbl = o => o.categorie === 'ajustement' ? B.CAT_AJUST : o.sens === 'epargne' ? B.CAT_EPARGNE : o.sens === 'entree' ? (B.CATS_IN[o.categorie] || B.CATS_IN.autre) : (B.CATS[o.categorie] || B.CATS.divers);
@@ -465,13 +542,24 @@ function escalierView() {
   const M = marches(), mc = marcheCourante(M), bm = besoin(), ep = epargne();
   const fut = [[4, 'Les dettes chères'], [5, 'Les projets'], [6, 'Faire travailler son épargne']];
   return `${topbar()}<main class="view"><h2>L'escalier Pépite</h2><p class="soft">Six marches, de la fin du mois tendue à l'épargne qui travaille. Une à la fois.</p>
-<section class="card epcard"><div><small>Épargne disponible déclarée</small><b>${money(ep)}</b><small>${bm ? `soit ${(ep / bm).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois de dépenses essentielles` : ''}</small></div><button class="btn ghost sm" data-act="epedit">Mettre à jour</button></section>
+${pepCard()}<section class="card epcard"><div><small>Épargne disponible déclarée</small><b>${money(ep)}</b><small>${bm ? `soit ${(ep / bm).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois de dépenses essentielles` : ''}</small></div><button class="btn ghost sm" data-act="epedit">Mettre à jour</button></section>
 <ol class="path">${M.map(m => { const cur = mc && m.n === mc.n, state = m.ok ? 'ok' : cur ? 'cur' : 'next'; const done = m.actions.filter(a => a.done).length;
     return `<li class="mar ${state}"><div class="marh"><span class="num">${m.ok ? I.check : m.n}</span><div><small>Marche ${m.n}</small><h3>${m.titre}</h3></div><span class="cnt">${done} / ${m.actions.length}</span></div>
 ${cur || m.ok ? `<p class="soft small">${m.but}</p>${m.obj ? `<div class="gauge" style="--c:var(--grow)"><i style="width:${Math.min(100, m.obj ? Math.round(ep / m.obj * 100) : 0)}%"></i></div><p class="small soft">${money(ep, '', true)} sur ${eu(m.obj, true)}</p>` : ''}
 <ul class="acts">${m.actions.map(a => `<li class="${a.done ? 'done' : ''}">${a.done ? `<span class="tick">${I.check}</span>` : a.manual ? `<button class="tickb" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="${a.manual}" aria-label="Cocher">${''}</button>` : '<span class="tick empty"></span>'}<span>${a.t}${a.prog && !a.done ? ` <small class="soft">(${a.prog})</small>` : ''}${!a.done && a.manual && a.manual !== 'check' ? ` <button class="link" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="${a.manual}">${a.manual === 'fiche' ? 'Lire' : a.manual === 'mois' ? 'Choisir' : 'Ouvrir'}</button>` : ''}${!a.done && a.manual === 'check' ? ` <button class="link" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="check">C'est fait</button>` : ''}</span></li>`).join('')}</ul>` : `<p class="soft small">${m.but}</p>`}</li>`; }).join('')}
 ${fut.map(([n, t]) => `<li class="mar lock"><div class="marh"><span class="num">${n}</span><div><small>Marche ${n}</small><h3>${t}</h3></div><span class="cnt">${I.lock} Bientôt</span></div></li>`).join('')}</ol>
 <button class="item" data-act="fiche">${MASCOT('clin-doeil', 'ic', 'point', 'tight')}<span><b>Où ranger une épargne de précaution</b><small>Fiche d'information générale</small></span>${I.chev}</button>
+</main>${tabbar()}`;
+}
+
+function pepCard() {
+  const have = F.pepites || {}, ids = Object.keys(have).sort((a, b) => have[b] < have[a] ? -1 : 1), n = ids.filter(id => PEP[id]).length;
+  return `<button class="card pepcard" data-act="go" data-v="pepites"><div class="peprow">${ids.filter(id => PEP[id]).slice(0, 4).map(id => pepSVG(id)).join('') || mystPep()}</div><span><b>Mes pépites</b><small>${n} sur ${Object.keys(PEP).length}</small></span>${I.chev}</button>`;
+}
+function pepitesView() {
+  const have = F.pepites || {}, n = Object.keys(have).filter(id => PEP[id]).length;
+  return `${topbar()}<main class="view"><button class="backlink" data-act="go" data-v="escalier">‹ L'escalier</button><h2>Mes pépites</h2><p class="soft">${n} sur ${Object.keys(PEP).length}. Chaque pépite récompense une bonne habitude. Une pépite gagnée reste gagnée.</p>
+${PEPS.map(([g, l]) => `<h4>${g}</h4><div class="pepgrid">${l.map(([id, , t, c]) => have[id] ? `<button class="pepc on" data-act="pepzoom" data-id="${id}">${pepSVG(id)}<b>${t}</b><small>${dShort(have[id])}</small></button>` : `<div class="pepc">${mystPep()}<b>${t}</b><small>${c}</small></div>`).join('')}</div>`).join('')}
 </main>${tabbar()}`;
 }
 
@@ -694,6 +782,8 @@ function sheetView() {
   else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>`, `<div class="row"><button class="btn gr" data-act="occsave">Confirmer</button></div>`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
   else if (t === 'pin') h = simpleSheet(pinHash ? 'Retirer le code' : 'Choisir un code', pinHash ? '<p>Le code d\'accès sera retiré de ce téléphone.</p>' : `<p>4 chiffres, demandés à chaque ouverture sur ce téléphone.</p><input class="pinin" inputmode="numeric" maxlength="4" data-f="sheet.v" value="${esc(sheet.v || '')}" autocomplete="off">`, `<div class="row"><button class="btn" data-act="pinsave">${pinHash ? 'Retirer' : 'Activer'}</button></div>`);
+  else if (t === 'peps') { const ids = sheet.ids; h = `<div class="sheet cele">${MASCOT('eblouie', 'xl', 'wave', 'wide')}<h3>${ids.length > 1 ? `${ids.length} nouvelles pépites !` : 'Nouvelle pépite !'}</h3>${ids.length === 1 ? `${pepSVG(ids[0], 'pep big')}<p><b>${PEP[ids[0]].t}</b> : ${PEP[ids[0]].c.charAt(0).toLowerCase() + PEP[ids[0]].c.slice(1)}.</p><p class="soft small">Une pépite ${MATS[PEP[ids[0]].mat].mat}.</p>` : `<div class="pepgrid">${ids.map(id => `<div class="pepc on">${pepSVG(id)}<b>${PEP[id].t}</b></div>`).join('')}</div>`}<button class="btn full" data-act="close">Continuer</button><button class="link" data-act="go" data-v="pepites">Voir ma collection</button></div>`; }
+  else if (t === 'pepzoom') { const id = sheet.id; h = `<div class="sheet cele">${pepSVG(id, 'pep big')}<h3>${PEP[id].t}</h3><p>${PEP[id].c}.</p><p class="soft small">Une pépite ${MATS[PEP[id].mat].mat}, gagnée le ${dLong((F.pepites || {})[id] || today())}.</p><button class="btn full" data-act="close">Fermer</button></div>`; }
   else if (t === 'installhow') h = simpleSheet('Installer l\'appli', isIOS ? `<ol class="steps"><li>Ouvrez cette page dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li><li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>` : `<ol class="steps"><li>Ouvrez cette page dans <b>Chrome</b>.</li><li>Touchez le menu <b>⋮</b> en haut à droite.</li><li>Choisissez <b>Installer l'application</b> ou <b>Ajouter à l'écran d'accueil</b>.</li></ol>`, '<div class="row"><button class="btn full" data-act="close">J\'ai compris</button></div>');
   else if (t === 'privacy') h = `<div class="sheet">${privacyHTML({ contact: CONTACT, back: 'close' })}</div>`;
   return `<div class="scrim" data-act="scrim">${h}</div>`;
@@ -713,7 +803,7 @@ function render() {
   else if (!unlocked) h = lockView();
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
   else if (!F) h = ob ? obView() + sheetView() : `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
-  else h = ({ home: homeView, hist: histView, escalier: escalierView, reglages: reglagesView }[view] || homeView)() + sheetView();
+  else h = ({ home: homeView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView }[view] || homeView)() + sheetView();
   if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
   document.body.classList.toggle('noscroll', !!sheet);
@@ -739,7 +829,7 @@ async function wipe() {
 const ACT = {
   go: el => { view = el.dataset.v; sheet = null; arm = null; scrollTo(0, 0); },
   add: () => openPad(),
-  close: () => { sheet = null; arm = null; },
+  close: () => { sheet = null; arm = null; showPepites(); },
   scrim: (el, e) => { if (e.target === el && sheet?.t !== 'rituel') { sheet = null; arm = null; } },
   calc: () => { showCalc = !showCalc; },
   discret: () => { discret = !discret; ls.set('pb-discret', discret ? '1' : '0'); },
@@ -750,6 +840,7 @@ const ACT = {
   privacy: () => { sheet = { t: 'privacy' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
+  pepzoom: el => { sheet = { t: 'pepzoom', id: el.dataset.id }; },
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
   // premier lancement
@@ -779,14 +870,14 @@ const ACT = {
   occsave: () => { const v = parseEuro(sheet.v); if (v == null) return flash('Montant invalide'); const { r, d } = sheet; sheet = null; return confirmOcc(r.id, d, v); },
   rdo: el => rituelDo(el.dataset.k, el.dataset.s, el.dataset.v || true),
   // solde
-  recalok: () => { updateDoc(fRef(), { recaleLe: today() }); },
+  recalok: () => { updateDoc(fRef(), { recaleLe: today(), recalN: increment(1), recalPrecis: true }); },
   recal: () => { sheet = { t: 'recal', v: '' }; },
   recalsave: async () => {
     const real = parseSigned(sheet.v);
     if (real == null) return flash('Montant invalide');
     const diff = real - calc().solde;
     if (diff) await addDoc(col('operations'), { sens: diff > 0 ? 'entree' : 'sortie', montant: Math.abs(diff), categorie: 'ajustement', date: today(), note: 'Recalage du solde', auteur: user.uid, creeLe: Date.now(), via: 'recalage' });
-    await updateDoc(fRef(), { recaleLe: today() }); sheet = null; flash('Solde recalé', diff ? `Écart de ${eu(Math.abs(diff))} noté dans l'historique` : '');
+    await updateDoc(fRef(), { recaleLe: today(), recalN: increment(1), ...(Math.abs(diff) <= 1000 ? { recalPrecis: true } : {}) }); sheet = null; flash('Solde recalé', diff ? `Écart de ${eu(Math.abs(diff))} noté dans l'historique` : '');
   },
   epedit: () => { sheet = { t: 'ep' }; },
   epsave: async () => { const v = parseEuro(sheet.v ?? inEuro(epargne())); if (v == null) return flash('Montant invalide'); await updateDoc(fRef(), { epargne: v }); sheet = null; flash('Épargne mise à jour'); },
