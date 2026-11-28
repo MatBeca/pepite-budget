@@ -335,3 +335,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .pp h3{display:flex;justify-content:space-between;align-items:baseline}.pp h3 small{font:700 13px Nunito,sans-serif;color:var(--soft)}
 .ppl{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.ppl>span:nth-child(2){flex:1}.ppl b{display:block;font-weight:800}.ppl small{display:block;color:var(--soft);font-size:13px}
 .ppc{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-weight:900;color:#fff}.ppl.ok .ppc{background:var(--grow);border-color:var(--grow)}.ppl.ok b{text-decoration:line-through;opacity:.6}
+.cdjb.static{cursor:default}.ppl .ppc:not(:empty){color:var(--soft)}.ppl.ok .ppc{color:#fff}

@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.4.0';
+const VERSION = 'v2.5.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -118,7 +118,11 @@ function usage(field, extra = {}) {
 /* ---------- données dérivées ---------- */
 const envMap = () => F?.reglages?.envMap || {};
 const curMois = () => ({ start: B.debutMois(today()), next: B.moisSuivant(today()) });
-const debutSuivi = () => B.key(new Date(F.creeLe || Date.now()));
+const inscrit = () => B.key(new Date(F.creeLe || Date.now()));
+const JOUR_DEPART = 7;
+const departDe = k => B.parse(k).getDate() <= JOUR_DEPART ? B.debutMois(k) : B.moisSuivant(k);
+const debutSuivi = () => F.reglages.depart || departDe(inscrit());
+const enRodage = () => today() < debutSuivi();
 const moyDispo = () => { const d = debutSuivi(); return B.moisSuivant(d.endsWith('-01') ? d : B.moisSuivant(d)); };
 const nomMois = (k, an) => { const d = B.parse(k); return MOIS[d.getMonth()] + (an ? ' ' + d.getFullYear() : ''); };
 const paieRec = () => RECS.find(r => r.estPaie && r.actif !== false);
@@ -579,6 +583,7 @@ ${d.x.map(i => { const T = SANTE[i.id]; return `<div class="sante ${i.niv || 'gr
 // Mois civils, du mois en cours au mois de l'inscription.
 function moisPasses(n = 6) {
   const out = [], d = debutSuivi(); let st = B.debutMois(today());
+  if (st < d) return out;
   for (let i = 0; i < n; i++) { out.push({ start: st, next: B.moisSuivant(st) }); if (st <= d) break; st = B.moisPrecedent(st); }
   return out;
 }
@@ -658,11 +663,11 @@ function heroState(c) {
 // Premiers pas : les gestes de base, cochés tout seuls, pendant les trois premières semaines.
 function premiersPas(c) {
   if (ls.get('pb-pp-off', '') || B.diffDays(debutSuivi(), today()) > 21) return '';
-  const dep = OPS.some(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= debutSuivi());
+  const dep = OPS.some(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= inscrit());
   const aCocher = lignesEp().filter(r => !isAuto(r));
   const st = [
     ['Votre plan est prêt', 'Ce qui rentre, ce qui part tout seul, ce qui reste : tout est dans l\'onglet Mon plan.', true, 'plan'],
-    ['Comprenez votre chiffre du jour', 'Touchez le chiffre en haut : l\'appli vous montre le calcul, ligne par ligne.', !!ls.get('pb-calcvu', ''), 'calc'],
+    ...(enRodage() ? [] : [['Comprenez votre chiffre du jour', 'Touchez le chiffre en haut : l\'appli vous montre le calcul, ligne par ligne.', !!ls.get('pb-calcvu', ''), 'calc']]),
     ['Notez votre première dépense', 'Avec le bouton +. Courses, plein, resto : tout ce que vous payez vous-même. Les prélèvements, eux, ne se notent pas.', dep, 'add'],
     [aCocher.length ? 'Cochez votre épargne quand elle est faite' : 'Votre épargne part toute seule', aCocher.length ? 'Elle apparaît dans « À cocher » le jour prévu. Un geste, et elle est comptée.' : 'Vos placements sont automatiques : rien à faire chaque mois.', !aCocher.length || epCoches().length > 0, null],
     ['Notez 3 jours de suite', 'Même les jours sans dépense : un geste suffit. C\'est l\'habitude qui fait tout.', B.serieMax(OPS, F.jours0 || []) >= 3, null]
@@ -700,7 +705,26 @@ function zeroCard() {
   const lbl = d => d === today() ? 'aujourd\'hui' : 'hier';
   return `<section class="card zero"><p><b>Rien dépensé ${j.map(lbl).join(' ni ')} ?</b> Dites-le en un geste : votre série de jours continue.</p><div class="row">${j.map(d => `<button class="btn ghost sm" data-act="zero" data-d="${d}">Rien ${lbl(d)}</button>`).join('')}</div></section>`;
 }
+// Avant le 1er : on règle son plan et on prend le pli de noter, sans que ça compte encore.
+function rodageView() {
+  const d = debutSuivi(), j = B.diffDays(today(), d), jm = B.diffDays(d, B.moisSuivant(d));
+  const quot = B.revenusMensuels(RECS) - prelMois() - epPlan(), pj = Math.max(0, Math.floor(quot / jm / 100) * 100);
+  const notees = OPS.filter(o => o.via !== 'auto' && B.estNotee(o));
+  return `${topbar()}<main class="view">
+<section class="hero"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p>Votre suivi démarre le <b>1er ${nomMois(d)}</b>, ${j > 1 ? `dans ${j} jours` : 'demain'}. Un mois complet, du 1er au dernier jour : c'est plus simple à suivre.</p></div>
+<div class="cdjb static"><span class="lbl">À partir du 1er ${nomMois(d)}, vous pourrez dépenser environ</span><strong>${money(pj, 'cdj', true)}</strong><span class="lbl">par jour</span></div>
+<p class="soft small center">D'après votre plan : ${eu(quot, true)} pour le quotidien en ${nomMois(d)}, sur ${jm} jours.</p></section>
+<section class="card"><h3>D'ici là</h3>
+<div class="ppl"><span class="ppc">1</span><span><b>Vérifiez votre plan</b><small>Ce qui rentre, ce qui part tout seul, votre quotidien, ce que vous mettez de côté.</small></span><button class="btn sm" data-act="go" data-v="plan">Ouvrir</button></div>
+<div class="ppl"><span class="ppc">2</span><span><b>Entraînez-vous à noter</b><small>Avec le bouton +. Vos dépenses d'ici le 1er restent dans l'historique, mais ne comptent pas dans votre budget.</small></span><button class="btn sm" data-act="add">Noter</button></div>
+<div class="ppl"><span class="ppc">3</span><span><b>Le 1er, c'est parti</b><small>Votre chiffre du jour apparaîtra ici. Notez chaque dépense, et faites le point chaque début de mois.</small></span></div></section>
+${installCard()}${todoCard()}
+${notees.length ? `<section class="card"><h3>Vos essais</h3>${notees.slice(0, 5).map(opRow).join('')}<p class="soft small">Ils ne comptent pas encore dans votre budget.</p></section>` : ''}
+<button class="link howto" data-act="guidego">Comment ça marche ?</button>
+</main>${tabbar()}`;
+}
 function homeView() {
+  if (enRodage()) return rodageView();
   const c = calc(), st = heroState(c);
   if (st.p === 'wave') ls.set('pb-wave', today());
   const M = marches(), mc = marcheCourante(M), next = mc && mc.actions.find(a => !a.done);
@@ -776,7 +800,7 @@ function histView() {
   const back = '<button class="backlink" data-act="go" data-v="home">‹ Aujourd\'hui</button>';
   if (histTab === 'bilans') {
     const moy = moyennes(), bc = F.reglages.budgetsCat || {};
-    const moyCard = moy ? `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft small">Par mois, sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[k] || c.label}</dt><dd>${money(v, '', true)}${bc[k] ? `<small class="soft"> / ${eu(bc[k], true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft">Disponible le 1er ${nomMois(moyDispo())}, après votre premier mois complet.</p></section>`;
+    const moyCard = moy ? `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft small">Par mois, sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[k] || c.label}</dt><dd>${money(v, '', true)}${bc[k] ? `<small class="soft"> / ${eu(bc[k], true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft">Disponible le 1er ${nomMois(moyDispo())}, après votre premier mois complet.${enRodage() ? ` Votre suivi démarre le 1er ${nomMois(debutSuivi())}.` : ''}</p></section>`;
     return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}${moyCard}${moisPasses().map((m, i) => { const b = i === 0 ? calc() : bilanMois(m), e = epBilan(m), P = points()[m.start] || {};
       return `<section class="card"><h3>${i === 0 ? `${cap(nomMois(m.start))} (en cours)` : cap(nomMois(m.start, true))}</h3>
 <dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : '—'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
@@ -879,7 +903,8 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
 <button class="btn ghost sm full" data-act="obxadd">+ Ajouter une autre charge</button></div>
 <div class="card chlist"><label class="chk kidsq"><input type="checkbox" data-f="ob.kids" ${ob.kids ? 'checked' : ''}><span><b>J'ai des enfants à charge</b></span></label>${ob.kids ? CHARGES.filter(c => c.kid).map(chLine).join('') + '<p class="soft small">L\'argent de poche apparaîtra dans « À cocher » : vous le cocherez une fois donné.</p>' : ''}
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
-  if (s === 5) body = head('C\'est parti', 'Dernière question avant le pilotage au jour le jour.') +
+  const dep0 = departDe(today());
+  if (s === 5) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. D'ici là, vous réglez votre plan et prenez le pli de noter.` : `Votre suivi commence au 1er ${nomMois(dep0)} : notez ce que vous avez dépensé depuis le 1er, puis chaque jour.`) +
     `<div class="card"><label>Épargne déjà disponible (facultatif)${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes d'épargne que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient, et elle ne doit pas servir de coussin à la famille.</p></div>
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   if (s === 2) {
@@ -1037,7 +1062,7 @@ function sheetView() {
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
   else if (t === 'marche') h = marcheSheet(sheet.ns || [sheet.n]);
-  else if (t === 'bienvenue') { const c = calc(); h = `<div class="sheet cele">${MASCOT('contente', 'xl', 'wave', 'wide')}<h3>Bienvenue !</h3><p>Voici votre premier chiffre du jour : <b>${eu(Math.max(0, c.parJour), true)}</b> par jour jusqu'à la fin du mois.</p><p class="soft">Notez chaque dépense avec le bouton +. Les prélèvements, eux, sont déjà dans votre plan.</p><button class="btn full" data-act="guidego">Comment ça marche ?</button></div>`; }
+  else if (t === 'bienvenue') { const c = calc(); h = `<div class="sheet cele">${MASCOT('contente', 'xl', 'wave', 'wide')}<h3>Bienvenue !</h3>${enRodage() ? `<p>Votre plan est prêt. Votre suivi démarre le <b>1er ${nomMois(debutSuivi())}</b> : d'ici là, prenez le pli de noter vos dépenses, sans que ça compte.</p>` : `<p>Voici votre premier chiffre du jour : <b>${eu(Math.max(0, c.parJour), true)}</b> par jour jusqu'à la fin du mois.</p>`}<p class="soft">Notez chaque dépense avec le bouton +. Les prélèvements, eux, sont déjà dans votre plan.</p><button class="btn full" data-act="guidego">Comment ça marche ?</button></div>`; }
   else if (t === 'ep') h = simpleSheet('Mon épargne disponible', `<p>Le total de ce que vous avez de côté et pourriez utiliser en cas d'imprévu (livrets, comptes d'épargne), sans l'épargne de vos enfants. L'appli ne le voit pas : c'est vous qui le tenez à jour.</p><label>Montant<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? inEuro(epargne()))}"><b>€</b></span></label>`, `<div class="row"><button class="btn" data-act="epsave">Enregistrer</button></div>`);
   else if (t === 'paie') h = simpleSheet('Jour de paie', `<label>Jour de paie<select data-f="sheet.j">${Array.from({ length: 31 }, (_, i) => `<option ${i + 1 === Number(sheet.j) ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label><p class="soft small">L'appli suit vos dépenses du 1er au dernier jour du mois. Le jour de paie sert à une chose : savoir quel mois votre épargne finance. Une paie reçue à partir du 20 finance le mois suivant.</p>`, `<div class="row"><button class="btn" data-act="paiesave">Enregistrer</button></div>`);
   else if (t === 'mois') h = simpleSheet('La taille de votre coussin', `<p>On conseille souvent 3 mois de dépenses essentielles, et plutôt 6 si vos revenus sont irréguliers (indépendant, intérim, primes variables).</p><div class="pills">${[3, 4, 5, 6].map(n => `<button class="pill" data-act="moisset" data-v="${n}" aria-pressed="${(F.reglages.moisCoussin || 3) === n}">${n} mois</button>`).join('')}</div><p class="soft small">Soit ${eu(besoin() * (F.reglages.moisCoussin || 3), true)} avec ${F.reglages.moisCoussin || 3} mois.</p>`, `<div class="row"><button class="btn gr" data-act="moisok">Valider</button></div>`);
