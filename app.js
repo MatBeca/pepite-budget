@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.6.0';
+const VERSION = 'v2.7.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -217,40 +217,75 @@ const marcheCourante = M => M.find(m => !m.ok) || null;
 const PEPS = [
   ['Débuts', [
     ['premiere', 'paie1', 'Premier pas', 'Noter une première dépense'],
+    ['plan', 'tout', 'Plan prêt', 'Renseigner ce qui rentre, ce qui part tout seul et son quotidien'],
+    ['objectif', 'proj2', 'Cap fixé', 'Choisir son objectif d\'épargne'],
+    ['guide', 'cinq', 'Mode d\'emploi', 'Suivre la visite guidée jusqu\'au bout'],
+    ['calcul', 'de10', 'Tout compris', 'Afficher le détail de ce que vous pouvez dépenser'],
+    ['installe', 'six', 'À portée de main', 'Installer l\'appli sur l\'écran d\'accueil']]],
+  ['Habitudes', [
     ['zero', 'chance', 'Zéro dépense', 'Déclarer une journée sans aucune dépense'],
+    ['z5', 'bonus10', 'Cinq jours sobres', 'Déclarer 5 journées sans dépense'],
+    ['z20', 'bonus25', 'Vingt jours sobres', 'Déclarer 20 journées sans dépense'],
     ['sept', 's3', 'Une semaine', 'Noter ses dépenses 7 jours d\'affilée'],
     ['quatorze', 's5', 'Deux semaines', 'Noter ses dépenses 14 jours d\'affilée'],
     ['trente', 's10', 'Un mois entier', 'Noter ses dépenses 30 jours d\'affilée'],
-    ['cent', 'p10', 'Cent', 'Noter 100 dépenses']]],
+    ['s60', 's104', 'Deux mois', 'Noter ses dépenses 60 jours d\'affilée'],
+    ['s100', 'p75', 'Cent jours', 'Noter ses dépenses 100 jours d\'affilée'],
+    ['cent', 'p10', 'Cent', 'Noter 100 dépenses'],
+    ['n500', 'p100', 'Cinq cents', 'Noter 500 dépenses'],
+    ['n1000', 'p200', 'Mille', 'Noter 1 000 dépenses']]],
   ['Épargne du mois', [
     ['rit1', 'gain1', 'Payé en premier', 'Mettre de côté pour la première fois'],
     ['ritep', 'cap2', 'Objectif tenu', 'Mettre de côté tout ce qui était prévu sur un mois'],
+    ['auto', 'recu5', 'Pilote automatique', 'Avoir une épargne versée automatiquement'],
     ['rit3', 's15', 'Trois mois', '3 mois d\'affilée avec l\'épargne faite'],
     ['rit6', 's26', 'Six mois', '6 mois d\'affilée avec l\'épargne faite'],
-    ['rit12', 's52', 'Une année', '12 mois d\'affilée avec l\'épargne faite']]],
+    ['rit12', 's52', 'Une année', '12 mois d\'affilée avec l\'épargne faite'],
+    ['rit24', 's39', 'Deux ans', '24 mois d\'affilée avec l\'épargne faite']]],
+  ['Mes placements', [
+    ['precaution', 'cap6', 'Filet de sécurité', 'Prévoir une épargne de précaution chaque mois'],
+    ['placement1', 'bourse', 'Premier placement', 'Ajouter une ligne de placement à son plan'],
+    ['diversif', 'cap3', 'Panier varié', 'Avoir des placements dans 3 familles différentes'],
+    ['petit', 'gain10', 'Petit épargnant', 'Mettre de côté 10 % de ses revenus dans son plan'],
+    ['moyen', 'gain25', 'Épargnant moyen', 'Mettre de côté 20 % de ses revenus dans son plan'],
+    ['gros', 'gain50', 'Gros épargnant', 'Mettre de côté 30 % de ses revenus dans son plan']]],
   ['Budget tenu', [
+    ['point1', 'recu10', 'Premier point', 'Faire son premier point du mois'],
     ['noneg', 'calme', 'Dans le vert', 'Finir un mois avec le compte dans le vert'],
+    ['vert3', 'cap7', 'Toujours dans le vert', '3 points du mois d\'affilée avec le compte dans le vert'],
     ['plaisir', 'bonus1', 'Plaisir maîtrisé', 'Finir un mois avec les sorties, loisirs et achats dans leur budget'],
-    ['trois', 'trois', 'Trois mois', '3 mois d\'affilée sans dépasser le quotidien prévu'],
-    ['recal4', 'recu1', 'Bien calé', 'Faire 4 points du mois'],
     ['precis', 'style', 'Pile dans le plan', 'Finir un mois à 5 % près du quotidien prévu'],
+    ['sobre', 'de50', 'Mois sobre', 'Finir un mois avec au moins 10 % du quotidien non dépensé'],
+    ['trois', 'trois', 'Trois mois', '3 mois d\'affilée sans dépasser le quotidien prévu'],
+    ['six', 'cap8', 'Six mois', '6 mois d\'affilée sans dépasser le quotidien prévu'],
+    ['ajuste', 'de25', 'Au plus juste', 'Ajuster ses budgets au point du mois'],
+    ['bonus', 'gain100', 'Rien ne se perd', 'Mettre de côté ce qui restait en fin de mois'],
+    ['recal4', 'recu1', 'Bien calé', 'Faire 4 points du mois'],
+    ['point12', 'recu20', 'Une année de points', 'Faire 12 points du mois'],
     ['abos', 'savant', 'Grand ménage', 'Faire le tour de ses abonnements']]],
   ['L\'escalier', [
     ['m1', 'lecon1', 'Y voir clair', 'Franchir la marche 1'],
     ['m2', 'projet0', 'Un mois d\'avance', 'Franchir la marche 2'],
     ['m3', 's78', 'Le coussin', 'Franchir la marche 3']]],
-  ['Épargne', [
+  ['Épargne de précaution', [
     ['ep1000', 'de1', 'Mille', 'Avoir 1 000 € d\'épargne disponible'],
     ['ep1m', 'cap', 'Un mois de côté', 'Un mois de dépenses essentielles de côté'],
     ['ep3m', 'p25', 'Trois mois', 'Trois mois de dépenses essentielles de côté'],
     ['ep5000', 'cap4', 'Cinq mille', 'Avoir 5 000 € d\'épargne disponible'],
     ['ep6m', 'p50', 'Six mois', 'Six mois de dépenses essentielles de côté'],
-    ['ep10000', 'cap5', 'Dix mille', 'Avoir 10 000 € d\'épargne disponible']]],
+    ['ep10000', 'cap5', 'Dix mille', 'Avoir 10 000 € d\'épargne disponible'],
+    ['ep20000', 'p150', 'Vingt mille', 'Avoir 20 000 € d\'épargne disponible']]],
+  ['Santé financière', [
+    ['sante', 'de100', 'Bilan fait', 'Ouvrir son bilan de santé financière'],
+    ['endet', 'proj5', 'Sous la barre', 'Un taux d\'endettement sous 30 %'],
+    ['vert5', 'proj3', 'Tout au vert', 'Les 5 feux de sa santé financière au vert']]],
   ['Savoir et famille', [
     ['fiche', 'lecon3', 'Bien informé', 'Lire la fiche sur l\'épargne de précaution'],
+    ['familles', 'bonus50', 'Curieux', 'Lire la fiche des familles de placement'],
     ['poche', 'projet', 'En famille', 'Relier l\'argent de poche à l\'appli C\'est Pépite'],
-    ['installe', 'six', 'À portée de main', 'Installer l\'appli sur l\'écran d\'accueil'],
-    ['collec', 'collec', 'Collectionneur', 'Gagner 20 pépites']]]
+    ['collec', 'collec', 'Collectionneur', 'Gagner 20 pépites'],
+    ['collec40', 'collec40', 'Grand collectionneur', 'Gagner 40 pépites'],
+    ['legende', 'legende', 'Légende', 'Gagner 55 pépites']]]
 ];
 const PEP = Object.fromEntries(PEPS.flatMap(([, l]) => l.map(([id, mat, t, c]) => [id, { id, mat, t, c }])));
 const pepSVG = (id, cls = 'pep') => `<svg class="${cls}" viewBox="2 8 60 52" aria-hidden="true">${matSVG(MATS[PEP[id].mat])}</svg>`;
@@ -274,9 +309,24 @@ function pepCheck() {
     ep1m: bm > 0 && ep >= bm, ep3m: bm > 0 && ep >= bm * 3, ep6m: bm > 0 && ep >= bm * 6,
     fiche: !!((E.m3 || {}).actions || {}).fiche, poche: RECS.some(r => r.lienPepite), installe: standalone()
   };
+  const L = lignesEp(), plac = L.filter(r => !B.FAMILLES[r.categorie].precaution), rev = B.revenusMensuels(RECS), epm = epPlan();
+  const pts = Object.entries(points()).sort(), faitsP = pts.filter(([, x]) => x.fait), sd = santeData().x, j0 = (F.jours0 || []).length;
+  Object.assign(c, {
+    plan: RECS.some(r => r.sens === 'entree') && RECS.some(r => r.sens === 'sortie' && !B.estEpargne(r)) && Object.keys(F.reglages.budgetsCat || {}).length > 0,
+    objectif: !!F.reglages.profil, guide: ls.get('pb-guide3', '') === '1', calcul: !!ls.get('pb-calcvu', ''),
+    z5: j0 >= 5, z20: j0 >= 20, s60: serie >= 60, s100: serie >= 100, n500: manual.length >= 500, n1000: manual.length >= 1000,
+    auto: L.some(isAuto), rit24: es >= 24,
+    precaution: L.some(r => B.FAMILLES[r.categorie].precaution), placement1: plac.length > 0, diversif: new Set(plac.map(r => r.categorie)).size >= 3,
+    petit: rev > 0 && epm >= rev * 0.1, moyen: rev > 0 && epm >= rev * 0.2, gros: rev > 0 && epm >= rev * 0.3,
+    point1: faitsP.length >= 1, point12: faitsP.length >= 12, vert3: pts.length >= 3 && pts.slice(-3).every(([, x]) => x.vert === true),
+    sobre: done.some(x => x.b.budget > 0 && x.b.reste >= x.b.budget * 0.1), six: done.length >= 6 && done.slice(0, 6).every(x => x.b.reste >= 0),
+    ajuste: pts.some(([, x]) => x.ajuste), bonus: pts.some(([, x]) => x.bonus),
+    sante: !!ls.get('pb-santevu', ''), endet: sd[1].v != null && sd[1].v < 30, vert5: sd.every(i => i.niv === 'vert'),
+    ep20000: ep >= 2000000, familles: !!ls.get('pb-famvu', '')
+  });
   const have = { ...(F.pepites || {}) };
   const n = Object.keys(PEP).filter(id => have[id] || c[id]).length;
-  c.collec = n >= 20;
+  c.collec = n >= 20; c.collec40 = n >= 40; c.legende = n >= 55;
   return Object.keys(PEP).filter(id => c[id] && !have[id]);
 }
 let pepQueue = [], pepSyncing = false;
@@ -1214,11 +1264,11 @@ const ACT = {
   ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };
     const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
     if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
-    if (el.dataset.aj) { const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
+    if (el.dataset.aj) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
   quotsave: async () => { const vc = sheet.q; await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': vcToCents(vc) }); F.reglages.budgetsCat = vcToCents(vc); sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
-  sante: () => { sheet = { t: 'sante' }; },
-  familles: () => { sheet = { t: 'familles' }; },
+  sante: () => { sheet = { t: 'sante' }; ls.set('pb-santevu', '1'); },
+  familles: () => { sheet = { t: 'familles' }; ls.set('pb-famvu', '1'); },
   logset: async el => { await updateDoc(fRef(), { 'reglages.logement': el.dataset.v }); },
   stats: () => { updateDoc(fRef(), { statsOff: !F.statsOff }); },
   avis: () => { sheet = { t: 'avis', v: '' }; },
