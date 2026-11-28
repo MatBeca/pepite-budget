@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.7';
+const VERSION = 'v1.0.8';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -207,7 +207,7 @@ const CHARGES = [
   { k: 'telecom', l: 'Internet et mobile', cat: 'telecom', j: 8 },
   { k: 'assurances', l: 'Assurances (habitation, auto, santé, crédit)', cat: 'assurances', j: 5 },
   { k: 'transport', l: 'Transport (abonnement, carburant)', cat: 'transport', j: 1 },
-  { k: 'abonnements', l: 'Abonnements (streaming, sport…)', cat: 'abonnements', j: 15 },
+  { k: 'abonnements', l: 'Abonnements (un total suffit, vous les détaillerez ensuite)', cat: 'abonnements', j: 15 },
   { k: 'impots', l: 'Impôts mensualisés', cat: 'impots', j: 15 },
   { k: 'credit', l: 'Crédit à la consommation', cat: 'remboursement', j: 5 },
   { k: 'creche', l: 'Crèche ou assistante maternelle', cat: 'enfants', j: 5, kid: true },
@@ -215,6 +215,7 @@ const CHARGES = [
   { k: 'loisirsenf', l: 'Loisirs des enfants (sport, musique…)', cat: 'enfants', j: 10, kid: true },
   { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true }
 ];
+const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne', 'Assistant IA', 'Presse', 'Salle de sport', 'Box TV', 'Jeux vidéo', 'Applis', 'Dons mensuels'];
 const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
   return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], kids: false, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
@@ -592,12 +593,13 @@ function recsSheet() {
 ${RECS.map(r => `<button class="op" data-act="recedit" data-id="${r.id}"><span class="cic">${(r.sens === 'entree' ? B.CATS_IN[r.categorie] : B.CATS[r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(r.libelle)}${r.estPaie ? ' <small class="tag">paie</small>' : ''}${r.actif === false ? ' <small class="tag">en pause</small>' : ''}</b><small>${freqTxt(r)}</small></span><span class="opm ${r.sens === 'entree' ? 'g' : ''}">${r.sens === 'entree' ? '+' : '−'}${money(r.montant)}</span></button>`).join('')}
 <div class="row"><button class="btn sm" data-act="recnew" data-v="sortie">Ajouter une charge</button><button class="btn ghost sm" data-act="recnew" data-v="entree">Ajouter un revenu</button></div></div>`;
 }
-const freqTxt = r => ({ mensuelle: `Chaque mois, le ${r.jour}`, hebdomadaire: `Chaque ${JOURS[(r.jour || 0) % 7]}`, trimestrielle: `Chaque trimestre, le ${r.jour} (à partir de ${MOIS[(r.mois || 1) - 1]})`, annuelle: `Chaque année, le ${r.jour} ${MOIS[(r.mois || 1) - 1]}` }[r.frequence || 'mensuelle']);
+const jr = j => j === 1 ? '1er' : j;
+const freqTxt = r => ({ mensuelle: `Chaque mois, le ${jr(r.jour)}`, hebdomadaire: `Chaque ${JOURS[(r.jour || 0) % 7]}`, trimestrielle: `Chaque trimestre, le ${jr(r.jour)} (à partir de ${MOIS[(r.mois || 1) - 1]})`, annuelle: `Chaque année, le ${jr(r.jour)} ${MOIS[(r.mois || 1) - 1]}` }[r.frequence || 'mensuelle']);
 
 function recEditSheet() {
   const r = sheet.r, cats = r.sens === 'entree' ? B.CATS_IN : B.CATS;
   const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
-  return `<div class="sheet"><header><h3>${r.id ? 'Modifier' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="recs" aria-label="Retour">‹</button></header>
+  return `<div class="sheet"><header><h3>${r.id ? 'Modifier' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'abos' ? 'abos' : 'recs'}" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
 ${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : ${eu(r.montant)} par mois. Changez la paie de vos enfants dans C'est Pépite, il suivra.</p>` : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>`}
 <label>Catégorie<select data-f="rec.categorie">${Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('')}</select></label>
@@ -646,9 +648,11 @@ function abosSheet() {
   const tot = abos.reduce((s, r) => s + B.mensuel(r), 0);
   return `<div class="sheet"><header><h3>Le tour de vos abonnements</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 <p>Regardez vos derniers relevés et pensez à tout : vidéo et musique en streaming, stockage en ligne, presse, salle de sport, applis, box TV, jeux, assurances téléphone, dons mensuels.</p>
-${abos.length ? `<div class="card">${abos.map(r => `<div class="prel"><span>${esc(r.libelle)}</span>${money(B.mensuel(r))}</div>`).join('')}<p class="small">Soit <b>${eu(tot * 12, true)} par an</b>.</p></div>` : ''}
-<p class="soft small">Ajoutez ceux qui manquent comme opérations régulières, puis supprimez de votre vie ceux qui ne servent plus.</p>
-<div class="row"><button class="btn ghost sm" data-act="recnew" data-v="sortie" data-c="abonnements">Ajouter un abonnement</button><button class="btn gr sm" data-act="abosok">J'ai fait le tour</button></div></div>`;
+${abos.length ? `<div class="card">${abos.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="abos"><span class="opt"><b>${esc(r.libelle)}</b><small>${freqTxt(r)}</small></span><span class="opm">${money(r.montant)}${r.frequence && r.frequence !== 'mensuelle' ? `<small class="soft"> soit ${eu(B.mensuel(r))}/mois</small>` : ''}</span></button>`).join('')}<p class="small">Soit <b>${eu(tot * 12, true)} par an</b>.</p></div>` : ''}
+<p class="soft small">Détaillez-les un par un : chacun a sa date de prélèvement, certains sont annuels, et c'est en les voyant côte à côte qu'on repère ceux qui ne servent plus. Pensez ensuite à retirer la ligne globale saisie au premier lancement.</p>
+<div class="pills">${ABOS.map(a => `<button class="pill" data-act="recnew" data-v="sortie" data-c="abonnements" data-l="${a}">+ ${a}</button>`).join('')}</div>
+<p class="soft small">Un abonnement payé pour votre activité professionnelle n'a pas sa place ici : il relève des comptes de l'entreprise.</p>
+<div class="row"><button class="btn ghost sm" data-act="recnew" data-v="sortie" data-c="abonnements">Autre abonnement</button><button class="btn gr sm" data-act="abosok">J'ai fait le tour</button></div></div>`;
 }
 
 function marcheSheet(n) {
@@ -784,14 +788,15 @@ const ACT = {
     else updateDoc(fRef(), { [`escalier.m${m}.actions.${a}`]: today() });
   },
   fiche: () => { sheet = { t: 'fiche' }; },
+  abos: () => { sheet = { t: 'abos' }; },
   fichelu: async () => { await updateDoc(fRef(), { 'escalier.m3.actions.fiche': today() }); sheet = null; },
   abosok: async () => { await updateDoc(fRef(), { 'escalier.m1.actions.abos': today() }); sheet = null; },
   moisset: el => { updateDoc(fRef(), { 'reglages.moisCoussin': Number(el.dataset.v) }); },
   moisok: async () => { await updateDoc(fRef(), { 'escalier.m3.actions.mois': today() }); sheet = null; },
   // réglages
   recs: () => { sheet = { t: 'recs' }; arm = null; },
-  recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); sheet = { t: 'rec', r: { ...r, m: inEuro(r.montant) } }; },
-  recnew: el => { const s = el.dataset.v; sheet = { t: 'rec', r: { sens: s, libelle: '', m: '', categorie: el.dataset.c || (s === 'entree' ? 'salaire' : 'logement'), frequence: 'mensuelle', jour: s === 'entree' ? F.reglages.jourPaie : 1, actif: true } }; },
+  recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); sheet = { t: 'rec', back: el.dataset.b || 'recs', r: { ...r, m: inEuro(r.montant) } }; },
+  recnew: el => { const s = el.dataset.v; sheet = { t: 'rec', back: sheet?.t === 'abos' ? 'abos' : 'recs', r: { sens: s, libelle: el.dataset.l || '', m: '', categorie: el.dataset.c || (s === 'entree' ? 'salaire' : 'logement'), frequence: 'mensuelle', jour: s === 'entree' ? F.reglages.jourPaie : 1, actif: true } }; },
   recsave: async () => {
     const r = sheet.r, m = parseEuro(r.m);
     if (!m) return flash('Indiquez un montant');
@@ -800,9 +805,9 @@ const ACT = {
     if (data.estPaie) for (const x of RECS) if (x.estPaie && x.id !== r.id) await updateDoc(doc(col('recurrences'), x.id), { estPaie: false });
     if (r.id) await updateDoc(doc(col('recurrences'), r.id), data); else await addDoc(col('recurrences'), { ...data, creeLe: Date.now() });
     if (data.estPaie && data.frequence === 'mensuelle' && data.jour !== F.reglages.jourPaie) await updateDoc(fRef(), { 'reglages.jourPaie': data.jour });
-    sheet = { t: 'recs' }; flash('Enregistré');
+    sheet = { t: sheet.back === 'abos' ? 'abos' : 'recs' }; flash('Enregistré');
   },
-  recdel: async () => { if (arm !== 'recdel') { arm = 'recdel'; return; } await deleteDoc(doc(col('recurrences'), sheet.r.id)); arm = null; sheet = { t: 'recs' }; },
+  recdel: async () => { if (arm !== 'recdel') { arm = 'recdel'; return; } await deleteDoc(doc(col('recurrences'), sheet.r.id)); arm = null; sheet = { t: sheet.back === 'abos' ? 'abos' : 'recs' }; },
   paie: () => { sheet = { t: 'paie', j: F.reglages.jourPaie, c: F.reglages.cycle }; },
   cyc: el => { sheet.c = el.dataset.v; },
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': sheet.c }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
