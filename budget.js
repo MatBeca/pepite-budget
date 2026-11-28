@@ -22,6 +22,7 @@ export const CATS = {
   shopping: { label: 'Shopping', ic: '🛍️', env: 'plaisir' },
   cadeaux: { label: 'Cadeaux', ic: '🎁', env: 'plaisir' },
   abonnements: { label: 'Abonnements', ic: '📺', env: 'plaisir' },
+  admin: { label: 'Frais administratifs et juridiques', ic: '📄', env: 'essentiel' },
   divers: { label: 'Divers', ic: '📦', env: 'plaisir' },
   remboursement: { label: 'Remboursement de dette', ic: '📉', env: 'avenir' },
   immolocatif: { label: 'Investissement locatif (crédit, charges)', ic: '🏢', env: 'avenir' },
@@ -41,6 +42,7 @@ export const CAT_AJUST = { label: 'Ajustement du solde', ic: '⚖️', env: null
 export const envOf = (op, map = {}) => {
   if (op.sens === 'epargne') return 'avenir';
   if (op.sens !== 'sortie' || op.categorie === 'ajustement') return null;
+  if (op.env) return op.env;
   return map[op.categorie] || (CATS[op.categorie] || CATS.divers).env;
 };
 
