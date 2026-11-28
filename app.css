@@ -276,3 +276,11 @@ svg.pep.big{width:150px;height:130px;animation:mrnug .7s cubic-bezier(.3,1.5,.5,
 @keyframes mrnug{0%{transform:scale(0) rotate(-35deg)}55%{transform:scale(1.22) rotate(10deg)}75%{transform:scale(.94) rotate(-4deg)}100%{transform:scale(1) rotate(0)}}
 .card.zero{border-style:dashed}.card.zero p{margin:0}
 .envd{display:block;font-weight:600;font-size:12px;color:var(--soft)}
+
+/* visite guidée */
+.sheet.guide .gh{display:grid;justify-items:center;text-align:center;gap:2px}
+.sheet.guide svg.masc.xl{width:170px;height:136px}
+.sheet.guide p,.sheet.guide li{font-size:16px}
+.formula{background:var(--glass);border-radius:14px;padding:10px 12px;font-weight:700;font-size:14px;text-align:center;line-height:1.5}
+.formula span{color:var(--blue);font-weight:900;margin:0 2px}
+.howto{display:block;margin:8px auto 0}
