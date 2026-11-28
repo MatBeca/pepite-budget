@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.10.0';
+const VERSION = 'v2.10.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -814,6 +814,7 @@ function rodageView() {
   const notees = OPS.filter(o => o.via !== 'auto' && B.estNotee(o));
   return `${topbar()}<main class="view">
 <section class="hero"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p>Votre suivi démarre le <b>1er ${nomMois(d)}</b>, ${j > 1 ? `dans ${j} jours` : 'demain'}. Un mois complet, du 1er au dernier jour : c'est plus simple à suivre.</p></div>
+<h3 class="htitle">Ma santé financière</h3>${(() => { const x = avisData().x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length; return `<button class="sfeux" data-act="diag" aria-label="Voir mon diagnostic">${x.map(i => `<span class="sf ${i.niv}"><i></i><small>${AVC[i.id]}</small></span>`).join('')}</button><button class="link sfl" data-act="diag">${v} au vert sur ${x.length} · voir mon diagnostic</button>`; })()}
 <div class="cdjb static"><span class="lbl">En ${nomMois(d)}, vous aurez pour le quotidien</span><strong>${money(quot, 'cdj', true)}</strong><span class="lbl">d'après votre plan</span></div></section>
 <section class="card"><h3>D'ici là</h3>
 <div class="ppl"><span class="ppc">1</span><span><b>Vérifiez votre plan</b><small>Ce qui rentre, ce qui part tout seul, votre quotidien, ce que vous mettez de côté.</small></span><button class="btn sm" data-act="go" data-v="plan">Ouvrir</button></div>
