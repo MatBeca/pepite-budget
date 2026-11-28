@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.6';
+const VERSION = 'v1.0.7';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -119,7 +119,7 @@ const rituelOf = k => (F.rituels || {})[k] || {};
 const paieRec = () => RECS.find(r => r.estPaie && r.actif !== false);
 function targets() {
   const b = B.budgets(F, RECS);
-  const remb = RECS.filter(r => r.sens === 'sortie' && r.categorie === 'remboursement').reduce((s, r) => s + B.mensuel(r), 0);
+  const remb = RECS.filter(r => r.sens === 'sortie' && ['remboursement', 'immolocatif'].includes(r.categorie)).reduce((s, r) => s + B.mensuel(r), 0);
   return { essentiel: b.essentiel, plaisir: b.plaisir, avenir: (F.reglages.virement || 0) + remb };
 }
 function calc() {
@@ -215,7 +215,7 @@ const CHARGES = [
   { k: 'loisirsenf', l: 'Loisirs des enfants (sport, musique…)', cat: 'enfants', j: 10, kid: true },
   { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true }
 ];
-const XCATS = ['logement', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
+const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
   return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], kids: false, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
 }
@@ -621,7 +621,7 @@ ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir
 function catsSheet() {
   const map = sheet.map;
   return `<div class="sheet"><header><h3>Catégories et enveloppes</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
-${Object.entries(B.CATS).filter(([k]) => k !== 'remboursement').map(([k, c]) => { const cur = map[k] || c.env; return `<div class="catrow"><span>${c.ic} ${c.label}</span><span class="pills">${['essentiel', 'plaisir'].map(e => `<button class="pill" data-act="catenv" data-k="${k}" data-v="${e}" aria-pressed="${cur === e}">${B.ENV[e].label}</button>`).join('')}</span></div>`; }).join('')}
+${Object.entries(B.CATS).filter(([k]) => !['remboursement', 'immolocatif'].includes(k)).map(([k, c]) => { const cur = map[k] || c.env; return `<div class="catrow"><span>${c.ic} ${c.label}</span><span class="pills">${['essentiel', 'plaisir'].map(e => `<button class="pill" data-act="catenv" data-k="${k}" data-v="${e}" aria-pressed="${cur === e}">${B.ENV[e].label}</button>`).join('')}</span></div>`; }).join('')}
 <div class="row"><button class="btn" data-act="catsave">Enregistrer</button></div></div>`;
 }
 

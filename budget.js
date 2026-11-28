@@ -23,13 +23,15 @@ export const CATS = {
   cadeaux: { label: 'Cadeaux', ic: '🎁', env: 'plaisir' },
   abonnements: { label: 'Abonnements', ic: '📺', env: 'plaisir' },
   divers: { label: 'Divers', ic: '📦', env: 'plaisir' },
-  remboursement: { label: 'Remboursement de dette', ic: '📉', env: 'avenir' }
+  remboursement: { label: 'Remboursement de dette', ic: '📉', env: 'avenir' },
+  immolocatif: { label: 'Investissement locatif (crédit, charges)', ic: '🏢', env: 'avenir' }
 };
 export const CATS_IN = {
   salaire: { label: 'Salaire', ic: '💼' },
   allocations: { label: 'Allocations', ic: '👪' },
   prime: { label: 'Prime', ic: '⭐' },
   rembourse: { label: 'Remboursement reçu', ic: '↩️' },
+  loyers: { label: 'Loyers perçus', ic: '🔑' },
   autre: { label: 'Autre revenu', ic: '➕' }
 };
 export const CAT_EPARGNE = { label: 'Épargne', ic: '🌱', env: 'avenir' };
