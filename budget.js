@@ -298,7 +298,8 @@ export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', cat
   const start = debutMois(today), next = moisSuivant(today), jm = diffDays(start, next);
   let depenses = 0, epExtra = 0, entrees = 0;
   for (const o of ops) {
-    if (o.date < start || o.date >= next || !estNotee(o)) continue;
+    // Mois entamé à l'inscription : seules comptent les dépenses à partir de l'inscription, comme le quotidien.
+    if (o.date < start || o.date >= next || o.date < depuis || !estNotee(o)) continue;
     if (o.sens === 'sortie') depenses += o.montant;
     else if (o.sens === 'epargne') epExtra += o.montant;
     else if (o.sens === 'entree' && !catsRevenus.includes(o.categorie)) entrees += o.montant;

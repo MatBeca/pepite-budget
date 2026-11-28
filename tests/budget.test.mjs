@@ -94,4 +94,7 @@ assert.equal(cm.budget, 240000); assert.equal(cm.depenses, 70000); assert.equal(
 // Inscription le 28 novembre : 3 jours sur 30 du quotidien prévu
 const ci = B.chiffreDuMois({ rev: 600000, prel: 270000, epargne: 90000, ops: [], today: '2026-11-28', depuis: '2026-11-28' });
 assert.equal(ci.budget, 24000); assert.equal(ci.parJour, 8000);
+// Inscription le 22 : une dépense du 5 (avant l'inscription) ne vient pas creuser le quotidien compté sur 9 jours
+const cp = B.chiffreDuMois({ rev: 600000, prel: 270000, epargne: 90000, ops: [{ sens: 'sortie', montant: 60000, categorie: 'courses', date: '2026-11-05' }, { sens: 'sortie', montant: 3000, categorie: 'courses', date: '2026-11-23' }], today: '2026-11-28', depuis: '2026-11-22' });
+assert.equal(cp.budget, 72000); assert.equal(cp.depenses, 3000); assert.equal(cp.reste, 69000);
 console.log('ok, tous les tests passent');
