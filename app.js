@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.3.3';
+const VERSION = 'v1.3.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -170,7 +170,7 @@ function marches() {
       { id: 'rituel', t: 'Faire votre premier rituel du jour de paie', auto: rits.length > 0 }
     ] },
     { n: 2, titre: 'Un mois d\'avance', but: `Mettre de côté un mois de dépenses essentielles, soit ${eu(objM2, true)}, pour ne plus dépendre du découvert.`, obj: objM2, actions: [
-      { id: 'auto', t: 'Programmer dans votre banque un virement automatique le jour de la paie', manual: 'check' },
+      { id: 'auto', t: 'Mettre de côté dès la paie, au rituel ou par un virement programmé', auto: Object.values(F.rituels || {}).some(r => r.epargne === true) },
       { id: 'noneg', t: 'Finir un cycle sans chiffre du jour négatif', auto: cycleSansNeg },
       ...[25, 50, 75, 100].map(p => ({ id: 'p' + p, t: p < 100 ? `Atteindre ${p} % de l'objectif` : 'Atteindre l\'objectif', auto: objM2 > 0 && ep >= objM2 * p / 100 }))
     ] },
@@ -452,6 +452,8 @@ function rituelStep(k) {
   if (!r.poche) return 3;
   return 4;
 }
+// Destination du virement du rituel : le coussin tant qu'il n'est pas constitué, puis au choix.
+const ritDest = () => sheet?.dest || F.reglages.destVirement || (((F.escalier || {}).m3 || {}).ok ? 'placement' : 'precaution');
 async function rituelDo(k, step, val = true) {
   const up = {};
   const avantI = step === 'epargne' && val === 'avant';
@@ -460,7 +462,10 @@ async function rituelDo(k, step, val = true) {
     const v = sheet?.vir != null ? parseEuro(sheet.vir) : F.reglages.virement;
     if (v == null) { flash('Montant invalide'); return; }
     if (v !== F.reglages.virement) up['reglages.virement'] = v;
-    if (v) {
+    if (sheet?.dest) up['reglages.destVirement'] = sheet.dest;
+    if (v && ritDest() === 'placement') {
+      await addDoc(col('operations'), { sens: 'sortie', montant: v, categorie: 'placement', date: avantI ? k : today(), note: 'Placement du jour de paie', auteur: user.uid, creeLe: Date.now(), via: 'rituel', ...(avantI ? { dejaDansSolde: true } : {}) });
+    } else if (v) {
       await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: avantI ? k : today(), note: 'Virement du jour de paie', auteur: user.uid, creeLe: Date.now(), via: 'rituel', ...(avantI ? { dejaDansSolde: true } : {}) });
       up.epargne = increment(v);
     }
@@ -776,7 +781,7 @@ ${b.n ? `<section class="card"><h4>Le cycle précédent</h4><dl class="calc">${[
 <div class="say">${MASCOT('ravie', 'hm', 'coin')}<p>Quatre gestes, deux minutes. C'est le moment de vous payer en premier.</p></div>
 <ol class="rsteps">
 ${s(0, r.avantInscription ? 'Paie reçue (déjà comprise dans votre solde de départ)' : 'Paie reçue', '', '')}
-${s(1, 'Virer vers votre épargne', `<label class="ritvir">Montant viré<span class="amt"><input inputmode="decimal" data-f="sheet.vir" value="${esc(sheet.vir ?? inEuro(F.reglages.virement || 0))}"><b>€</b></span></label><p class="soft small">Faites le virement dans votre appli bancaire, puis revenez cocher. Si vous changez le montant, il deviendra votre virement habituel. ${paie ? `Paie reçue : ${eu(paie.montant)}.` : ''}</p>`, (r.avantInscription ? `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="avant">Déjà fait avant mon inscription</button><button class="btn sm" data-act="rdo" data-k="${k}" data-s="epargne">Je le fais maintenant</button></div><p class="soft small">« Déjà fait » : l'argent était déjà parti quand vous avez indiqué votre solde, il n'est pas retiré une seconde fois.</p><button class="link" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button>` : `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne">C'est fait</button><button class="btn ghost sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button></div>`))}
+${s(1, 'Mettre de côté', `<div class="pills dest"><span class="soft small">Vers :</span>${[['precaution', 'Épargne de précaution'], ['placement', 'Placements']].map(([d, l]) => `<button class="pill sm" data-act="ritdest" data-v="${d}" aria-pressed="${ritDest() === d}">${l}</button>`).join('')}</div><p class="soft small">${ritDest() === 'precaution' ? 'Livrets et comptes disponibles à tout moment : ils font grossir votre coussin.' : 'Bourse, PEA, assurance-vie, immobilier, crypto… : c\'est votre choix. Ils comptent dans l\'enveloppe Avenir, pas dans le coussin de sécurité.'}</p><label class="ritvir">Montant viré<span class="amt"><input inputmode="decimal" data-f="sheet.vir" value="${esc(sheet.vir ?? inEuro(F.reglages.virement || 0))}"><b>€</b></span></label><p class="soft small">Faites le virement dans votre appli bancaire, puis revenez cocher. Si vous changez le montant, il deviendra votre virement habituel. ${paie ? `Paie reçue : ${eu(paie.montant)}.` : ''}</p>`, (r.avantInscription ? `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="avant">Déjà fait avant mon inscription</button><button class="btn sm" data-act="rdo" data-k="${k}" data-s="epargne">Je le fais maintenant</button></div><p class="soft small">« Déjà fait » : l'argent était déjà parti quand vous avez indiqué votre solde, il n'est pas retiré une seconde fois.</p><button class="link" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button>` : `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="epargne">C'est fait</button><button class="btn ghost sm" data-act="rdo" data-k="${k}" data-s="epargne" data-v="skip">Pas ce mois-ci</button></div>`))}
 ${s(2, 'Vérifier les prélèvements du cycle', `<ul class="prel">${prel.map(p => `<li><span>${esc(p.r.libelle)} <small class="soft">${dShort(p.d)}</small></span>${money(p.r.montant)}</li>`).join('') || '<li class="soft">Aucun prélèvement prévu.</li>'}</ul><p class="small">Total : <b>${eu(prel.reduce((a, p) => a + p.r.montant, 0))}</b>. Gardez cette somme sur le compte courant.</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="prelev">J'ai vérifié</button></div>`)}
 ${s(3, 'L\'argent de poche des enfants', poche.length ? `<p class="soft small">${poche.map(x => `${esc(x.libelle)} : ${eu(x.montant)}`).join(', ')}</p>` : `<p class="soft small">Aucun argent de poche prévu. Vous pouvez l'ajouter dans Réglages, comme opération régulière de la catégorie Enfants dont le nom contient « poche ».</p>`, `<div class="row"><button class="btn gr sm" data-act="rdo" data-k="${k}" data-s="poche">${poche.length ? 'C\'est versé' : 'Terminer'}</button></div>`)}
 </ol></div>`;
@@ -981,6 +986,7 @@ const ACT = {
   privacy: () => { sheet = { t: 'privacy' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
+  ritdest: el => { sheet.dest = el.dataset.v; },
   ritstart: async el => { const k = el.dataset.k, avant = k < B.depuisOf(F); await updateDoc(fRef(), { [`rituels.${k}.montant`]: true, ...(avant ? { [`rituels.${k}.avantInscription`]: true } : {}), [`rituels.${k}.debut`]: Date.now() }); sheet = { t: 'rituel', k }; },
   zero: async el => { await updateDoc(fRef(), { jours0: arrayUnion(el.dataset.d) }); usage('zero'); flash('Journée sans dépense notée', 'Bravo, ça compte dans votre série.'); },
   guidego: () => { sheet = { t: 'guide', i: 0 }; },
