@@ -316,3 +316,10 @@ h3.dh{margin:22px 0 2px}
 .prof .pe{grid-column:1/-1;font-size:13.5px;padding-left:10px;border-left:3px solid var(--grow)}
 .prof.effort .pe{border-color:var(--gold)}.prof.hors{opacity:.75}.prof.hors .pe{border-color:var(--red)}
 details.card summary{font-weight:700;cursor:pointer}
+.todo{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.todo .opt b{white-space:normal}
+.todo .link{padding:0;min-height:0;font-size:13px}.todo .btn{flex:none}
+.poste{padding:9px 0;border-top:1px solid var(--line)}.poste:first-of-type{border-top:0}.poste .gauge{margin-top:6px}
+.item>span.iv{flex:none;font-weight:800;font-size:15px}
+.card.plan dl{margin-bottom:0}
+.point h4{margin:14px 0 4px}
+.warn.small{color:var(--red);font-weight:700;font-size:14px;line-height:1.45}

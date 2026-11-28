@@ -270,15 +270,37 @@ export function diagnostic(x) {
   const pc = v => rev > 0 ? Math.round(v / rev * 100) : 0;
   const profils = PROFILS.map(p => {
     const vir = Math.max(0, Math.floor((rev * p.pct / 100 - engage) / 1000) * 1000);
-    const manque = Math.max(0, vir - Math.max(0, reste));
+    const manque = Math.max(0, vir - reste);
     const etat = manque === 0 ? 'ok' : manque <= pl ? 'effort' : 'hors';
     return { ...p, vir, manque, etat, marge: Math.max(0, reste - vir), an: vir * 12 };
   });
-  const reco = [...profils].reverse().find(p => p.etat === 'ok') || profils.find(p => p.etat === 'effort') || profils[0];
-  return { rev, ess, pl, engage, reste, quot: (x.quotEss || 0) + (x.quotPlaisir || 0), pct: { essentiel: pc(ess), plaisir: pc(pl), avenir: pc(engage), reste: pc(reste) }, profils, reco: reco.id };
+  const reco = [...profils].reverse().find(p => p.etat === 'ok') || profils.find(p => p.etat === 'effort') || null;
+  return { rev, ess, pl, engage, reste, quot: (x.quotEss || 0) + (x.quotPlaisir || 0), pct: { essentiel: pc(ess), plaisir: pc(pl), avenir: pc(engage), reste: pc(reste) }, profils, reco: reco ? reco.id : null };
 }
 // Enveloppes qui découlent d'un objectif : Avenir = l'objectif, Essentiel = au moins 50 % ou le besoin réel, Plaisir = le reste.
 export function repartitionPour(d, pct) {
   const ess = Math.min(100 - pct, Math.max(50, Math.ceil(d.pct.essentiel / 5) * 5));
   return { essentiel: ess, plaisir: 100 - pct - ess, avenir: pct };
+}
+
+/* ---------- chiffre du jour, calculé à partir du plan ---------- */
+// Une opération « notée » : saisie à la main (ni prélèvement, ni épargne du mois, ni ajustement).
+export const estNotee = o => !o.recurrenceId && o.via !== 'auto' && o.via !== 'mois' && o.via !== 'rituel' && o.categorie !== 'ajustement';
+// Quotidien du mois = revenus − prélèvements − épargne prévue, + rentrées exceptionnelles − ce qui a été noté.
+// Le mois de l'inscription est compté au prorata des jours restants.
+export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', catsRevenus = [] }) {
+  const start = debutMois(today), next = moisSuivant(today), jm = diffDays(start, next);
+  let depenses = 0, epExtra = 0, entrees = 0;
+  for (const o of ops) {
+    if (o.date < start || o.date >= next || !estNotee(o)) continue;
+    if (o.sens === 'sortie') depenses += o.montant;
+    else if (o.sens === 'epargne') epExtra += o.montant;
+    else if (o.sens === 'entree' && !catsRevenus.includes(o.categorie)) entrees += o.montant;
+  }
+  const plein = rev - prel - epargne;
+  const part = depuis > start ? Math.max(0, diffDays(depuis, next)) / jm : 1;
+  const budget = Math.round(plein * part);
+  const reste = budget + entrees - depenses - epExtra;
+  const jours = diffDays(today, next);
+  return { start, next, rev, prel, epargne, plein, part, budget, entrees, depenses, epExtra, reste, jours, parJour: Math.floor(reste / jours / 100) * 100, rythme: Math.floor(plein / jm / 100) * 100 };
 }

@@ -87,4 +87,11 @@ assert.deepEqual(dg2.profils.map(p => [p.id, p.vir, p.manque, p.etat]), [['petit
 assert.equal(dg2.reco, 'petit');
 assert.deepEqual(B.repartitionPour(dg, 30), { essentiel: 60, plaisir: 10, avenir: 30 });
 assert.deepEqual(B.repartitionPour(dg2, 20), { essentiel: 80, plaisir: 0, avenir: 20 });
+// Chiffre du jour à partir du plan : 6 000 − 2 700 − 900 = 2 400 € ; le 10 novembre, 700 € notés → 1 700 € sur 21 jours
+const opsP = [{ sens: 'sortie', montant: 70000, categorie: 'courses', date: '2026-11-04' }, { sens: 'sortie', montant: 999900, categorie: 'logement', date: '2026-11-01', recurrenceId: 'x', via: 'auto' }, { sens: 'entree', montant: 600000, categorie: 'salaire', date: '2026-11-01' }, { sens: 'entree', montant: 15000, categorie: 'prime', date: '2026-11-08' }];
+const cm = B.chiffreDuMois({ rev: 600000, prel: 270000, epargne: 90000, ops: opsP, today: '2026-11-10', catsRevenus: ['salaire'] });
+assert.equal(cm.budget, 240000); assert.equal(cm.depenses, 70000); assert.equal(cm.entrees, 15000); assert.equal(cm.reste, 185000); assert.equal(cm.jours, 21); assert.equal(cm.parJour, 8800);
+// Inscription le 28 novembre : 3 jours sur 30 du quotidien prévu
+const ci = B.chiffreDuMois({ rev: 600000, prel: 270000, epargne: 90000, ops: [], today: '2026-11-28', depuis: '2026-11-28' });
+assert.equal(ci.budget, 24000); assert.equal(ci.parJour, 8000);
 console.log('ok, tous les tests passent');
