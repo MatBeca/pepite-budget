@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.0.0';
+const VERSION = 'v2.1.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -126,15 +126,6 @@ const paieRec = () => RECS.find(r => r.estPaie && r.actif !== false);
 // Par défaut, l'argent de poche se valide à la main : on le donne souvent soi-même.
 const estPoche = r => r.categorie === 'enfants' && /poche/i.test(r.libelle || '');
 const isAuto = r => r.manuel != null ? !r.manuel : !estPoche(r);
-const AVENIR_CATS = ['remboursement', 'immolocatif', 'epenfants'];
-const avenirEngage = () => RECS.filter(r => r.sens === 'sortie' && AVENIR_CATS.includes(r.categorie)).reduce((s, r) => s + B.mensuel(r), 0);
-function obAvenirEngage() {
-  return CHARGES.filter(c => ob.ch[c.k].on && (!c.kid || ob.kids) && AVENIR_CATS.includes(c.cat)).reduce((s, c) => s + (parseEuro(ob.ch[c.k].m) || 0), 0)
-    + ob.extra.filter(x => AVENIR_CATS.includes(x.cat)).reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
-}
-const virPropose = (rev, pct, engage) => Math.max(0, Math.round((rev * pct / 100 - engage) / 1000) * 1000);
-const floor10 = c => Math.max(0, Math.floor(c / 1000) * 1000);
-const virCalc = (rev, pct, engage, fixes, vie) => vie == null ? virPropose(rev, pct, engage) : Math.min(virPropose(rev, pct, engage), floor10(rev - fixes - vie));
 // Quotidien réellement dépensé (hors prélèvements) : moyenne des mois complets, null avant le premier.
 function vieMesuree() {
   if (!F) return null;
@@ -144,24 +135,36 @@ function vieMesuree() {
   return Math.round(tot / cs.length);
 }
 /* Le plan : revenus − ce qui part tout seul − épargne = quotidien. */
-const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false).reduce((x, r) => x + B.mensuel(r), 0);
+const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.mensuel(r), 0);
+// Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
+const lignesEp = () => RECS.filter(r => B.estEpargne(r) && r.actif !== false);
+const epPlan = () => lignesEp().reduce((x, r) => x + B.mensuel(r), 0);
+// Sur un mois : prévu, réellement fait (automatique ou coché), et montant qui compte dans le plan.
+function epBilan(m) {
+  let prevu = 0, fait = 0, aCocher = 0, compte = 0;
+  for (const r of lignesEp()) {
+    if (isAuto(r)) { const v = B.mensuel(r); prevu += v; fait += v; compte += v; continue; }
+    for (const d of B.occurrences(r, m.start, m.next)) {
+      prevu += r.montant; const o = OPS.find(f => f.recurrenceId === r.id && f.occ === d);
+      if (o) { fait += o.montant; compte += o.montant; } else { aCocher++; compte += r.montant; }
+    }
+  }
+  return { prevu, fait, aCocher, compte };
+}
+const epOk = m => { const b = epBilan(m); return b.prevu > 0 && b.aCocher === 0 && b.fait >= b.prevu; };
+const FAMCOL = { livret: '#13a05a', assurancevie: '#2f6feb', bourse: '#7b5cd6', per: '#c98a00', immolocatif: '#e07a3f', immoenligne: '#d4537e', crypto: '#f5b323', epenfants: '#3fb8c9', placement: '#9a94b0' };
 const catsRevenus = () => [...new Set(RECS.filter(r => r.sens === 'entree').map(r => r.categorie))];
-// Mois que finance l'épargne à faire : la paie reçue à partir du 20 finance le mois suivant.
-const moisEp = () => { const j = F.reglages.jourPaie || 1, t = today(); return j >= B.JOUR_BASCULE && B.parse(t).getDate() >= j ? B.moisSuivant(t) : B.debutMois(t); };
-const epDe = k => (F.epMois || {})[k] || {};
-const epPrevue = k => { const e = epDe(k); return e.skip ? 0 : e.fait ? e.montant : (F.reglages.virement || 0); };
-const epFaits = () => Object.keys(F.epMois || {}).filter(k => F.epMois[k].fait).sort();
+const epCoches = () => OPS.filter(o => o.recurrenceId && o.montant > 0 && RECS.some(r => r.id === o.recurrenceId && B.estEpargne(r)));
 function epSerie() {
-  let k = moisEp(), n = 0;
-  if (!epDe(k).fait) k = B.moisPrecedent(k);
-  while (epDe(k).fait) { n++; k = B.moisPrecedent(k); }
+  let m = moisComplets(1)[0], n = 0;
+  const cur = curMois(); if (epOk(cur)) n++;
+  while (m && m.start >= B.debutMois(debutSuivi()) && epOk(m)) { n++; m = { start: B.moisPrecedent(m.start), next: m.start }; }
   return n;
 }
-const destDefaut = () => F.reglages.destVirement || (((F.escalier || {}).m3 || {}).ok ? 'placement' : 'precaution');
-const calcDe = (k, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelMois(), epargne: epPrevue(k), ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
-const calc = () => calcDe(B.debutMois(today()), today());
+const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelMois(), epargne: epBilan(m).compte, ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
+const calc = () => calcDe(curMois(), today());
 // Bilan d'un mois terminé, comme s'il était le dernier jour du mois.
-const bilanMois = m => calcDe(m.start, B.addDays(m.next, -1));
+const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
 const points = () => F.points || {};
 const besoin = () => B.besoinMensuel(F, RECS);
 const epargne = () => F.epargne || 0;
@@ -181,7 +184,7 @@ function marches() {
       { id: 'abos', t: 'Faire le tour de vos abonnements', manual: 'abos' }
     ] },
     { n: 2, titre: 'Un mois d\'avance', but: `Mettre de côté un mois de dépenses essentielles, soit ${eu(objM2, true)}, pour ne plus dépendre du découvert.`, obj: objM2, actions: [
-      { id: 'auto', t: 'Cocher votre épargne du mois une première fois', auto: epFaits().length > 0 },
+      { id: 'auto', t: 'Mettre de côté chaque mois, automatiquement ou en cochant « C\'est fait »', auto: epCoches().length > 0 || lignesEp().some(isAuto) },
       { id: 'noneg', t: 'Finir un mois avec le compte dans le vert', auto: Object.values(points()).some(x => x.vert === true) },
       ...[25, 50, 75, 100].map(p => ({ id: 'p' + p, t: p < 100 ? `Atteindre ${p} % de l'objectif` : 'Atteindre l\'objectif', auto: objM2 > 0 && ep >= objM2 * p / 100 }))
     ] },
@@ -216,8 +219,8 @@ const PEPS = [
     ['trente', 's10', 'Un mois entier', 'Noter ses dépenses 30 jours d\'affilée'],
     ['cent', 'p10', 'Cent', 'Noter 100 dépenses']]],
   ['Épargne du mois', [
-    ['rit1', 'gain1', 'Payé en premier', 'Cocher une première épargne du mois'],
-    ['ritep', 'cap2', 'Objectif tenu', 'Mettre de côté au moins le montant prévu'],
+    ['rit1', 'gain1', 'Payé en premier', 'Mettre de côté pour la première fois'],
+    ['ritep', 'cap2', 'Objectif tenu', 'Mettre de côté tout ce qui était prévu sur un mois'],
     ['rit3', 's15', 'Trois mois', '3 mois d\'affilée avec l\'épargne faite'],
     ['rit6', 's26', 'Six mois', '6 mois d\'affilée avec l\'épargne faite'],
     ['rit12', 's52', 'Une année', '12 mois d\'affilée avec l\'épargne faite']]],
@@ -251,13 +254,13 @@ const mystPep = (cls = 'pep') => `<svg class="${cls}" viewBox="2 8 60 52" aria-h
 function pepCheck() {
   const E = F.escalier || {}, M = marches(), bm = besoin(), ep = epargne();
   const manual = OPS.filter(o => o.sens === 'sortie' && B.estNotee(o));
-  const serie = B.serieMax(OPS, F.jours0 || []), es = epSerie(), faits = epFaits();
+  const serie = B.serieMax(OPS, F.jours0 || []), es = epSerie(), faits = epCoches();
   const done = moisComplets(12).map(m => ({ m, b: bilanMois(m) }));
   const PL = VIECATS.filter(k => B.CATS[k].env === 'plaisir'), budPl = PL.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0);
   const depPl = m => manual.filter(o => o.date >= m.start && o.date < m.next && PL.includes(o.categorie)).reduce((x, o) => x + o.montant, 0);
   const c = {
     zero: (F.jours0 || []).length >= 1, premiere: manual.length >= 1, sept: serie >= 7, quatorze: serie >= 14, trente: serie >= 30, cent: manual.length >= 100,
-    rit1: faits.length >= 1, ritep: faits.some(k => F.epMois[k].montant >= (F.reglages.virement || 0)), rit3: es >= 3, rit6: es >= 6, rit12: es >= 12,
+    rit1: faits.length >= 1 || es >= 1, ritep: es >= 1, rit3: es >= 3, rit6: es >= 6, rit12: es >= 12,
     noneg: Object.values(points()).some(x => x.vert === true), plaisir: budPl > 0 && done.some(x => depPl(x.m) <= budPl),
     trois: done.length >= 3 && done.slice(0, 3).every(x => x.b.reste >= 0), recal4: Object.values(points()).filter(x => x.fait).length >= 4,
     precis: done.some(x => x.b.budget > 0 && Math.abs(x.b.reste) <= x.b.budget * 0.05),
@@ -308,7 +311,7 @@ function syncEscalier() {
 
 function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
-  if (F && opsOk && recsOk) { maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
+  if (F && opsOk && recsOk) { migrerEpargne(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
   render();
 }
 
@@ -327,19 +330,18 @@ const CHARGES = [
   { k: 'creche', l: 'Crèche ou assistante maternelle', cat: 'enfants', j: 5, kid: true },
   { k: 'ecole', l: 'École (cantine, garderie, études)', cat: 'enfants', j: 10, kid: true },
   { k: 'loisirsenf', l: 'Loisirs des enfants (sport, musique…)', cat: 'enfants', j: 10, kid: true },
-  { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true },
-  { k: 'epenfants', l: 'Épargne pour les enfants (livrets, total par mois)', cat: 'epenfants', j: 5, kid: true }
+  { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true }
 ];
 const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne', 'Assistant IA', 'Presse', 'Salle de sport', 'Box TV', 'Jeux vidéo', 'Applis', 'Dons mensuels'];
 const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
-const XCATS = ['logement', 'immolocatif', 'remboursement', 'epenfants', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
+const XCATS = ['logement', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
-  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], kids: false, vc: {}, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
+  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], pl: [], kids: false, vc: {}, ep: '', rep: null, vir: null, ok: false, err: '' };
 }
 // Le brouillon du premier lancement est gardé sur le téléphone : une mise à jour ou un rechargement ne l'efface pas.
 const obKey = () => 'pb-ob-' + (user?.uid || '');
 function saveOb() { if (ob && user) ls.set(obKey(), JSON.stringify({ ...ob, err: '' })); }
-function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [], rin: o.rin || [], vc: o.vc || {} } : null; } catch (e) { return null; } }
+function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [], rin: o.rin || [], pl: o.pl || [], vc: o.vc || {} } : null; } catch (e) { return null; } }
 // Argent de poche repris de l'appli enfants : paie hebdomadaire de chaque enfant, ramenée au mois.
 // Enfants exclus du calcul : par défaut ceux en mode test dans l'appli enfants ; modifiable dans le budget.
 const pocheExclus = () => (F ? F.reglages.pocheExclus : ob?.pocheExclus) ?? (KIDS || []).filter(k => k.test).map(k => k.id);
@@ -370,15 +372,14 @@ function obChoisir(id) {
   ob.prof = p.id; ob.rep = B.repartitionPour(d, p.pct); ob.vir = inEuro(p.vir) || '0';
 }
 async function finishOb() {
-  const { rev } = obNums(), rep = ob.rep || obDefaultRep();
-  const vir = ob.vir != null ? (parseEuro(ob.vir) || 0) : virCalc(rev, rep.avenir, obAvenirEngage(), obNums().fixes, vcTotal(ob.vc));
+  const rep = ob.rep || obDefaultRep(), vir = parseEuro(ob.vir) || 0;
   const jour = Math.min(31, Math.max(1, parseInt(ob.jour, 10) || 5));
   if (!ob.ok) { ob.err = 'Merci d\'accepter la politique de confidentialité pour continuer.'; return render(); }
   const now = Date.now(), b = writeBatch(db);
   b.set(fRef(), {
     membres: [user.uid], familleEnfants: '', creeLe: now, version: VERSION,
     consentement: { date: now, version: PRIVACY_VERSION },
-    reglages: { jourPaie: jour, cycle: 'paie', profil: ob.prof || null, repartition: rep, moisCoussin: 3, virement: vir, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus() },
+    reglages: { jourPaie: jour, cycle: 'paie', profil: ob.prof || null, repartition: rep, moisCoussin: 3, virement: 0, epV2: true, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus() },
     ancrage: { solde: 0, ts: now },
     epargne: parseEuro(ob.ep) || 0, escalier: {}, statsOff: false
   });
@@ -389,6 +390,9 @@ async function finishOb() {
   for (const c of CHARGES) { const v = ob.ch[c.k]; if (c.kid && !ob.kids) continue;
     if (c.k === 'poche' && KIDS?.length) { if (v.on && pocheMois()) add({ libelle: 'Argent de poche (C\'est Pépite)', sens: 'sortie', montant: pocheMois(), categorie: 'enfants', jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || jour)), lienPepite: true }); continue; }
     if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
+  const jx = j => Math.min(31, Math.max(1, parseInt(j, 10) || jour));
+  for (const x of ob.pl) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Épargne', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'placement', jour: jx(x.j), manuel: !x.auto });
+  if (vir) add({ libelle: 'Épargne de précaution', sens: 'sortie', montant: vir, categorie: 'livret', jour, manuel: true });
   for (const x of ob.extra) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Charge', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'divers', jour: Math.min(31, Math.max(1, parseInt(x.j, 10) || 1)) });
   try { await b.commit(); ob = null; ls.set(obKey(), ''); sheet = { t: 'bienvenue' }; } catch (e) { console.error(e); ob.err = 'Enregistrement impossible. Vérifiez votre connexion et réessayez.'; }
   render();
@@ -432,18 +436,28 @@ async function confirmOcc(rid, d, montant) {
   const r = RECS.find(x => x.id === rid); if (!r) return;
   const m = montant ?? r.montant;
   await addDoc(col('operations'), { sens: r.sens, montant: m, categorie: r.categorie, date: d <= today() ? d : today(), note: r.libelle, recurrenceId: rid, occ: d, auteur: user.uid, creeLe: Date.now(), via: 'echeance' });
+  if (m > 0 && (B.FAMILLES[r.categorie] || {}).precaution) await updateDoc(fRef(), { epargne: increment(m) });
+  if (B.estEpargne(r)) flash(m ? `${eu(m, true)} mis de côté` : 'Noté : pas ce mois-ci', m ? 'Vous vous êtes payé en premier. Bravo.' : '');
   render();
 }
-// Épargne du mois cochée : elle grossit l'épargne de précaution, ou part vers les placements.
-async function epFaire(k, montant, dest) {
-  const up = { [`epMois.${k}`]: { fait: today(), montant, dest }, 'reglages.destVirement': dest };
-  if (montant > 0) {
-    if (dest === 'placement') await addDoc(col('operations'), { sens: 'sortie', montant, categorie: 'placement', date: today(), note: `Placement de ${nomMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' });
-    else { await addDoc(col('operations'), { sens: 'epargne', montant, categorie: 'epargne', date: today(), note: `Épargne de ${nomMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' }); up.epargne = increment(montant); }
-  }
-  await updateDoc(fRef(), up);
-  usage('rituels');
-  sheet = null; flash(montant ? `${eu(montant, true)} mis de côté` : 'Noté', montant ? 'Vous vous êtes payé en premier. Bravo.' : '');
+// Passage à la v3 : l'ancien « virement d'épargne » devient une ligne d'épargne à cocher.
+let migrating = false;
+async function migrerEpargne() {
+  if (migrating || !F || F.reglages.epV2) return;
+  migrating = true;
+  try {
+    const b = writeBatch(db), vir = F.reglages.virement || 0;
+    if (vir > 0) {
+      const ref = doc(col('recurrences')), jour = F.reglages.jourPaie || 1, r = { id: ref.id, montant: vir, jour, frequence: 'mensuelle' };
+      b.set(ref, { libelle: 'Épargne de précaution', sens: 'sortie', montant: vir, categorie: 'livret', jour, frequence: 'mensuelle', actif: true, manuel: true, creeLe: Date.now() });
+      for (const o of OPS.filter(x => x.via === 'mois' && /^(Épargne|Placement) de /.test(x.note || ''))) {
+        const occ = B.occurrences(r, B.addDays(o.date, -20), B.addDays(o.date, 40)).sort((a, c) => Math.abs(B.diffDays(a, o.date)) - Math.abs(B.diffDays(c, o.date)))[0];
+        if (occ) b.update(doc(col('operations'), o.id), { sens: 'sortie', categorie: o.categorie === 'placement' ? 'placement' : 'livret', recurrenceId: ref.id, occ, via: 'echeance' });
+      }
+    }
+    b.update(fRef(), { 'reglages.epV2': true, 'reglages.virement': 0 });
+    await b.commit();
+  } catch (e) { console.error(e); } finally { migrating = false; }
 }
 /* ---------- diagnostic : répartition du budget et objectif d'épargne ---------- */
 const envDe = k => envMap()[k] || (B.CATS[k] || B.CATS.divers).env;
@@ -457,6 +471,7 @@ function obDiagIn() {
   for (const c of CHARGES) { if (c.kid && !ob.kids) continue; const v = ob.ch[c.k]; if (!v.on) continue; diagAdd(t, (B.CATS[c.cat] || B.CATS.divers).env, c.k === 'poche' && KIDS?.length ? pocheMois() : parseEuro(v.m) || 0); }
   for (const x of ob.extra) diagAdd(t, (B.CATS[x.cat] || B.CATS.divers).env, parseEuro(x.m) || 0);
   for (const k of VIECATS) diagAdd(t, B.CATS[k].env, parseEuro(ob.vc?.[k]) || 0, true);
+  for (const x of ob.pl) diagAdd(t, 'avenir', parseEuro(x.m) || 0);
   return t;
 }
 function diagIn() {
@@ -472,16 +487,16 @@ const CONSTAT = {
 function diagHTML(d, sel, act) {
   const seg = [['Essentiel', d.ess, B.ENV.essentiel.color, d.pct.essentiel, `prélèvements et quotidien · ${CONSTAT.essentiel(d.pct.essentiel)}`],
     ['Plaisir', d.pl, B.ENV.plaisir.color, d.pct.plaisir, `abonnements, sorties, loisirs · ${CONSTAT.plaisir(d.pct.plaisir)}`],
-    ['Avenir déjà engagé', d.engage, B.ENV.avenir.color, d.pct.avenir, 'crédits d\'investissement, épargne des enfants'],
+    ['Épargne et placements', d.engage, B.ENV.avenir.color, d.pct.avenir, 'ce que vous mettez de côté chaque mois'],
     [d.reste >= 0 ? 'Pas encore affecté' : 'Manque chaque mois', Math.abs(d.reste), d.reste >= 0 ? 'var(--line)' : 'var(--red)', Math.abs(d.pct.reste), d.reste >= 0 ? 'ce que vous pouvez épargner' : 'vos dépenses dépassent vos revenus']];
-  const etat = p => !p.vir && d.engage && p.etat === 'ok' ? `Ce qui part déjà chaque mois (${eu(d.engage, true)}) couvre cet objectif. Votre épargne de précaution, elle, ne se remplit qu'avec un virement.` : p.etat === 'ok' ? `Tenable : il vous reste ${eu(p.marge, true)} de marge par mois.` : p.etat === 'effort' ? `Il faut trouver ${eu(p.manque, true)} par mois, par exemple sur le Plaisir (${eu(d.pl, true)} aujourd'hui).` : `Hors de portée aujourd'hui : il manquerait ${eu(p.manque, true)} par mois.`;
+  const etat = p => !p.vir && d.engage && p.etat === 'ok' ? `Ce que vous mettez déjà de côté (${eu(d.engage, true)}) couvre cet objectif.` : p.etat === 'ok' ? `Tenable : il vous reste ${eu(p.marge, true)} de marge par mois.` : p.etat === 'effort' ? `Il faut trouver ${eu(p.manque, true)} par mois, par exemple sur le Plaisir (${eu(d.pl, true)} aujourd'hui).` : `Hors de portée aujourd'hui : il manquerait ${eu(p.manque, true)} par mois.`;
   return `<div class="card diag"><h3>Où va votre argent</h3><p class="soft small">Sur ${eu(d.rev, true)} de revenus par mois.</p>
 <div class="rbar">${seg.filter(x => x[1] > 0).map(x => `<i style="flex:${x[1]};background:${x[2]}"></i>`).join('')}</div>
 <dl class="calc">${seg.map(([l, v, c, pc, h]) => `<div><dt><span class="dot" style="background:${c}"></span>${l}<small>${h}</small></dt><dd>${money(v, '', true)}<small class="moy">${pc} %</small></dd></div>`).join('')}</dl>
 <p class="soft small">Repère courant : 50 % d'essentiel, 30 % de plaisir, 20 % pour l'avenir. Ce n'est pas une norme, juste un point de comparaison.</p>
 ${d.reste < 0 ? `<p class="warn small">Avant toute épargne, il faut retrouver ${eu(-d.reste, true)} par mois. Commencez par le Plaisir, puis par ce qui se renégocie : assurances, énergie, box et forfait mobile.</p>` : ''}</div>
-<h3 class="dh">Choisissez votre objectif</h3><p class="soft small">La part de vos revenus que vous consacrez à l'avenir chaque mois${d.engage ? `, en comptant les ${eu(d.engage, true)} qui y partent déjà` : ''}.</p>
-${d.profils.map(p => `<button class="prof ${p.etat}" data-act="${act}" data-v="${p.id}" aria-pressed="${sel === p.id}"><span class="ph"><b>${p.l}</b>${p.id === d.reco ? '<em class="tag">conseillé</em>' : ''}<small>${p.pct} % de vos revenus pour l'avenir</small></span><span class="pv"><b>${eu(p.vir, true)}</b><small>de virement par mois</small></span><span class="pe">${etat(p)}${p.vir ? ` Soit ${eu(p.an, true)} de côté en un an.` : ''}</span></button>`).join('')}
+<h3 class="dh">Choisissez votre objectif</h3><p class="soft small">La part de vos revenus que vous mettez de côté chaque mois${d.engage ? `, en comptant les ${eu(d.engage, true)} déjà prévus` : ''}.</p>
+${d.profils.map(p => `<button class="prof ${p.etat}" data-act="${act}" data-v="${p.id}" aria-pressed="${sel === p.id}"><span class="ph"><b>${p.l}</b>${p.id === d.reco ? '<em class="tag">conseillé</em>' : ''}<small>${p.pct} % de vos revenus mis de côté</small></span><span class="pv"><b>${eu(p.vir, true)}</b><small>à ajouter par mois</small></span><span class="pe">${etat(p)}${p.vir ? ` Soit ${eu(p.an, true)} de côté en un an.` : ''}</span></button>`).join('')}
 <p class="soft small">« Conseillé » : le plus haut objectif tenable avec vos chiffres actuels. Votre épargne de précaution passe avant tout placement.</p>`;
 }
 
@@ -490,10 +505,10 @@ ${d.profils.map(p => `<button class="prof ${p.etat}" data-act="${act}" data-v="$
 function pointCard() {
   const m = moisComplets(1)[0]; if (!m) return '';
   const P = points()[m.start] || {}; if (P.fait) return '';
-  const b = bilanMois(m), e = epDe(m.start), prevu = b.budget + b.entrees, dep = b.depenses + b.epExtra;
+  const b = bilanMois(m), e = epBilan(m), prevu = b.budget + b.entrees, dep = b.depenses + b.epExtra;
   const lst = B.ajustements(OPS.filter(B.estNotee), F.reglages.budgetsCat || {}, moisComplets(3), VIECATS);
   return `<section class="card recal point"><div class="say">${MASCOT(b.reste >= 0 ? 'fiere' : 'etonnee', 'hm', b.reste >= 0 ? 'wave' : 'mouth')}<p><b>Le point de ${nomMois(m.start)}</b><br>${b.reste >= 0 ? `Vous êtes resté dans votre plan : ${eu(b.reste, true)} non dépensés.` : `Vous avez dépassé votre quotidien de ${eu(-b.reste, true)}.`}</p></div>
-<dl class="calc"><div><dt>Quotidien prévu</dt><dd>${money(prevu, '', true)}</dd></div><div><dt>Noté dans l'appli</dt><dd>${money(dep, '', true)}</dd></div><div><dt>Épargne du mois</dt><dd>${e.fait ? `${eu(e.montant, true)}, faite` : e.skip ? 'pas ce mois-ci' : 'non cochée'}</dd></div></dl>
+<dl class="calc"><div><dt>Quotidien prévu</dt><dd>${money(prevu, '', true)}</dd></div><div><dt>Noté dans l'appli</dt><dd>${money(dep, '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${eu(e.fait, true)} sur ${eu(e.prevu, true)}` : 'rien de prévu'}</dd></div></dl>
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 <p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
@@ -514,7 +529,7 @@ function santeData() {
   const envDe = k => envMap()[k] || (B.CATS[k] || {}).env;
   const mc = moisComplets(3);
   const essPrevu = sorties.filter(r => envDe(r.categorie) === 'essentiel').reduce((x, r) => x + B.mensuel(r), 0) + Object.entries(F.reglages.budgetsCat || {}).filter(([k]) => envDe(k) === 'essentiel').reduce((x, [, v]) => x + v, 0);
-  const epM = (F.reglages.virement || 0) + sorties.filter(r => ['epenfants', 'placement'].includes(r.categorie)).reduce((x, r) => x + B.mensuel(r), 0);
+  const epM = epPlan();
   const pts = Object.entries(points()).filter(([, x]) => x.vert != null).sort().slice(-3), dec = pts.length ? pts.filter(([, x]) => x.vert === false).length : null;
   return { lgQ, mesure: false, nMois: mc.length, x: B.sante({ rev, credits, essentiel: essPrevu, epargne: epM, coussin: epargne(), besoin: besoin(), moisCoussin: F.reglages.moisCoussin || 3, decouvert: dec }) };
 }
@@ -534,7 +549,7 @@ const SANTE = {
     orange: 'Les essentiels prennent beaucoup de place. Commencez par ce qui se renégocie : assurances, énergie, box et forfait mobile.',
     rouge: 'Les essentiels avalent la plus grande partie de vos revenus. Renégociez d\'abord assurances, énergie, box et forfait mobile, puis regardez les courses.' },
   epargne: { t: 'Taux d\'épargne', v: v => `${nb(v)} % de vos revenus, pour un repère de 20 %`, vide: 'Renseignez vos revenus pour le calculer.',
-    calc: 'Votre épargne du mois, plus l\'épargne des enfants et vos placements programmés, ÷ vos revenus.',
+    calc: 'Tout ce que vous mettez de côté chaque mois (épargne, placements, épargne des enfants) ÷ vos revenus.',
     vert: 'Vous vous payez en premier : c\'est l\'habitude qui compte le plus.',
     orange: 'Un bon rythme pour démarrer. Augmenter votre virement d\'un point à chaque hausse de salaire ne se sent presque pas.',
     rouge: 'Programmez un virement le jour de la paie, même petit. Ce qui reste sur le compte courant finit en général par être dépensé.' },
@@ -637,12 +652,9 @@ function heroState(c) {
 }
 // Ce qu'il y a à cocher : l'épargne du mois, et ce qu'on règle soi-même (argent de poche).
 function todoCard() {
-  const k = moisEp(), e = epDe(k), vir = F.reglages.virement || 0;
   const due = B.pending(RECS.filter(r => r.sens === 'sortie' && !isAuto(r)), OPS, B.moisPrecedent(B.debutMois(today())), B.moisSuivant(today()), B.depuisOf(F)).filter(x => x.d <= today());
   const items = [];
-  const avantInscr = k === B.debutMois(debutSuivi()) && B.parse(debutSuivi()).getDate() > (F.reglages.jourPaie || 1);
-  if (vir && !e.fait && !e.skip && !avantInscr) items.push(`<div class="todo"><span class="cic">🌱</span><span class="opt"><b>Mettre ${eu(vir, true)} de côté</b><small>Votre épargne de ${nomMois(k)} · <button class="link" data-act="epmois" data-k="${k}">autre montant</button></small></span><button class="btn gr sm" data-act="epok" data-k="${k}">C'est fait</button></div>`);
-  for (const x of due.slice(0, 6)) items.push(`<div class="todo"><span class="cic">${(B.CATS[x.r.categorie] || B.CATS.divers).ic}</span><span class="opt"><b>${esc(x.r.libelle)}</b><small>${eu(x.r.montant)} · ${dShort(x.d)} · <button class="link" data-act="occedit" data-r="${x.r.id}" data-d="${x.d}">modifier</button></small></span><button class="btn gr sm" data-act="occok" data-r="${x.r.id}" data-d="${x.d}">C'est fait</button></div>`);
+  for (const x of due.slice(0, 6)) items.push(`<div class="todo"><span class="cic">${(B.CATS[x.r.categorie] || B.CATS.divers).ic}</span><span class="opt"><b>${esc(x.r.libelle)}</b><small>${B.estEpargne(x.r) ? `${B.CATS[x.r.categorie].label} · ` : ''}${eu(x.r.montant)} · ${dShort(x.d)} · <button class="link" data-act="occedit" data-r="${x.r.id}" data-d="${x.d}">${B.estEpargne(x.r) ? 'autre montant' : 'modifier'}</button></small></span><button class="btn gr sm" data-act="occok" data-r="${x.r.id}" data-d="${x.d}">C'est fait</button></div>`);
   return items.length ? `<section class="card"><h3>À cocher</h3>${items.join('')}</section>` : '';
 }
 // Le quotidien du mois, poste par poste : dépensé, budget, moyenne.
@@ -684,24 +696,45 @@ ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="
 }
 
 /* ---------- mon plan ---------- */
+function epSection() {
+  const L = lignesEp().sort((a, b) => B.mensuel(b) - B.mensuel(a)), tot = epPlan(), rev = B.revenusMensuels(RECS);
+  const prof = B.PROFILS.find(p => p.id === F.reglages.profil), obj = prof ? Math.round(rev * prof.pct / 100 / 1000) * 1000 : null;
+  const fam = {}; for (const r of L) fam[r.categorie] = (fam[r.categorie] || 0) + B.mensuel(r);
+  const pc = v => tot ? Math.round(v / tot * 100) : 0;
+  const sur = L.filter(r => B.FAMILLES[r.categorie].precaution).reduce((x, r) => x + B.mensuel(r), 0);
+  const perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
+  return `<section class="card ep"><h3>${tot ? `${eu(tot, true)} mis de côté chaque mois` : 'Rien de prévu pour l\'instant'}</h3>
+${obj != null ? `<p class="soft small">Objectif « ${prof.l} » : ${eu(obj, true)} par mois. ${tot >= obj ? '<b class="g">Atteint.</b>' : `Il manque <b>${eu(obj - tot, true)}</b>. <button class="link" data-act="recnew" data-v="epargne" data-m="${inEuro(obj - tot)}">Les ajouter</button>`}</p>` : ''}
+${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div>` : ''}
+${L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${B.CATS[r.categorie].ic}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}<small class="moy">${pc(B.mensuel(r))} %</small></span></button>`).join('')}
+${tot ? `<p class="soft small">${pc(sur)} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : '<p class="soft small">Livret, assurance-vie, bourse, immobilier, crypto… Ajoutez ce que vous mettez de côté chaque mois, et où. C\'est vous qui choisissez : l\'appli ne recommande aucun placement.</p>'}
+<div class="row"><button class="btn sm" data-act="recnew" data-v="epargne">Ajouter</button><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>`;
+}
+function famillesSheet() {
+  return simpleSheet('Les familles de placement', `<p class="soft">Des repères généraux pour comprendre où va votre argent. Ce n'est pas un conseil : chaque placement a ses propres règles.</p>
+${B.EPARGNE_CATS.map(k => { const f = B.FAMILLES[k], c = B.CATS[k]; return `<div class="fam"><span class="cic" style="box-shadow:inset 0 -4px 0 ${FAMCOL[k]}">${c.ic}</span><div><b>${c.label}</b><small>${f.ex}</small><p>${cap(f.dispo)} · ${f.risque}.</p></div></div>`; }).join('')}
+<p class="soft small">Pour choisir un placement adapté à votre situation, adressez-vous à un conseiller en investissements financiers (CIF) enregistré à l'Orias.</p>`);
+}
 function planView() {
-  const R = F.reglages, rev = B.revenusMensuels(RECS), prel = prelMois(), vir = R.virement || 0, quot = rev - prel - vir;
+  const R = F.reglages, rev = B.revenusMensuels(RECS), prel = prelMois(), vir = epPlan(), quot = rev - prel - vir;
   const bud = Object.values(R.budgetsCat || {}).reduce((x, v) => x + (v || 0), 0);
   const d = B.diagnostic(diagIn()), sel = planSel || R.profil || null, cur = d.profils.find(p => p.id === R.profil);
   const it = (act, t, sub, v, extra = '') => `<button class="item" data-act="${act}" ${extra}><span><b>${t}</b><small>${sub}</small></span><span class="iv">${v}</span>${I.chev}</button>`;
   return `${topbar()}<main class="view"><h2>Mon plan</h2>
-<section class="card plan"><h3>Chaque mois</h3><dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(prel, '', true)}</dd></div><div><dt>Mon épargne</dt><dd>−${money(vir, '', true)}</dd></div><div><dt><b>Pour le quotidien</b><small>soit environ ${eu(Math.max(0, Math.floor(quot / 30 / 100) * 100), true)} par jour</small></dt><dd><b>${money(quot, '', true)}</b></dd></div></dl>
+<section class="card plan"><h3>Chaque mois</h3><dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(prel, '', true)}</dd></div><div><dt>Mon épargne et mes placements</dt><dd>−${money(vir, '', true)}</dd></div><div><dt><b>Pour le quotidien</b><small>soit environ ${eu(Math.max(0, Math.floor(quot / 30 / 100) * 100), true)} par jour</small></dt><dd><b>${money(quot, '', true)}</b></dd></div></dl>
 ${bud && quot - bud > 2000 ? `<p class="soft small">Vos budgets par poste font ${eu(bud, true)} : il reste ${eu(quot - bud, true)} de marge, que vous pouvez dépenser ou mettre de côté.</p>` : bud > quot ? `<p class="warn small">Vos budgets par poste (${eu(bud, true)}) dépassent ce qui reste pour le quotidien. Baissez un budget ou votre épargne.</p>` : ''}</section>
 <h4>1. Mon foyer</h4>
 ${it('recs', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', money(rev, '', true), 'data-v="entree"')}
-${it('recs', 'Ce qui part tout seul', 'Prélèvements et virements automatiques', money(prel, '', true), 'data-v="sortie"')}
+${it('recs', 'Ce qui part tout seul', 'Loyer, crédits, énergie, assurances, abonnements…', money(prel, '', true), 'data-v="sortie"')}
 ${it('quot', 'Mon quotidien', 'Ce que vous payez vous-même : courses, carburant, sorties…', money(bud, '', true))}
-${it('epedit', 'Mon épargne disponible', 'Livrets et comptes que vous pourriez utiliser en cas d\'imprévu', money(epargne(), '', true))}
-<h4>2. Mon diagnostic et mon objectif</h4>
+<h4>2. Mon épargne et mes placements</h4>
+${epSection()}
+${it('epedit', 'Mon épargne de précaution', 'Ce que vous avez déjà de côté, disponible en cas d\'imprévu', money(epargne(), '', true))}
+<h4>3. Mon diagnostic et mon objectif</h4>
 ${diagHTML(d, sel, 'planprof')}
 ${sel && sel !== R.profil ? `<div class="row"><button class="btn gr full" data-act="plansave">Choisir « ${d.profils.find(p => p.id === sel).l} »</button></div>` : ''}
-<p class="soft small">${cur ? `Votre objectif : <b>${cur.l}</b>, ${eu(vir, true)} par mois.` : `Votre épargne prévue : <b>${eu(vir, true)}</b> par mois.`} <button class="link" data-act="vir">Choisir un autre montant</button></p>
-<h4>3. Ma santé financière</h4>
+${cur ? `<p class="soft small">Votre objectif : <b>${cur.l}</b>. Ce qui manque se règle dans « Mon épargne et mes placements ».</p>` : ''}
+<h4>4. Ma santé financière</h4>
 ${santeCard() || '<p class="soft small">Renseignez votre foyer pour voir vos indicateurs.</p>'}
 </main>${tabbar()}`;
 }
@@ -712,9 +745,9 @@ function histView() {
   if (histTab === 'bilans') {
     const moy = moyennes(), bc = F.reglages.budgetsCat || {};
     const moyCard = moy ? `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft small">Par mois, sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[k] || c.label}</dt><dd>${money(v, '', true)}${bc[k] ? `<small class="soft"> / ${eu(bc[k], true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft">Disponible le 1er ${nomMois(moyDispo())}, après votre premier mois complet.</p></section>`;
-    return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}${moyCard}${moisPasses().map((m, i) => { const b = i === 0 ? calc() : bilanMois(m), e = epDe(m.start), P = points()[m.start] || {};
+    return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}${moyCard}${moisPasses().map((m, i) => { const b = i === 0 ? calc() : bilanMois(m), e = epBilan(m), P = points()[m.start] || {};
       return `<section class="card"><h3>${i === 0 ? `${cap(nomMois(m.start))} (en cours)` : cap(nomMois(m.start, true))}</h3>
-<dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne du mois</dt><dd>${e.fait ? money(e.montant, 'g', true) : e.skip ? 'pas ce mois-ci' : i === 0 ? 'pas encore' : 'non cochée'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
+<dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : '—'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
   }
   const q = filt.q.trim().toLowerCase();
   const list = OPS.filter(o => o.via !== 'auto' && (filt.env === 'tout' || o.sens === filt.env || (filt.env === 'epargne' && o.categorie === 'placement')) && (!q || (o.note || '').toLowerCase().includes(q) || catLbl(o).label.toLowerCase().includes(q)));
@@ -795,7 +828,7 @@ ${up ? '' : '<button class="link" type="button" data-act="reset">Mot de passe ou
 
 function obView() {
   const s = ob.step, { rev, fixes } = obNums();
-  const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>${s < 3 ? 'Mon foyer' : 'Mon plan'} · étape ${s + 1} sur 5</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
+  const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>${s < 3 ? 'Mon foyer' : s === 3 ? 'Mon épargne' : 'Mon plan'} · étape ${s + 1} sur 6</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
   if (KIDS?.length && !ob.pocheAuto) { ob.pocheAuto = true; ob.kids = true; ob.ch.poche.on = true; ob.ch.poche.j = ob.jour; }
   const chLine = c => { const v = ob.ch[c.k];
     if (c.k === 'poche' && KIDS?.length) return `<div class="ch on"><label class="chk"><input type="checkbox" data-f="ob.ch.poche.on" ${v.on ? 'checked' : ''}><span>Argent de poche : <b>${eu(pocheMois())}</b> par mois</span></label>${v.on ? `<p class="soft small lien">Repris de C'est Pépite. Le montant se mettra à jour tout seul si vous changez une paie. Décochez un enfant pour l'exclure du calcul.</p><div class="lien">${kidsChecks('obpx')}</div><div class="chr"><label class="sm">Versé le<select data-f="ob.ch.poche.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`;
@@ -814,7 +847,7 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
 <button class="btn ghost sm full" data-act="obxadd">+ Ajouter une autre charge</button></div>
 <div class="card chlist"><label class="chk kidsq"><input type="checkbox" data-f="ob.kids" ${ob.kids ? 'checked' : ''}><span><b>J'ai des enfants à charge</b></span></label>${ob.kids ? CHARGES.filter(c => c.kid).map(chLine).join('') + '<p class="soft small">L\'argent de poche apparaîtra dans « À cocher » : vous le cocherez une fois donné.</p>' : ''}
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
-  if (s === 4) body = head('C\'est parti', 'Dernière question avant le pilotage au jour le jour.') +
+  if (s === 5) body = head('C\'est parti', 'Dernière question avant le pilotage au jour le jour.') +
     `<div class="card"><label>Épargne déjà disponible (facultatif)${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes d'épargne que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient, et elle ne doit pas servir de coussin à la famille.</p></div>
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   if (s === 2) {
@@ -824,18 +857,21 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
 <dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Prélèvements</dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Dépenses du quotidien</dt><dd>−${eu(vieO || 0, true)}</dd></div><div><dt><b>Reste chaque mois</b></dt><dd><b>${eu(rev - fixes - (vieO || 0), true)}</b></dd></div></dl></div>`;
   }
   if (s === 3) {
-    const d = B.diagnostic(obDiagIn()), rep = ob.rep || obDefaultRep(), eng = obAvenirEngage();
-    const vir = ob.vir != null ? ob.vir : '0';
-    const st = (k, l) => `<div class="rep"><span><b>${l}</b></span><span class="stp"><button class="iconbtn" data-act="rep" data-k="${k}" data-d="-5" aria-label="Moins">−</button><b>${rep[k]} %</b><button class="iconbtn" data-act="rep" data-k="${k}" data-d="5" aria-label="Plus">+</button></span><span class="soft">${eu(Math.round(rev * rep[k] / 100), true)}</span></div>`;
-    body = head('Votre diagnostic', 'Voici comment se répartit votre budget aujourd\'hui. Choisissez ensuite votre objectif d\'épargne : vous pourrez en changer à tout moment.') + diagHTML(d, ob.prof, 'obprof') +
-      `<details class="card" ${ob.manuel ? 'open' : ''}><summary data-act="obmanuel">Ajuster à la main</summary>
-${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir')}
-${rep.essentiel + rep.plaisir + rep.avenir !== 100 ? `<p class="err">Le total fait ${rep.essentiel + rep.plaisir + rep.avenir} % : ajustez pour arriver à 100 %.</p>` : ''}
-<label>Votre épargne du mois${amt('vir', vir)}</label><p class="soft small">Ce que vous mettez de côté chaque mois, en vous payant en premier.${eng ? ` Il s'ajoute aux ${eu(eng, true)} qui partent déjà chaque mois (crédits, investissement locatif, épargne des enfants).` : ''}</p></details>`;
+    const tot = ob.pl.reduce((x, l) => x + (parseEuro(l.m) || 0), 0);
+    const LBL = { livret: 'Livret d\'épargne', assurancevie: 'Assurance-vie', bourse: 'PEA ou compte-titres', per: 'Épargne retraite', immolocatif: 'Crédit immobilier locatif', immoenligne: 'Immobilier en ligne', crypto: 'Crypto', epenfants: 'Épargne des enfants', placement: '' };
+    body = head('Votre épargne et vos placements', 'Ce que vous mettez déjà de côté chaque mois, et où. C\'est vous qui choisissez vos placements : l\'appli n\'en recommande aucun.') +
+      `<div class="card chlist">${ob.pl.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.pl.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. Livret A, PEA)" maxlength="60"><button class="iconbtn" data-act="obpdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`pl.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.pl.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === String(x.j) ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.pl.${i}.cat">${B.EPARGNE_CATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select><label class="chk"><input type="checkbox" data-f="ob.pl.${i}.auto" ${x.auto ? 'checked' : ''}><span>Versé automatiquement (sinon, vous le cocherez chaque mois)</span></label></div>`).join('')}
+<div class="pills">${B.EPARGNE_CATS.filter(k => k !== 'epenfants' || ob.kids).map(k => `<button class="pill" data-act="obpadd" data-c="${k}" data-l="${esc(LBL[k])}">+ ${k === 'placement' ? 'Autre' : LBL[k]}</button>`).join('')}</div>
+<p class="soft small">Total : ${eu(tot, true)} par mois. Rien pour l'instant ? Passez cette étape : le diagnostic vous proposera un objectif.</p></div>`;
   }
-  const can = s === 0 ? !!parseEuro(ob.paie) : s === 3 ? !!ob.prof && (() => { const r = ob.rep || obDefaultRep(); return r.essentiel + r.plaisir + r.avenir === 100; })() : true;
+  if (s === 4) {
+    const d = B.diagnostic(obDiagIn()), p = d.profils.find(x => x.id === ob.prof);
+    body = head('Votre diagnostic', 'Voici comment se répartit votre budget aujourd\'hui. Choisissez ensuite votre objectif d\'épargne : vous pourrez en changer à tout moment.') + diagHTML(d, ob.prof, 'obprof') +
+      (p && p.vir ? `<p class="soft small">Avec cet objectif, l'appli ajoute à votre plan ${eu(p.vir, true)} d'épargne de précaution par mois, à cocher quand vous l'avez mise de côté. Vous pourrez la répartir autrement dans « Mon plan ».</p>` : '');
+  }
+  const can = s === 0 ? !!parseEuro(ob.paie) : s === 4 ? !!ob.prof : true;
   return `<main class="view ob">${s === 0 ? installCard() : ''}${body}${ob.err ? `<p class="err">${esc(ob.err)}</p>` : ''}
-<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 4 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 4 ? 'Lancer le pilotage' : s === 2 ? 'Voir mon diagnostic' : s === 3 && !ob.prof ? 'Choisissez un objectif' : 'Continuer'}</button></div>
+<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 5 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 5 ? 'Lancer le pilotage' : s === 3 ? 'Voir mon diagnostic' : s === 4 && !ob.prof ? 'Choisissez un objectif' : 'Continuer'}</button></div>
 ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Changer de compte</button></div>` : ''}</main>`;
 }
 
@@ -856,7 +892,7 @@ ${p.editId ? `<div class="row"><button class="btn danger sm" data-act="opdel">${
 }
 
 function recsSheet() {
-  const f = sheet.f, list = RECS.filter(r => !f || r.sens === f), tot = list.reduce((x, r) => x + B.mensuel(r), 0);
+  const f = sheet.f, list = RECS.filter(r => (!f || r.sens === f) && !B.estEpargne(r)), tot = list.reduce((x, r) => x + B.mensuel(r), 0);
   return `<div class="sheet"><header><h3>${f === 'entree' ? 'Ce qui rentre' : 'Ce qui part tout seul'}</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${f === 'entree' ? '<p class="soft small">Tout ce qui arrive chaque mois sur votre compte : salaires, loyers perçus, allocations, pension.</p>' : `${RULE}<p class="soft small">Ces montants sont déjà déduits de votre plan : ils ne se notent pas. Ce que vous réglez vous-même (argent de poche) apparaît dans « À cocher ».</p>`}
 ${list.map(r => `<button class="op" data-act="recedit" data-id="${r.id}"><span class="cic">${(r.sens === 'entree' ? B.CATS_IN[r.categorie] : B.CATS[r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(r.libelle)}${r.actif === false ? ' <small class="tag">en pause</small>' : ''}</b><small>${freqTxt(r)}${r.sens === 'sortie' && !isAuto(r) ? ' · à cocher' : ''}</small></span><span class="opm ${r.sens === 'entree' ? 'g' : ''}">${r.sens === 'entree' ? '+' : '−'}${money(r.montant)}</span></button>`).join('') || '<p class="soft">Rien pour l\'instant.</p>'}
@@ -867,16 +903,16 @@ const jr = j => j === 1 ? '1er' : j;
 const freqTxt = r => ({ mensuelle: `Chaque mois, le ${jr(r.jour)}`, hebdomadaire: `Chaque ${JOURS[(r.jour || 0) % 7]}`, trimestrielle: `Chaque trimestre, le ${jr(r.jour)} (à partir de ${MOIS[(r.mois || 1) - 1]})`, annuelle: `Chaque année, le ${jr(r.jour)} ${MOIS[(r.mois || 1) - 1]}` }[r.frequence || 'mensuelle']);
 
 function recEditSheet() {
-  const r = sheet.r, cats = r.sens === 'entree' ? B.CATS_IN : B.CATS;
+  const r = sheet.r, ep = B.estEpargne(r), cats = r.sens === 'entree' ? B.CATS_IN : ep ? Object.fromEntries(B.EPARGNE_CATS.map(k => [k, B.CATS[k]])) : Object.fromEntries(Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k)));
   const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
-  return `<div class="sheet"><header><h3>${r.id ? 'Modifier' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'abos' ? 'abos' : 'recs'}" data-v="${r.sens}" aria-label="Retour">‹</button></header>
+  return `<div class="sheet"><header><h3>${r.id ? 'Modifier' : ep ? 'Épargne ou placement' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'plan' ? 'close' : sheet.back === 'abos' ? 'abos' : 'recs'}" data-v="${r.sens}" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
 ${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>`}
-<label>Catégorie<select data-f="rec.categorie">${Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('')}</select></label>
+<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}
 <label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>
 ${r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
 ${['trimestrielle', 'annuelle'].includes(r.frequence) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || 1)).join('')}</select></label>` : ''}
-<label class="chk"><input type="checkbox" data-f="rec.auto" ${('auto' in r ? r.auto : isAuto(r)) ? 'checked' : ''}><span>${r.sens === 'entree' ? 'Versé automatiquement sur mon compte' : 'Prélevé automatiquement'} : déjà déduit de votre plan. Décochez si vous le réglez vous-même : il apparaîtra dans « À cocher ».</span></label>
+<label class="chk"><input type="checkbox" data-f="rec.auto" ${('auto' in r ? r.auto : isAuto(r)) ? 'checked' : ''}><span>${r.sens === 'entree' ? 'Versé automatiquement sur mon compte' : ep ? 'Versé automatiquement (virement programmé ou prélèvement)' : 'Prélevé automatiquement'} : déjà déduit de votre plan. Décochez si vous le réglez vous-même : il apparaîtra dans « À cocher ».</span></label>
 ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.estPaie" ${r.estPaie ? 'checked' : ''}><span>C'est ma paie principale (sa date sert à savoir quel mois votre épargne finance)</span></label>` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.pause" ${r.actif === false ? 'checked' : ''}><span>En pause</span></label>
 <div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
@@ -965,18 +1001,15 @@ function sheetView() {
   else if (t === 'rec') h = recEditSheet();
   else if (t === 'quot') h = quotSheet();
   else if (t === 'sante') h = santeSheet();
+  else if (t === 'familles') h = famillesSheet();
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
   else if (t === 'marche') h = marcheSheet(sheet.ns || [sheet.n]);
   else if (t === 'bienvenue') { const c = calc(); h = `<div class="sheet cele">${MASCOT('contente', 'xl', 'wave', 'wide')}<h3>Bienvenue !</h3><p>Voici votre premier chiffre du jour : <b>${eu(Math.max(0, c.parJour), true)}</b> par jour jusqu'à la fin du mois.</p><p class="soft">Notez chaque dépense avec le bouton +. Les prélèvements, eux, sont déjà dans votre plan.</p><button class="btn full" data-act="guidego">Comment ça marche ?</button></div>`; }
-  else if (t === 'epmois') { const k = sheet.k; h = simpleSheet(`Épargne de ${nomMois(k)}`, `<label>Montant mis de côté<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>
-<p class="small"><b>Vers :</b></p><div class="pills">${[['precaution', 'Épargne de précaution'], ['placement', 'Placements']].map(([d, l]) => `<button class="pill" data-act="epdest" data-v="${d}" aria-pressed="${sheet.dest === d}">${l}</button>`).join('')}</div>
-<p class="soft small">${sheet.dest === 'precaution' ? 'Livrets et comptes disponibles à tout moment : le montant s\'ajoute à votre épargne disponible.' : 'Bourse, PEA, assurance-vie, immobilier, crypto… Le montant ne compte pas dans votre épargne de précaution.'}</p>`, `<div class="row"><button class="btn ghost sm" data-act="epskip">Pas ce mois-ci</button><button class="btn gr sm" data-act="epsavem">C'est fait</button></div>`); }
-  else if (t === 'vir') h = simpleSheet('Mon épargne du mois', `<p>Le montant que vous mettez de côté chaque mois, en vous payant en premier.</p><label>Montant<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label><p class="soft small">Il est déduit de votre plan : votre chiffre du jour en tient compte.</p>`, `<div class="row"><button class="btn" data-act="virsave">Enregistrer</button></div>`);
   else if (t === 'ep') h = simpleSheet('Mon épargne disponible', `<p>Le total de ce que vous avez de côté et pourriez utiliser en cas d'imprévu (livrets, comptes d'épargne), sans l'épargne de vos enfants. L'appli ne le voit pas : c'est vous qui le tenez à jour.</p><label>Montant<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? inEuro(epargne()))}"><b>€</b></span></label>`, `<div class="row"><button class="btn" data-act="epsave">Enregistrer</button></div>`);
   else if (t === 'paie') h = simpleSheet('Jour de paie', `<label>Jour de paie<select data-f="sheet.j">${Array.from({ length: 31 }, (_, i) => `<option ${i + 1 === Number(sheet.j) ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label><p class="soft small">L'appli suit vos dépenses du 1er au dernier jour du mois. Le jour de paie sert à une chose : savoir quel mois votre épargne finance. Une paie reçue à partir du 20 finance le mois suivant.</p>`, `<div class="row"><button class="btn" data-act="paiesave">Enregistrer</button></div>`);
   else if (t === 'mois') h = simpleSheet('La taille de votre coussin', `<p>On conseille souvent 3 mois de dépenses essentielles, et plutôt 6 si vos revenus sont irréguliers (indépendant, intérim, primes variables).</p><div class="pills">${[3, 4, 5, 6].map(n => `<button class="pill" data-act="moisset" data-v="${n}" aria-pressed="${(F.reglages.moisCoussin || 3) === n}">${n} mois</button>`).join('')}</div><p class="soft small">Soit ${eu(besoin() * (F.reglages.moisCoussin || 3), true)} avec ${F.reglages.moisCoussin || 3} mois.</p>`, `<div class="row"><button class="btn gr" data-act="moisok">Valider</button></div>`);
-  else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>`, `<div class="row"><button class="btn gr" data-act="occsave">Confirmer</button></div>`);
+  else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>`, `<div class="row"><button class="btn ghost sm" data-act="occskip">Pas ce mois-ci</button><button class="btn gr sm" data-act="occsave">Confirmer</button></div>`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
   else if (t === 'pin') h = simpleSheet(pinHash ? 'Retirer le code' : 'Choisir un code', pinHash ? '<p>Le code d\'accès sera retiré de ce téléphone.</p>' : `<p>4 chiffres, demandés à chaque ouverture sur ce téléphone.</p><input class="pinin" inputmode="numeric" maxlength="4" data-f="sheet.v" value="${esc(sheet.v || '')}" autocomplete="off">`, `<div class="row"><button class="btn" data-act="pinsave">${pinHash ? 'Retirer' : 'Activer'}</button></div>`);
   else if (t === 'guide') h = guideSheet();
@@ -1047,9 +1080,10 @@ const ACT = {
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
   // premier lancement
-  obnext: () => { ob.err = ''; if (ob.step === 4) return finishOb(); ob.step++; if (ob.step === 3 && !ob.manuel) obChoisir(ob.prof || B.diagnostic(obDiagIn()).reco); saveOb(); scrollTo(0, 0); },
+  obnext: () => { ob.err = ''; if (ob.step === 5) return finishOb(); ob.step++; if (ob.step === 4) { const d = B.diagnostic(obDiagIn()); if (ob.prof || d.reco) obChoisir(ob.prof || d.reco); } saveOb(); scrollTo(0, 0); },
+  obpadd: el => { ob.pl.push({ l: el.dataset.l || '', m: '', j: ob.jour, cat: el.dataset.c, auto: false }); saveOb(); },
+  obpdel: el => { ob.pl.splice(Number(el.dataset.i), 1); saveOb(); },
   obprof: el => { obChoisir(el.dataset.v); saveOb(); },
-  obmanuel: () => { ob.manuel = !ob.manuel; },
   obback: () => { ob.step = Math.max(0, ob.step - 1); },
   obradd: el => { const c = el.dataset.c; ob.rin.push({ l: c === 'autre' ? '' : B.CATS_IN[c].label, m: '', j: '5', cat: c }); },
   obrdel: el => { ob.rin.splice(Number(el.dataset.i), 1); },
@@ -1072,6 +1106,7 @@ const ACT = {
   // échéances
   occok: el => confirmOcc(el.dataset.r, el.dataset.d),
   occedit: el => { const r = RECS.find(x => x.id === el.dataset.r); sheet = { t: 'occ', r, d: el.dataset.d, v: inEuro(r.montant) }; },
+  occskip: () => { const { r, d } = sheet; sheet = null; return confirmOcc(r.id, d, 0); },
   occsave: () => { const v = parseEuro(sheet.v); if (v == null) return flash('Montant invalide'); const { r, d } = sheet; sheet = null; return confirmOcc(r.id, d, v); },
   epedit: () => { sheet = { t: 'ep' }; },
   epsave: async () => { const v = parseEuro(sheet.v ?? inEuro(epargne())); if (v == null) return flash('Montant invalide'); await updateDoc(fRef(), { epargne: v }); sheet = null; flash('Épargne mise à jour'); },
@@ -1095,7 +1130,7 @@ const ACT = {
   // réglages
   recs: el => { sheet = { t: 'recs', f: el?.dataset?.v || sheet?.f || 'sortie' }; arm = null; },
   recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); sheet = { t: 'rec', back: el.dataset.b || 'recs', r: { ...r, m: inEuro(r.montant) } }; },
-  recnew: el => { const s = el.dataset.v; sheet = { t: 'rec', back: sheet?.t === 'abos' ? 'abos' : 'recs', r: { sens: s, libelle: el.dataset.l || '', m: '', categorie: el.dataset.c || (s === 'entree' ? 'salaire' : 'logement'), frequence: 'mensuelle', jour: s === 'entree' ? F.reglages.jourPaie : 1, actif: true } }; },
+  recnew: el => { const v = el.dataset.v, ep = v === 'epargne', s = ep ? 'sortie' : v; sheet = { t: 'rec', back: ep ? 'plan' : sheet?.t === 'abos' ? 'abos' : 'recs', r: { sens: s, libelle: el.dataset.l || '', m: el.dataset.m || '', categorie: el.dataset.c || (ep ? 'livret' : s === 'entree' ? 'salaire' : 'logement'), frequence: 'mensuelle', jour: s === 'entree' || ep ? F.reglages.jourPaie : 1, actif: true, ...(ep ? { auto: false } : {}) } }; },
   recsave: async () => {
     const r = sheet.r, m = parseEuro(r.m);
     if (!m) return flash('Indiquez un montant');
@@ -1105,29 +1140,25 @@ const ACT = {
     if (data.estPaie) for (const x of RECS) if (x.estPaie && x.id !== r.id) await updateDoc(doc(col('recurrences'), x.id), { estPaie: false });
     if (r.id) await updateDoc(doc(col('recurrences'), r.id), data); else await addDoc(col('recurrences'), { ...data, creeLe: Date.now() });
     if (data.estPaie && data.frequence === 'mensuelle' && data.jour !== F.reglages.jourPaie) await updateDoc(fRef(), { 'reglages.jourPaie': data.jour });
-    sheet = { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; flash('Enregistré');
+    sheet = sheet.back === 'plan' ? null : { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; flash('Enregistré');
   },
-  recdel: async () => { if (arm !== 'recdel') { arm = 'recdel'; return; } await deleteDoc(doc(col('recurrences'), sheet.r.id)); arm = null; sheet = { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; },
+  recdel: async () => { if (arm !== 'recdel') { arm = 'recdel'; return; } await deleteDoc(doc(col('recurrences'), sheet.r.id)); arm = null; sheet = sheet.back === 'plan' ? null : { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; },
   paie: () => { sheet = { t: 'paie', j: F.reglages.jourPaie, c: F.reglages.cycle }; },
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
   quot: () => { sheet = { t: 'quot', q: vcFromF() }; },
   mois: () => { sheet = { t: 'mois' }; },
   planprof: el => { planSel = el.dataset.v; },
-  plansave: async () => { const d = B.diagnostic(diagIn()), p = d.profils.find(x => x.id === planSel); if (!p) return; await updateDoc(fRef(), { 'reglages.profil': p.id, 'reglages.repartition': B.repartitionPour(d, p.pct), 'reglages.virement': p.vir }); planSel = null; flash(`${p.l} : ${eu(p.vir, true)} par mois`, 'Votre chiffre du jour en tient compte.'); },
-  vir: () => { sheet = { t: 'vir', v: inEuro(F.reglages.virement || 0) || '0' }; },
-  virsave: async () => { const v = parseEuro(sheet.v); if (v == null) return flash('Montant invalide'); await updateDoc(fRef(), { 'reglages.virement': v, 'reglages.profil': null }); sheet = null; flash('Épargne du mois mise à jour'); },
-  epok: el => epFaire(el.dataset.k, F.reglages.virement || 0, destDefaut()),
-  epmois: el => { sheet = { t: 'epmois', k: el.dataset.k, v: inEuro(F.reglages.virement || 0) || '0', dest: destDefaut() }; },
-  epdest: el => { sheet.dest = el.dataset.v; },
-  epsavem: () => { const v = parseEuro(sheet.v); if (v == null) return flash('Montant invalide'); return epFaire(sheet.k, v, sheet.dest); },
-  epskip: async () => { await updateDoc(fRef(), { [`epMois.${sheet.k}`]: { skip: today() } }); sheet = null; flash('Noté : pas d\'épargne ce mois-ci', 'Votre chiffre du jour remonte d\'autant.'); },
+  plansave: async () => { const d = B.diagnostic(diagIn()), p = d.profils.find(x => x.id === planSel); if (!p) return; await updateDoc(fRef(), { 'reglages.profil': p.id, 'reglages.repartition': B.repartitionPour(d, p.pct) }); planSel = null; flash(`Objectif : ${p.l}`, p.vir ? `Il manque ${eu(p.vir, true)} par mois : ajoutez-les dans « Mon épargne et mes placements ».` : 'Ce que vous mettez déjà de côté couvre cet objectif.'); },
   ptvert: async el => { await updateDoc(fRef(), { [`points.${el.dataset.m}.vert`]: el.dataset.v === '1' }); },
   ptbonus: async el => { const v = Number(el.dataset.v), k = el.dataset.m; await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: today(), note: `Reste de ${nomMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' }); await updateDoc(fRef(), { epargne: increment(v), [`points.${k}.bonus`]: v }); flash(`${eu(v, true)} de plus sur votre épargne`); },
   ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };
+    const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
+    if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
     if (el.dataset.aj) { const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
   quotsave: async () => { const vc = sheet.q; await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': vcToCents(vc) }); F.reglages.budgetsCat = vcToCents(vc); sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
   sante: () => { sheet = { t: 'sante' }; },
+  familles: () => { sheet = { t: 'familles' }; },
   logset: async el => { await updateDoc(fRef(), { 'reglages.logement': el.dataset.v }); },
   stats: () => { updateDoc(fRef(), { statsOff: !F.statsOff }); },
   avis: () => { sheet = { t: 'avis', v: '' }; },

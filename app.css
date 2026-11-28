@@ -323,3 +323,5 @@ details.card summary{font-weight:700;cursor:pointer}
 .card.plan dl{margin-bottom:0}
 .point h4{margin:14px 0 4px}
 .warn.small{color:var(--red);font-weight:700;font-size:14px;line-height:1.45}
+.fam{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.fam b{display:block;font-weight:800}.fam small{display:block;color:var(--soft);font-size:13px}.fam p{margin:4px 0 0;font-size:14px}
+.ep .opm{text-align:right}.ep .opm .moy{font-weight:700}

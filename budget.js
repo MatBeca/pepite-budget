@@ -25,10 +25,16 @@ export const CATS = {
   abonnements: { label: 'Abonnements', ic: '📺', env: 'plaisir' },
   admin: { label: 'Frais administratifs et juridiques', ic: '📄', env: 'essentiel' },
   divers: { label: 'Divers', ic: '📦', env: 'plaisir' },
-  remboursement: { label: 'Remboursement de dette', ic: '📉', env: 'avenir' },
-  immolocatif: { label: 'Investissement locatif (crédit, charges)', ic: '🏢', env: 'avenir' },
+  remboursement: { label: 'Remboursement de dette', ic: '📉', env: 'essentiel' },
+  livret: { label: 'Livrets d\'épargne', ic: '🏦', env: 'avenir' },
+  assurancevie: { label: 'Assurance-vie', ic: '☂️', env: 'avenir' },
+  bourse: { label: 'Bourse (PEA, compte-titres)', ic: '📈', env: 'avenir' },
+  per: { label: 'Épargne retraite (PER)', ic: '🧓', env: 'avenir' },
+  immolocatif: { label: 'Immobilier locatif (crédit, charges)', ic: '🏢', env: 'avenir' },
+  immoenligne: { label: 'Immobilier en ligne (SCPI, financement participatif)', ic: '🧱', env: 'avenir' },
+  crypto: { label: 'Crypto-actifs', ic: '🪙', env: 'avenir' },
   epenfants: { label: 'Épargne des enfants', ic: '🐷', env: 'avenir' },
-  placement: { label: 'Placements (bourse, PEA, immobilier, crypto…)', ic: '📈', env: 'avenir' }
+  placement: { label: 'Autre placement', ic: '💼', env: 'avenir' }
 };
 export const CATS_IN = {
   salaire: { label: 'Salaire', ic: '💼' },
@@ -304,3 +310,19 @@ export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', cat
   const jours = diffDays(today, next);
   return { start, next, rev, prel, epargne, plein, part, budget, entrees, depenses, epExtra, reste, jours, parJour: Math.floor(reste / jours / 100) * 100, rythme: Math.floor(plein / jm / 100) * 100 };
 }
+
+/* ---------- épargne et placements ---------- */
+// Familles de placement : des repères généraux, jamais une recommandation. precaution : compte dans le coussin.
+export const FAMILLES = {
+  livret: { perte: false, dispo: 'disponible à tout moment', risque: 'sans risque de perte', precaution: true, ex: 'Livret A, LDDS, LEP, livrets bancaires' },
+  assurancevie: { perte: false, dispo: 'retrait possible en quelques jours', risque: 'risque selon les supports choisis', ex: 'fonds en euros, unités de compte' },
+  bourse: { perte: true, dispo: 'revente en quelques jours', risque: 'risque de perte en capital', ex: 'actions, fonds, ETF' },
+  per: { perte: false, dispo: 'bloqué jusqu\'à la retraite, sauf cas prévus par la loi', risque: 'risque selon les supports choisis', ex: 'plan d\'épargne retraite' },
+  immolocatif: { perte: true, dispo: 'revente longue', risque: 'risque de perte et de loyers impayés', ex: 'crédit et charges d\'un bien loué' },
+  immoenligne: { perte: true, dispo: 'revente parfois difficile', risque: 'risque de perte en capital', ex: 'parts de SCPI, plateformes de financement participatif' },
+  crypto: { perte: true, dispo: 'revente rapide', risque: 'risque de perte élevé, valeur très variable', ex: 'bitcoin, autres crypto-actifs' },
+  epenfants: { perte: false, dispo: 'appartient à vos enfants', risque: 'selon le support', ex: 'livrets et comptes au nom des enfants' },
+  placement: { perte: false, dispo: 'selon le placement', risque: 'selon le placement', ex: 'tout autre placement' }
+};
+export const EPARGNE_CATS = Object.keys(FAMILLES);
+export const estEpargne = r => r.sens === 'sortie' && EPARGNE_CATS.includes(r.categorie);
