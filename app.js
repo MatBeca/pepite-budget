@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.1.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -136,12 +136,12 @@ function marches() {
   const objM2 = bm, objM3 = bm * nMois;
   const rits = Object.entries(F.rituels || {}).filter(([, r]) => r.fait);
   const cycleSansNeg = rits.some(([k]) => { const prev = B.cycleOf(B.addDays(k, -1), F.reglages.jourPaie, F.reglages.cycle).start; return prev >= B.key(new Date(F.creeLe || 0)) && !(F.neg || {})[prev]; });
-  const serie = B.serieMax(OPS);
+  const serie = B.serieMax(OPS, F.jours0 || []);
   const M = [
     { n: 1, titre: 'Y voir clair', but: 'Savoir où passe votre argent.', actions: [
       { id: 'revenus', t: 'Renseigner vos revenus', auto: !!paieRec() },
       { id: 'charges', t: 'Renseigner vos charges fixes', auto: RECS.some(r => r.sens === 'sortie') },
-      { id: 'sept', t: 'Noter vos dépenses 7 jours d\'affilée', auto: serie >= 7, prog: `${Math.min(serie, 7)} / 7` },
+      { id: 'sept', t: 'Noter vos dépenses 7 jours d\'affilée (un jour sans dépense compte, s\'il est déclaré)', auto: serie >= 7, prog: `${Math.min(serie, 7)} / 7` },
       { id: 'abos', t: 'Faire le tour de vos abonnements', manual: 'abos' },
       { id: 'rituel', t: 'Faire votre premier rituel du jour de paie', auto: rits.length > 0 }
     ] },
@@ -172,6 +172,7 @@ const marcheCourante = M => M.find(m => !m.ok) || null;
 const PEPS = [
   ['Débuts', [
     ['premiere', 'paie1', 'Premier pas', 'Noter une première dépense'],
+    ['zero', 'chance', 'Zéro dépense', 'Déclarer une journée sans aucune dépense'],
     ['sept', 's3', 'Une semaine', 'Noter ses dépenses 7 jours d\'affilée'],
     ['quatorze', 's5', 'Deux semaines', 'Noter ses dépenses 14 jours d\'affilée'],
     ['trente', 's10', 'Un mois entier', 'Noter ses dépenses 30 jours d\'affilée'],
@@ -212,12 +213,12 @@ const mystPep = (cls = 'pep') => `<svg class="${cls}" viewBox="2 8 60 52" aria-h
 function pepCheck() {
   const E = F.escalier || {}, M = marches(), bm = besoin(), ep = epargne(), t = targets();
   const manual = OPS.filter(o => !o.recurrenceId && o.sens === 'sortie' && o.categorie !== 'ajustement');
-  const serie = B.serieMax(OPS), rits = Object.values(F.rituels || {}).filter(r => r.fait), rs = rituelSerie();
+  const serie = B.serieMax(OPS, F.jours0 || []), rits = Object.values(F.rituels || {}).filter(r => r.fait), rs = rituelSerie();
   // Seuls les cycles complets comptent : pas le cycle entamé à l'inscription.
   const debut = B.key(new Date(F.creeLe || Date.now())), done = cyclesPasses(14).slice(1).filter(c => c.n > 0 && c.start >= debut);
   const ok = c => (!t.essentiel || c.dep.essentiel <= t.essentiel) && (!t.plaisir || c.dep.plaisir <= t.plaisir);
   const c = {
-    premiere: manual.length >= 1, sept: serie >= 7, quatorze: serie >= 14, trente: serie >= 30, cent: manual.length >= 100,
+    zero: (F.jours0 || []).length >= 1, premiere: manual.length >= 1, sept: serie >= 7, quatorze: serie >= 14, trente: serie >= 30, cent: manual.length >= 100,
     rit1: rits.length >= 1, ritep: rits.some(r => r.epargne === true), rit3: rs >= 3, rit6: rs >= 6, rit12: rs >= 12,
     noneg: done.some(x => !(F.neg || {})[x.start]), plaisir: done.some(x => t.plaisir && x.dep.plaisir <= t.plaisir),
     trois: done.length >= 3 && done.slice(0, 3).every(ok), recal4: (F.recalN || 0) >= 4, precis: !!F.recalPrecis,
@@ -482,7 +483,8 @@ function opRow(o) {
 function heroState(c) {
   const t = targets(), dep = B.depenses(OPS, c.start, c.next, envMap());
   const last = OPS.find(o => !o.recurrenceId && o.via !== 'rituel');
-  const sansSaisie = last ? B.diffDays(last.date, today()) : B.diffDays(B.key(new Date(F.creeLe)), today());
+  const z = (F.jours0 || []).slice().sort().at(-1), lastD = [last?.date, z].filter(Boolean).sort().at(-1);
+  const sansSaisie = lastD ? B.diffDays(lastD, today()) : B.diffDays(B.key(new Date(F.creeLe)), today());
   const paie = paieRec(), paiePend = paie && B.pending([paie], OPS, c.start, c.next, B.depuisOf(F)).find(p => p.d <= today());
   const over = ['plaisir', 'essentiel'].find(e => t[e] > 0 && dep[e] > t[e]);
   const near = ['plaisir', 'essentiel'].find(e => t[e] > 0 && dep[e] >= t[e] * 0.8);
@@ -492,11 +494,20 @@ function heroState(c) {
   if (over) return { e: 'colere', txt: `${B.ENV[over].label} dépasse de ${eu(dep[over] - t[over], true)} ce cycle. Ça arrive : on ralentit ${fin} ?` };
   if (sansSaisie >= 3) return { e: 'endormie', txt: `Pas de dépense notée depuis ${sansSaisie} jours. Un petit rattrapage ?` };
   if (near) return { e: 'inquiete', txt: `${B.ENV[near].label} est utilisée à ${Math.round(dep[near] / t[near] * 100)} %. Il reste ${eu(t[near] - dep[near], true)} ${fin}.` };
-  const s = B.serieActuelle(OPS, today());
+  const s = B.serieActuelle(OPS, today(), F.jours0 || []);
   if (s >= 3) return { e: 'fiere', p: 'rest', txt: `${s} jours d'affilée à noter vos dépenses. Continuez !` };
   return { e: 'contente', p: ls.get('pb-wave', '') === today() ? 'rest' : 'wave', txt: 'Vous êtes dans les clous.' };
 }
 
+// Jours sans saisie : on propose de les déclarer « sans dépense » pour garder la série.
+function zeroCard() {
+  const notes = new Set(OPS.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date).concat(F.jours0 || []));
+  const debut = B.key(new Date(F.creeLe || Date.now()));
+  const j = [B.addDays(today(), -1), today()].filter(d => d >= debut && !notes.has(d));
+  if (!j.length) return '';
+  const lbl = d => d === today() ? 'aujourd\'hui' : 'hier';
+  return `<section class="card zero"><p><b>Rien dépensé ${j.map(lbl).join(' ni ')} ?</b> Dites-le en un geste : votre série de jours continue.</p><div class="row">${j.map(d => `<button class="btn ghost sm" data-act="zero" data-d="${d}">Rien ${lbl(d)}</button>`).join('')}</div></section>`;
+}
 function homeView() {
   const c = calc(), st = heroState(c);
   if (st.p === 'wave') ls.set('pb-wave', today());
@@ -514,6 +525,7 @@ ${showCalc && !st.paie ? `<dl class="calc"><div><dt>Solde estimé du compte cour
 ${installCard()}
 ${needRecal ? `<section class="card recal"><h3>Petit point du solde</h3><p>Votre compte courant affiche-t-il bien ${money(c.solde)} ?</p><div class="row"><button class="btn gr sm" data-act="recalok">Oui</button><button class="btn ghost sm" data-act="recal">Non, corriger</button></div></section>` : ''}
 ${due.length ? `<section class="card"><h3>À confirmer</h3><p class="soft small">Ces opérations régulières sont arrivées à échéance. Un tap pour confirmer.</p>${due.slice(0, 6).map(p => `<div class="due"><span class="cic">${(p.r.sens === 'entree' ? B.CATS_IN[p.r.categorie] : B.CATS[p.r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(p.r.libelle)}</b><small>${dShort(p.d)} · <button class="link" data-act="occedit" data-r="${p.r.id}" data-d="${p.d}">modifier</button></small></span><span class="opm ${p.r.sens === 'entree' ? 'g' : ''}">${p.r.sens === 'entree' ? '+' : '−'}${money(p.r.montant)}</span><button class="btn ${p.r.estPaie ? 'gold' : 'gr'} sm" data-act="occok" data-r="${p.r.id}" data-d="${p.d}">${p.r.estPaie ? 'Ma paie est arrivée' : 'C\'est fait'}</button></div>`).join('')}${due.length > 6 ? `<p class="soft small">Et ${due.length - 6} autre${due.length - 6 > 1 ? 's' : ''}.</p>` : ''}</section>` : ''}
+${zeroCard()}
 <section class="card"><h3>Mes enveloppes du cycle</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}</section>
 ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="num">${mc.n}</span><span><small>Marche ${mc.n} · ${mc.titre}</small><b>${next ? next.t : 'Marche franchie !'}</b></span>${I.chev}</button>` : ''}
 <section class="card"><h3>Dernières opérations</h3>${OPS.length ? OPS.slice(0, 5).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -840,6 +852,7 @@ const ACT = {
   privacy: () => { sheet = { t: 'privacy' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
+  zero: async el => { await updateDoc(fRef(), { jours0: arrayUnion(el.dataset.d) }); usage('zero'); flash('Journée sans dépense notée', 'Bravo, ça compte dans votre série.'); },
   pepzoom: el => { sheet = { t: 'pepzoom', id: el.dataset.id }; },
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },

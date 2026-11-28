@@ -274,3 +274,4 @@ svg.pep.big{width:150px;height:130px;animation:mrnug .7s cubic-bezier(.3,1.5,.5,
 .pepc:not(.on){opacity:.75}
 .sheet.cele .pepgrid{width:100%;margin:6px 0}
 @keyframes mrnug{0%{transform:scale(0) rotate(-35deg)}55%{transform:scale(1.22) rotate(10deg)}75%{transform:scale(.94) rotate(-4deg)}100%{transform:scale(1) rotate(0)}}
+.card.zero{border-style:dashed}.card.zero p{margin:0}

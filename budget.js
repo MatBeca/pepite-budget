@@ -168,15 +168,17 @@ export function suggest(ops, now = new Date(), n = 3) {
   return order.slice(0, n);
 }
 
-// Plus longue série de jours consécutifs avec au moins une saisie manuelle.
-export function serieMax(ops) {
-  const days = [...new Set(ops.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date))].sort();
+// Plus longue série de jours consécutifs avec au moins une saisie manuelle,
+// ou déclarés « sans dépense » (zero : liste de dates).
+const joursNotes = (ops, zero = []) => new Set([...ops.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date), ...zero]);
+export function serieMax(ops, zero = []) {
+  const days = [...joursNotes(ops, zero)].sort();
   let best = 0, cur = 0, prev = null;
   for (const d of days) { cur = prev && diffDays(prev, d) === 1 ? cur + 1 : 1; best = Math.max(best, cur); prev = d; }
   return best;
 }
-export function serieActuelle(ops, today) {
-  const set = new Set(ops.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date));
+export function serieActuelle(ops, today, zero = []) {
+  const set = joursNotes(ops, zero);
   let d = set.has(today) ? today : addDays(today, -1), n = 0;
   while (set.has(d)) { n++; d = addDays(d, -1); }
   return n;

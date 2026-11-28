@@ -54,4 +54,6 @@ assert.equal(B.pending(recs2, [], '2026-11-05', '2026-12-05', '2026-11-28').leng
 // Loyer du 1er décembre oublié : le 6 décembre, il compte encore dans le reste à engager
 const r5 = B.chiffreDuJour({ F: F2, ops: [], recs, today: '2026-12-06', rituel: { epargne: true } });
 assert.equal(r5.aVenir, 75000 + 75000); // 1er décembre oublié + 1er janvier
+// Un jour déclaré sans dépense ne casse pas la série
+assert.equal(B.serieMax(days, ['2026-11-04']), 5); assert.equal(B.serieActuelle(days, '2026-11-05', ['2026-11-04']), 5);
 console.log('ok, tous les tests passent');
