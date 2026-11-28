@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.4.2';
+const VERSION = 'v1.4.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -164,7 +164,7 @@ function marches() {
   const M = [
     { n: 1, titre: 'Y voir clair', but: 'Savoir où passe votre argent.', actions: [
       { id: 'revenus', t: 'Renseigner vos revenus', auto: !!paieRec() },
-      { id: 'charges', t: 'Renseigner vos charges fixes', auto: RECS.some(r => r.sens === 'sortie') },
+      { id: 'charges', t: 'Renseigner vos prélèvements', auto: RECS.some(r => r.sens === 'sortie') },
       { id: 'sept', t: 'Noter vos dépenses 7 jours d\'affilée (un jour sans dépense compte, s\'il est déclaré)', auto: serie >= 7, prog: `${Math.min(serie, 7)} / 7` },
       { id: 'abos', t: 'Faire le tour de vos abonnements', manual: 'abos' },
       { id: 'rituel', t: 'Faire votre premier rituel du jour de paie', auto: rits.length > 0 }
@@ -330,7 +330,7 @@ const CHARGES = [
   { k: 'eau', l: 'Eau (si facturée à part)', cat: 'energie', j: 15 },
   { k: 'telecom', l: 'Internet et mobile', cat: 'telecom', j: 8 },
   { k: 'assurances', l: 'Assurances (habitation, auto, santé, crédit)', cat: 'assurances', j: 5 },
-  { k: 'transport', l: 'Transport (abonnement, carburant)', cat: 'transport', j: 1 },
+  { k: 'transport', l: 'Transport (abonnement, leasing)', cat: 'transport', j: 1 },
   { k: 'abonnements', l: 'Abonnements (un total suffit, vous les détaillerez ensuite)', cat: 'abonnements', j: 15 },
   { k: 'impots', l: 'Impôts mensualisés', cat: 'impots', j: 15 },
   { k: 'credit', l: 'Crédit à la consommation', cat: 'remboursement', j: 5 },
@@ -506,7 +506,7 @@ function cyclesPasses(n = 6) {
 /* ---------- visite guidée ---------- */
 const GUIDE = [
   { e: 'clin-doeil', p: 'point', t: 'Le principe', b: `<p>L'appli tient une <b>copie de votre compte courant</b>. Elle part du solde que vous avez indiqué, retire chaque dépense et ajoute chaque rentrée.</p><p>Elle en tire un seul chiffre : <b>ce que vous pouvez dépenser par jour</b> jusqu'à votre prochaine paie, courses comprises.</p><div class="formula"><span>(</span> solde estimé <span>−</span> ce qui doit encore être prélevé avant la paie <span>−</span> l'épargne pas encore virée <span>)</span><br><span>÷</span> jours restants jusqu'à la paie</div>` },
-  { e: 'contente', p: 'rest', t: 'Ce qui se fait tout seul', b: `<p>Vos <b>prélèvements et virements automatiques</b> (loyer, crédits, assurances, abonnements, salaire) sont comptés à leur date, sans rien faire.</p><p>Ce que vous réglez vous-même, comme l'argent de poche, apparaît dans la carte <b>« À confirmer »</b> : un « C'est fait » quand c'est réglé.</p><p class="soft small">Ce choix se change ligne par ligne dans Réglages, « Revenus et charges régulières ».</p>` },
+  { e: 'contente', p: 'rest', t: 'Ce qui se fait tout seul', b: `<p>Vos <b>prélèvements et virements automatiques</b> (loyer, crédits, assurances, abonnements, salaire) sont comptés à leur date, sans rien faire.</p><p>Ce que vous réglez vous-même, comme l'argent de poche, apparaît dans la carte <b>« À confirmer »</b> : un « C'est fait » quand c'est réglé.</p><p class="soft small">Ce choix se change ligne par ligne dans Réglages, « Prélèvements et virements automatiques ».</p>` },
   { e: 'ravie', p: 'coin', t: 'Vos trois gestes', b: `<ol class="steps"><li><b>Chaque jour</b> : notez vos dépenses avec le bouton +. Rien dépensé ? Dites-le en un geste.</li><li><b>À chaque paie</b> : faites le rituel. Vous virez votre épargne en premier et vous regardez ce qui va être prélevé.</li><li><b>Le dimanche</b> : vérifiez que le solde de l'appli est le même que celui de votre banque, et corrigez sinon.</li></ol>` },
   { e: 'fiere', p: 'wave', t: 'Pour progresser', b: `<p><b>Les enveloppes</b> montrent où part votre argent (Essentiel, Plaisir, Avenir) par rapport à ce que vous aviez prévu.</p><p><b>L'escalier</b> vous dit toujours quelle est la prochaine marche, du premier mois sans découvert à l'épargne qui travaille.</p><p><b>Les pépites</b> récompensent vos bonnes habitudes. Une pépite gagnée reste gagnée.</p>` }
 ];
@@ -668,7 +668,7 @@ function reglagesView() {
   const it = (act, t, s) => `<button class="item" data-act="${act}"><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span>${I.chev}</button>`;
   return `${topbar()}<main class="view"><h2>Réglages</h2>
 <h4>Mon budget</h4>
-${it('recs', 'Revenus et charges régulières', `${money(rev, '', true)} de revenus, ${money(ch, '', true)} de charges par mois`)}
+${it('recs', 'Prélèvements et virements automatiques', `Ce qui arrive ou part tout seul : ${money(rev, '', true)} de revenus, ${money(ch, '', true)} de prélèvements par mois`)}
 ${it('paie', 'Jour de paie et cycle', `Le ${R.jourPaie} du mois · ${R.cycle === 'mois' ? 'mois civil' : 'de paie à paie'}`)}
 ${it('envavenir', 'Mon épargne du mois', 'Comment elle se construit : prélèvements, virement, total')}
 ${it('enveloppes', 'Enveloppes et épargne prévue', `${R.repartition.essentiel} / ${R.repartition.plaisir} / ${R.repartition.avenir} · virement de ${eu(R.virement || 0, true)}`)}
@@ -723,7 +723,7 @@ function obView() {
 <div class="card chlist"><h3>Autres rentrées régulières</h3><p class="soft small">Loyers perçus, allocations familiales, pension, rente… Tout ce qui arrive chaque mois.</p>
 ${ob.rin.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.rin.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. loyer Pinel)" maxlength="60"><button class="iconbtn" data-act="obrdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`rin.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.rin.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.rin.${i}.cat">${RCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS_IN[k].ic} ${B.CATS_IN[k].label}</option>`).join('')}</select></div>`).join('')}
 <div class="pills">${[['loyers', 'Loyers perçus'], ['allocations', 'Allocations'], ['autre', 'Autre rentrée']].map(([k, l]) => `<button class="pill" data-act="obradd" data-c="${k}">+ ${l}</button>`).join('')}</div></div>`;
-  if (s === 1) body = head('Vos charges régulières', 'Cochez ce qui est prélevé chaque mois et indiquez le montant et le jour.') + RULE +
+  if (s === 1) body = head('Ce qui est prélevé chaque mois', 'Cochez ce qui part tout seul de votre compte et indiquez le montant et le jour.') + RULE +
     `<div class="card chlist">${CHARGES.filter(c => !c.kid).map(chLine).join('')}
 ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.extra.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. second crédit immobilier)" maxlength="60"><button class="iconbtn" data-act="obxdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`extra.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.extra.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.extra.${i}.cat">${XCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select></div>`).join('')}
 <button class="btn ghost sm full" data-act="obxadd">+ Ajouter une autre charge</button></div>
@@ -738,8 +738,8 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
     body = head('Vos trois enveloppes', 'On part d\'une convention simple, la règle 50 / 30 / 20. Ce n\'est pas une norme : ajustez à votre vie.') +
       `<div class="card">${st('essentiel', 'Essentiel', 'logement, courses, transport, santé')}${st('plaisir', 'Plaisir', 'sorties, loisirs, cadeaux')}${st('avenir', 'Avenir', 'épargne et remboursements')}
 ${rep.essentiel + rep.plaisir + rep.avenir !== 100 ? `<p class="err">Le total fait ${rep.essentiel + rep.plaisir + rep.avenir} % : ajustez pour arriver à 100 %.</p>` : ''}
-${rev && fixes / rev > 0.5 ? `<p class="soft small">Vos charges fixes représentent ${Math.round(fixes / rev * 100)} % de vos revenus : l'enveloppe Essentiel a été agrandie en conséquence.</p>` : ''}
-<h4>Vie courante par mois (estimation)</h4><p class="soft small">Ce que vous payez vous-même au fil du mois, en dehors des charges régulières de l'étape 2. Remplissez ce que vous connaissez, l'appli corrigera avec vos dépenses réelles.</p>${vcInputs('ob.vc', ob.vc)}${vieO != null ? `<p class="soft small">Revenus ${eu(rev, true)} − charges ${eu(fixes, true)} − vie courante ${eu(vieO, true)} : vous pouvez épargner environ <b>${eu(Math.max(0, rev - fixes - vieO), true)}</b> par mois.</p>` : ''}
+${rev && fixes / rev > 0.5 ? `<p class="soft small">Vos prélèvements représentent ${Math.round(fixes / rev * 100)} % de vos revenus : l'enveloppe Essentiel a été agrandie en conséquence.</p>` : ''}
+<h4>Dépenses du quotidien : votre estimation par mois</h4><p class="soft small">Ce que vous payez vous-même au fil du mois, en dehors des prélèvements de l'étape 2. Remplissez ce que vous connaissez, l'appli corrigera avec vos dépenses réelles.</p>${vcInputs('ob.vc', ob.vc)}${vieO != null ? `<p class="soft small">Revenus ${eu(rev, true)} − prélèvements ${eu(fixes, true)} − dépenses du quotidien ${eu(vieO, true)} : vous pouvez épargner environ <b>${eu(Math.max(0, rev - fixes - vieO), true)}</b> par mois.</p>` : ''}
 <label>Virement vers votre épargne à chaque paie${amt('vir', vir)}</label><p class="soft small">C'est ce que vous virerez vous-même sur votre épargne, au rituel du jour de paie. ${eng ? `Proposition : l'enveloppe Avenir (${eu(Math.round(rev * rep.avenir / 100), true)}) moins ce qui y part déjà chaque mois (crédits, investissement locatif, épargne des enfants : ${eu(eng, true)}). ` : ''}Commencez petit si besoin : 20 € par mois, c'est déjà une habitude.</p></div>
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   }
@@ -788,7 +788,7 @@ ${s(3, 'L\'argent de poche des enfants', poche.length ? `<p class="soft small">$
 }
 
 function recsSheet() {
-  return `<div class="sheet"><header><h3>Revenus et charges régulières</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
+  return `<div class="sheet"><header><h3>Prélèvements et virements automatiques</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${RULE}<p class="soft small">Les opérations automatiques sont comptées toutes seules à leur date. Celles « à valider » apparaissent dans « À confirmer ». Le passage de la paie principale lance le rituel.</p>
 ${RECS.map(r => `<button class="op" data-act="recedit" data-id="${r.id}"><span class="cic">${(r.sens === 'entree' ? B.CATS_IN[r.categorie] : B.CATS[r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(r.libelle)}${r.estPaie ? ' <small class="tag">paie</small>' : ''}${r.actif === false ? ' <small class="tag">en pause</small>' : ''}</b><small>${freqTxt(r)} · ${isAuto(r) ? 'automatique' : 'à valider'}</small></span><span class="opm ${r.sens === 'entree' ? 'g' : ''}">${r.sens === 'entree' ? '+' : '−'}${money(r.montant)}</span></button>`).join('')}
 <div class="row"><button class="btn sm" data-act="recnew" data-v="sortie">Ajouter une charge</button><button class="btn ghost sm" data-act="recnew" data-v="entree">Ajouter un revenu</button></div></div>`;
@@ -814,7 +814,7 @@ ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.e
 
 
 // Vie courante détaillée : un budget par poste de dépense variable (hors prélèvements).
-const RULE = `<div class="rule"><div><b>📅 Charge régulière</b><span>Part toute seule, à une date connue : loyer, crédit, assurance, mutuelle, abonnements, cantine. Si le montant varie un peu (électricité, eau), mettez le montant habituel : vous corrigerez dans l'historique.</span></div><div><b>🛒 Vie courante</b><span>Ce que vous payez vous-même, par carte ou en espèces, au fil du mois : courses, carburant, pharmacie, sorties, cadeaux.</span></div></div>`;
+const RULE = `<div class="rule"><div><b>📅 Prélèvements et virements automatiques</b><span>Ce qui part (ou arrive) tout seul, à une date connue : loyer, crédit, assurance, mutuelle, abonnements, cantine. Si le montant varie un peu (électricité, eau), mettez le montant habituel : vous corrigerez dans l'historique.</span></div><div><b>🛒 Dépenses du quotidien</b><span>Ce que vous payez vous-même, par carte ou en espèces, au fil du mois : courses, carburant, pharmacie, sorties, cadeaux.</span></div></div>`;
 const VIECATS = ['courses', 'midi', 'transport', 'sante', 'enfants', 'sorties', 'loisirs', 'shopping', 'cadeaux', 'divers'];
 const VIELBL = { transport: 'Carburant et déplacements' };
 const VIEHELP = { courses: 'supermarché, drive, marché', midi: 'cantine d\'entreprise, sandwichs', transport: 'carburant, péages, parking, tickets', sante: 'pharmacie, restes à charge', enfants: 'vêtements, fournitures, sorties', sorties: 'restaurants, cafés, cinéma', loisirs: 'sport, culture, hobbies', shopping: 'vêtements, maison, high-tech', cadeaux: 'anniversaires, fêtes', divers: 'le reste' };
@@ -824,7 +824,7 @@ const vcToCents = vc => Object.fromEntries(VIECATS.map(k => [k, parseEuro(vc[k])
 // Part déjà prélevée chaque mois pour une catégorie (abonnement de transport, cantine…) : à ne pas compter deux fois.
 const fixeCat = k => F ? RECS.filter(r => r.sens === 'sortie' && r.categorie === k && r.actif !== false).reduce((t, r) => t + B.mensuel(r), 0)
   : ob ? CHARGES.filter(c => c.cat === k && ob.ch[c.k]?.on && (!c.kid || ob.kids)).reduce((t, c) => t + (parseEuro(ob.ch[c.k].m) || 0), 0) + (ob.extra || []).filter(x => x.cat === k).reduce((t, x) => t + (parseEuro(x.m) || 0), 0) : 0;
-const vcInputs = (prefix, vc) => `<div class="vc">${VIECATS.map(k => `<label class="vcl"><span>${B.CATS[k].ic} ${VIELBL[k] || B.CATS[k].label}<small>${VIEHELP[k]}${fixeCat(k) ? `<em>déjà prélevé : ${eu(fixeCat(k), true)} par mois, n'indiquez que le reste</em>` : ''}</small></span><span class="amt"><input inputmode="decimal" data-f="${prefix}.${k}" value="${esc(vc[k] || '')}" placeholder="0"><b>€</b></span></label>`).join('')}<div class="vct"><span>Total vie courante</span><b>${eu(vcTotal(vc) || 0, true)} par mois</b></div></div>`;
+const vcInputs = (prefix, vc) => `<div class="vc">${VIECATS.map(k => `<label class="vcl"><span>${B.CATS[k].ic} ${VIELBL[k] || B.CATS[k].label}<small>${VIEHELP[k]}${fixeCat(k) ? `<em>déjà prélevé : ${eu(fixeCat(k), true)} par mois, n'indiquez que le reste</em>` : ''}</small></span><span class="amt"><input inputmode="decimal" data-f="${prefix}.${k}" value="${esc(vc[k] || '')}" placeholder="0"><b>€</b></span></label>`).join('')}<div class="vct"><span>Total dépenses du quotidien</span><b>${eu(vcTotal(vc) || 0, true)} par mois</b></div></div>`;
 const envProp = () => virCalc(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage(), B.chargesMensuelles(RECS), vcTotal(sheet.e.vc));
 function enveloppesSheet() {
   const e = sheet.e, rev = B.revenusMensuels(RECS), tot = e.essentiel + e.plaisir + e.avenir;
@@ -833,9 +833,9 @@ function enveloppesSheet() {
   const st = (k, l) => `<div class="rep"><span><b>${l}</b></span><span class="stp"><button class="iconbtn" data-act="erep" data-k="${k}" data-d="-5">−</button><b>${e[k]} %</b><button class="iconbtn" data-act="erep" data-k="${k}" data-d="5">+</button></span><span class="soft">${eu(Math.round(rev * e[k] / 100), true)}</span></div>`;
   return `<div class="sheet"><header><h3>Enveloppes et épargne prévue</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir')}${tot !== 100 ? `<p class="err">Total : ${tot} %. Il faut arriver à 100 %.</p>` : ''}
-<h4>Vie courante par mois</h4>${RULE}<p class="soft small">Indiquez ici la vie courante, poste par poste. Une estimation suffit : l'appli la corrigera avec vos dépenses réelles.</p>${vcInputs('env.vc', e.vc)}
+<h4>Dépenses du quotidien par mois</h4>${RULE}<p class="soft small">Indiquez ici vos dépenses du quotidien, poste par poste. Une estimation suffit : l'appli la corrigera avec vos dépenses réelles.</p>${vcInputs('env.vc', e.vc)}
 ${mes != null ? `<p class="soft small">Mesuré sur vos derniers cycles : <b>${eu(mes, true)}</b> par mois. <span class="soft">Comparez avec votre total.</span></p>` : '<p class="soft small">Une estimation suffit pour commencer. Après votre premier cycle complet, l\'appli vous donnera le chiffre réel.</p>'}
-<dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Charges régulières<small>prélèvements, crédits, épargne des enfants…</small></dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Vie courante</dt><dd>${vie != null ? '−' + eu(vie, true) : 'à indiquer'}</dd></div><div><dt><b>Ce que vous pouvez épargner</b></dt><dd><b>${vie != null ? eu(Math.max(0, rev - fixes - vie), true) : '?'}</b></dd></div></dl>
+<dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Prélèvements et virements<small>loyer, crédits, assurances, épargne des enfants…</small></dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Dépenses du quotidien</dt><dd>${vie != null ? '−' + eu(vie, true) : 'à indiquer'}</dd></div><div><dt><b>Ce que vous pouvez épargner</b></dt><dd><b>${vie != null ? eu(Math.max(0, rev - fixes - vie), true) : '?'}</b></dd></div></dl>
 ${vie != null && eng < rev * e.avenir / 100 && floor10(rev - fixes - vie) > virPropose(rev, e.avenir, eng) ? `<p class="soft small">Votre enveloppe Avenir (${e.avenir} %) limite la proposition à ${eu(virPropose(rev, e.avenir, eng), true)}.</p>` : ''}
 <label>Virement vers votre épargne à chaque paie<span class="amt"><input inputmode="decimal" data-f="env.vir" value="${esc(e.vir)}"><b>€</b></span></label>
 <p class="soft small">Le montant que vous virez vous-même au rituel du jour de paie. Proposition : <b>${eu(prop, true)}</b>. <button class="link" data-act="virprop">L'utiliser</button></p>
@@ -866,7 +866,7 @@ function envDetailSheet(e) {
 <h4>3. Le total</h4>
 <dl class="calc"><div><dt>Avenir prévu chaque mois</dt><dd><b>${money(engTot + vir)}</b></dd></div><div><dt>Enveloppe Avenir (${F.reglages.repartition.avenir} % des revenus)</dt><dd>${eu(Math.round(B.revenusMensuels(RECS) * F.reglages.repartition.avenir / 100), true)}</dd></div><div><dt>Déjà parti ce cycle</dt><dd>${money(dep)}</dd></div></dl>
 <p class="soft small">Votre épargne de précaution (le coussin de l'escalier) ne grossit qu'avec le virement de l'étape 2 : les crédits et l'épargne des enfants préparent l'avenir, mais ce n'est pas de l'argent disponible en cas de coup dur.</p>
-<div class="row"><button class="btn sm" data-act="enveloppes">Modifier mon virement</button><button class="btn ghost sm" data-act="recs">Mes charges régulières</button></div></div>`;
+<div class="row"><button class="btn sm" data-act="enveloppes">Modifier mon virement</button><button class="btn ghost sm" data-act="recs">Mes prélèvements</button></div></div>`;
 }
 
 function catsSheet() {
