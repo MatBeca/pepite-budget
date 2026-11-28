@@ -104,6 +104,7 @@ export function solde(F, ops) {
   let s = F.ancrage?.solde || 0;
   for (const o of ops) {
     if ((o.creeLe || 0) <= ts) continue;
+    if (o.dejaDansSolde) continue; // virement fait avant le solde de départ : déjà dedans
     s += o.sens === 'entree' ? o.montant : -o.montant;
   }
   return s;
