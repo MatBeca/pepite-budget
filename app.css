@@ -285,3 +285,6 @@ svg.pep.big{width:150px;height:130px;animation:mrnug .7s cubic-bezier(.3,1.5,.5,
 .formula span{color:var(--blue);font-weight:900;margin:0 2px}
 .howto{display:block;margin:8px auto 0}
 .ritvir{margin-top:6px}
+button.env{display:block;width:100%;border:0;background:none;padding:4px 0;text-align:left;color:inherit}
+button.env:active{opacity:.7}
+.sheet h4{margin:16px 0 4px}

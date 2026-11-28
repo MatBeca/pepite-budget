@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.2.4';
+const VERSION = 'v1.3.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -129,6 +129,19 @@ function obAvenirEngage() {
     + ob.extra.filter(x => AVENIR_CATS.includes(x.cat)).reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
 }
 const virPropose = (rev, pct, engage) => Math.max(0, Math.round((rev * pct / 100 - engage) / 1000) * 1000);
+// Capacité d'épargne réelle : revenus − toutes les charges régulières − vie courante (courses, carburant, sorties…).
+const floor10 = c => Math.max(0, Math.floor(c / 1000) * 1000);
+const virCalc = (rev, pct, engage, fixes, vie) => vie == null ? virPropose(rev, pct, engage) : Math.min(virPropose(rev, pct, engage), floor10(rev - fixes - vie));
+// Vie courante mesurée : moyenne des dépenses notées à la main sur les cycles complets (null s'il n'y en a pas encore).
+function vieMesuree() {
+  if (!F) return null;
+  const debut = B.key(new Date(F.creeLe || Date.now()));
+  const cs = cyclesPasses(4).slice(1).filter(c => c.start >= debut);
+  if (!cs.length) return null;
+  const tot = cs.reduce((t, c) => t + OPS.filter(o => o.date >= c.start && o.date < c.next && o.sens === 'sortie' && !o.recurrenceId && o.categorie !== 'ajustement').reduce((x, o) => x + o.montant, 0), 0);
+  return Math.round(tot / cs.length);
+}
+const vieRef = () => vieMesuree() ?? (F?.reglages?.vieCourante ?? null);
 function targets() {
   const b = B.budgets(F, RECS);
   const remb = avenirEngage();
@@ -331,7 +344,7 @@ const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne'
 const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
 const XCATS = ['logement', 'immolocatif', 'remboursement', 'epenfants', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
-  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], kids: false, solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
+  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], kids: false, vie: '', solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
 }
 // Le brouillon du premier lancement est gardé sur le téléphone : une mise à jour ou un rechargement ne l'efface pas.
 const obKey = () => 'pb-ob-' + (user?.uid || '');
@@ -364,14 +377,14 @@ function obDefaultRep() {
 
 async function finishOb() {
   const { rev } = obNums(), rep = ob.rep || obDefaultRep();
-  const vir = ob.vir != null ? (parseEuro(ob.vir) || 0) : virPropose(rev, rep.avenir, obAvenirEngage());
+  const vir = ob.vir != null ? (parseEuro(ob.vir) || 0) : virCalc(rev, rep.avenir, obAvenirEngage(), obNums().fixes, parseEuro(ob.vie));
   const jour = Math.min(31, Math.max(1, parseInt(ob.jour, 10) || 5));
   if (!ob.ok) { ob.err = 'Merci d\'accepter la politique de confidentialité pour continuer.'; return render(); }
   const now = Date.now(), b = writeBatch(db);
   b.set(fRef(), {
     membres: [user.uid], familleEnfants: '', creeLe: now, version: VERSION,
     consentement: { date: now, version: PRIVACY_VERSION },
-    reglages: { jourPaie: jour, cycle: 'paie', repartition: rep, moisCoussin: 3, virement: vir, envMap: {}, pocheExclus: pocheExclus() },
+    reglages: { jourPaie: jour, cycle: 'paie', repartition: rep, moisCoussin: 3, virement: vir, vieCourante: parseEuro(ob.vie), envMap: {}, pocheExclus: pocheExclus() },
     ancrage: { solde: parseSigned(ob.solde) || 0, ts: now }, recaleLe: today(),
     epargne: parseEuro(ob.ep) || 0, escalier: {}, rituels: {}, neg: {}, statsOff: false
   });
@@ -582,7 +595,7 @@ function homeView() {
   const due = B.pending(RECS.filter(r => !isAuto(r)), OPS, B.prevStart(today(), F), c.next, B.depuisOf(F)).filter(p => p.d <= today() && !(st.paie && p.r.id === st.paie.r.id && p.d === st.paie.d));
   const M = marches(), mc = marcheCourante(M), next = mc && mc.actions.find(a => !a.done);
   const needRecal = B.diffDays(F.recaleLe || today(), today()) >= 7 || (new Date().getDay() === 0 && F.recaleLe !== today());
-  const bar = e => { const pct = t[e] ? Math.min(100, Math.round(dep[e] / t[e] * 100)) : 0, ov = t[e] && dep[e] > t[e]; return `<div class="env"><div class="envh"><b>${B.ENV[e].label} <small class="envd">${ENVD[e]}</small></b><span>${money(dep[e], '', true)} <small>/ ${eu(t[e], true)}</small></span></div><div class="gauge${ov ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${pct}%"></i></div></div>`; };
+  const bar = e => { const pct = t[e] ? Math.min(100, Math.round(dep[e] / t[e] * 100)) : 0, ov = t[e] && dep[e] > t[e]; return `<button class="env" data-act="envdet" data-e="${e}"><div class="envh"><b>${B.ENV[e].label} <small class="envd">${ENVD[e]}</small></b><span>${money(dep[e], '', true)} <small>/ ${eu(t[e], true)}</small></span></div><div class="gauge${ov ? ' over' : ''}" style="--c:${B.ENV[e].color}"><i style="width:${pct}%"></i></div></button>`; };
   return `${topbar()}<main class="view">
 <section class="hero${c.parJour < 0 && !st.paie ? ' neg' : ''}"><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
 ${st.paie ? `<div class="row"><button class="btn gold full big" data-act="occok" data-r="${st.paie.r.id}" data-d="${st.paie.d}">Ma paie est arrivée</button></div>` : `<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Vous pouvez dépenser</span><strong>${money(Math.max(c.parJour, 0), 'cdj', true)}</strong><span class="lbl">par jour jusqu'au ${dLong(c.next).replace(/^\w+ /, '')}</span></button>
@@ -593,7 +606,7 @@ ${installCard()}
 ${needRecal ? `<section class="card recal"><h3>Petit point du solde</h3><p>Votre compte courant affiche-t-il bien ${money(c.solde)} ?</p><div class="row"><button class="btn gr sm" data-act="recalok">Oui</button><button class="btn ghost sm" data-act="recal">Non, corriger</button></div></section>` : ''}
 ${due.length ? `<section class="card"><h3>À confirmer</h3><p class="soft small">Ces opérations se valident à la main : touchez « C'est fait » une fois réglées.</p>${due.slice(0, 6).map(p => `<div class="due"><span class="cic">${(p.r.sens === 'entree' ? B.CATS_IN[p.r.categorie] : B.CATS[p.r.categorie] || B.CATS.divers)?.ic || '•'}</span><span class="opt"><b>${esc(p.r.libelle)}</b><small>${dShort(p.d)} · <button class="link" data-act="occedit" data-r="${p.r.id}" data-d="${p.d}">modifier</button></small></span><span class="opm ${p.r.sens === 'entree' ? 'g' : ''}">${p.r.sens === 'entree' ? '+' : '−'}${money(p.r.montant)}</span><button class="btn ${p.r.estPaie ? 'gold' : 'gr'} sm" data-act="occok" data-r="${p.r.id}" data-d="${p.d}">${p.r.estPaie ? 'Ma paie est arrivée' : 'C\'est fait'}</button></div>`).join('')}${due.length > 6 ? `<p class="soft small">Et ${due.length - 6} autre${due.length - 6 > 1 ? 's' : ''}.</p>` : ''}</section>` : ''}
 ${ritCard(c)}${zeroCard()}
-<section class="card"><h3>Mes enveloppes du cycle</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}</section>
+<section class="card"><h3>Mes enveloppes du cycle</h3>${['essentiel', 'plaisir', 'avenir'].map(bar).join('')}<p class="soft small">Touchez une enveloppe pour voir son détail.</p></section>
 ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="num">${mc.n}</span><span><small>Marche ${mc.n} · ${mc.titre}</small><b>${next ? next.t : 'Marche franchie !'}</b></span>${I.chev}</button>` : ''}
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
 <section class="card"><h3>Dernières opérations</h3>${OPS.length ? OPS.slice(0, 5).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -650,6 +663,7 @@ function reglagesView() {
 <h4>Mon budget</h4>
 ${it('recs', 'Revenus et charges régulières', `${money(rev, '', true)} de revenus, ${money(ch, '', true)} de charges par mois`)}
 ${it('paie', 'Jour de paie et cycle', `Le ${R.jourPaie} du mois · ${R.cycle === 'mois' ? 'mois civil' : 'de paie à paie'}`)}
+${it('envavenir', 'Mon épargne du mois', 'Comment elle se construit : prélèvements, virement, total')}
 ${it('enveloppes', 'Enveloppes et épargne prévue', `${R.repartition.essentiel} / ${R.repartition.plaisir} / ${R.repartition.avenir} · virement de ${eu(R.virement || 0, true)}`)}
 ${it('cats', 'Catégories et enveloppes', 'Rattacher chaque catégorie à une enveloppe')}
 ${it('recal', 'Recaler le solde du compte courant', 'Si l\'appli et votre banque ne disent pas la même chose')}
@@ -712,12 +726,13 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
     `<div class="card"><label>Solde actuel de votre compte courant${amt('solde', ob.solde)}</label><p class="soft small">Regardez votre appli bancaire. Mettez un signe moins s'il est négatif, par exemple -120.</p>
 <label>Épargne déjà disponible (facultatif)${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes d'épargne que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient, et elle ne doit pas servir de coussin à la famille.</p></div>`;
   if (s === 3) {
-    const rep = ob.rep || obDefaultRep(), eng = obAvenirEngage(), vir = ob.vir != null ? ob.vir : inEuro(virPropose(rev, rep.avenir, eng));
+    const rep = ob.rep || obDefaultRep(), eng = obAvenirEngage(), vieO = parseEuro(ob.vie), vir = ob.vir != null ? ob.vir : inEuro(virCalc(rev, rep.avenir, eng, fixes, vieO)) || '0';
     const st = (k, l, d) => `<div class="rep"><span><b>${l}</b><small>${d}</small></span><span class="stp"><button class="iconbtn" data-act="rep" data-k="${k}" data-d="-5" aria-label="Moins">−</button><b>${rep[k]} %</b><button class="iconbtn" data-act="rep" data-k="${k}" data-d="5" aria-label="Plus">+</button></span><span class="soft">${eu(Math.round(rev * rep[k] / 100), true)}</span></div>`;
     body = head('Vos trois enveloppes', 'On part d\'une convention simple, la règle 50 / 30 / 20. Ce n\'est pas une norme : ajustez à votre vie.') +
       `<div class="card">${st('essentiel', 'Essentiel', 'logement, courses, transport, santé')}${st('plaisir', 'Plaisir', 'sorties, loisirs, cadeaux')}${st('avenir', 'Avenir', 'épargne et remboursements')}
 ${rep.essentiel + rep.plaisir + rep.avenir !== 100 ? `<p class="err">Le total fait ${rep.essentiel + rep.plaisir + rep.avenir} % : ajustez pour arriver à 100 %.</p>` : ''}
 ${rev && fixes / rev > 0.5 ? `<p class="soft small">Vos charges fixes représentent ${Math.round(fixes / rev * 100)} % de vos revenus : l'enveloppe Essentiel a été agrandie en conséquence.</p>` : ''}
+<label>Vie courante par mois (estimation)<small class="soft">courses, carburant, sorties, santé : tout ce qui n'est pas prélevé</small>${amt('vie', ob.vie)}</label>${vieO != null ? `<p class="soft small">Revenus ${eu(rev, true)} − charges ${eu(fixes, true)} − vie courante ${eu(vieO, true)} : vous pouvez épargner environ <b>${eu(Math.max(0, rev - fixes - vieO), true)}</b> par mois.</p>` : ''}
 <label>Virement vers votre épargne à chaque paie${amt('vir', vir)}</label><p class="soft small">C'est ce que vous virerez vous-même sur votre épargne, au rituel du jour de paie. ${eng ? `Proposition : l'enveloppe Avenir (${eu(Math.round(rev * rep.avenir / 100), true)}) moins ce qui y part déjà chaque mois (crédits, investissement locatif, épargne des enfants : ${eu(eng, true)}). ` : ''}Commencez petit si besoin : 20 € par mois, c'est déjà une habitude.</p></div>
 <label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   }
@@ -790,16 +805,47 @@ ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.e
 <div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
 }
 
+const envProp = () => virCalc(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage(), B.chargesMensuelles(RECS), parseEuro(sheet.e.vie));
 function enveloppesSheet() {
   const e = sheet.e, rev = B.revenusMensuels(RECS), tot = e.essentiel + e.plaisir + e.avenir;
+  const fixes = B.chargesMensuelles(RECS), eng = avenirEngage(), mes = vieMesuree();
+  const vie = parseEuro(e.vie), prop = virCalc(rev, e.avenir, eng, fixes, vie);
   const st = (k, l) => `<div class="rep"><span><b>${l}</b></span><span class="stp"><button class="iconbtn" data-act="erep" data-k="${k}" data-d="-5">−</button><b>${e[k]} %</b><button class="iconbtn" data-act="erep" data-k="${k}" data-d="5">+</button></span><span class="soft">${eu(Math.round(rev * e[k] / 100), true)}</span></div>`;
   return `<div class="sheet"><header><h3>Enveloppes et épargne prévue</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${st('essentiel', 'Essentiel')}${st('plaisir', 'Plaisir')}${st('avenir', 'Avenir')}${tot !== 100 ? `<p class="err">Total : ${tot} %. Il faut arriver à 100 %.</p>` : ''}
+<label>Vie courante par mois<small class="soft">courses, carburant, sorties, santé, petits achats : tout ce qui n'est pas prélevé</small><span class="amt"><input inputmode="decimal" data-f="env.vie" value="${esc(e.vie)}" placeholder="estimation"><b>€</b></span></label>
+${mes != null ? `<p class="soft small">Mesuré sur vos derniers cycles : <b>${eu(mes, true)}</b> par mois. <button class="link" data-act="viemes">Utiliser ce chiffre</button></p>` : '<p class="soft small">Une estimation suffit pour commencer. Après votre premier cycle complet, l\'appli vous donnera le chiffre réel.</p>'}
+<dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Charges régulières<small>prélèvements, crédits, épargne des enfants…</small></dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Vie courante</dt><dd>${vie != null ? '−' + eu(vie, true) : 'à indiquer'}</dd></div><div><dt><b>Ce que vous pouvez épargner</b></dt><dd><b>${vie != null ? eu(Math.max(0, rev - fixes - vie), true) : '?'}</b></dd></div></dl>
+${vie != null && eng < rev * e.avenir / 100 && floor10(rev - fixes - vie) > virPropose(rev, e.avenir, eng) ? `<p class="soft small">Votre enveloppe Avenir (${e.avenir} %) limite la proposition à ${eu(virPropose(rev, e.avenir, eng), true)}.</p>` : ''}
 <label>Virement vers votre épargne à chaque paie<span class="amt"><input inputmode="decimal" data-f="env.vir" value="${esc(e.vir)}"><b>€</b></span></label>
-<p class="soft small">C'est le montant que vous virez vous-même sur votre épargne, au rituel du jour de paie. Il est retiré du chiffre du jour tant qu'il n'est pas fait.</p>
-<dl class="calc"><div><dt>Enveloppe Avenir (${e.avenir} % des revenus)</dt><dd>${eu(Math.round(rev * e.avenir / 100), true)}</dd></div><div><dt>Déjà engagé chaque mois<small>crédits, investissement locatif, épargne des enfants</small></dt><dd>−${eu(avenirEngage(), true)}</dd></div><div><dt>Reste pour votre épargne</dt><dd><b>${eu(virPropose(rev, e.avenir, avenirEngage()), true)}</b></dd></div></dl>
-<button class="link" data-act="virprop">Utiliser ${eu(virPropose(rev, e.avenir, avenirEngage()), true)}</button>${avenirEngage() > rev * e.avenir / 100 ? '<p class="soft small">Vos engagements dépassent déjà l\'enveloppe Avenir : augmentez sa part, ou gardez un petit virement symbolique pour l\'habitude.</p>' : ''}
+<p class="soft small">Le montant que vous virez vous-même au rituel du jour de paie. Proposition : <b>${eu(prop, true)}</b>. <button class="link" data-act="virprop">L'utiliser</button></p>
 <div class="row"><button class="btn" data-act="envsave" ${tot !== 100 ? 'disabled' : ''}>Enregistrer</button></div></div>`;
+}
+
+// Détail d'une enveloppe sur le cycle en cours. Avenir : comment se construit l'épargne du mois.
+function envDetailSheet(e) {
+  const c = curCycle(), t = targets(), ops = OPS.filter(o => o.date >= c.start && o.date < c.next && B.envOf(o, envMap()) === e);
+  const head = `<div class="sheet"><header><h3>${B.ENV[e].label}</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>`;
+  if (e !== 'avenir') {
+    const byCat = {};
+    for (const o of ops) byCat[o.categorie] = (byCat[o.categorie] || 0) + o.montant;
+    const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    const dep = rows.reduce((x, [, v]) => x + v, 0);
+    return head + `<p class="soft">${ENVD[e]}. Prévu ce cycle : <b>${eu(t[e], true)}</b> (${F.reglages.repartition[e]} % de vos revenus).</p>
+<dl class="calc">${rows.map(([k, v]) => `<div><dt>${(B.CATS[k] || B.CATS.divers).ic} ${(B.CATS[k] || B.CATS.divers).label}</dt><dd>${money(v)}</dd></div>`).join('') || '<div><dt>Rien pour l\'instant</dt><dd></dd></div>'}<div><dt><b>Dépensé</b></dt><dd><b>${money(dep)}</b></dd></div><div><dt>Reste</dt><dd class="${dep > t[e] ? 'err' : 'g'}">${money(t[e] - dep)}</dd></div></dl></div>`;
+  }
+  const engs = RECS.filter(r => r.sens === 'sortie' && r.actif !== false && AVENIR_CATS.includes(r.categorie));
+  const vir = F.reglages.virement || 0, rit = rituelOf(c.start), fait = rit.epargne === true, saute = rit.epargne === 'skip';
+  const engTot = engs.reduce((x, r) => x + B.mensuel(r), 0), dep = ops.reduce((x, o) => x + o.montant, 0);
+  return head + `<p class="soft">Tout ce qui prépare l'avenir chaque mois : ce qui part déjà tout seul, et le virement que vous faites vous-même.</p>
+<h4>1. Ce qui part tout seul chaque mois</h4>
+<dl class="calc">${engs.map(r => `<div><dt>${(B.CATS[r.categorie] || {}).ic || ''} ${esc(r.libelle)}<small>${(B.CATS[r.categorie] || {}).label || ''} · ${dShort(B.occurrences(r, c.start, c.next)[0] || c.start)}</small></dt><dd>${money(B.mensuel(r))}</dd></div>`).join('') || '<div><dt>Aucun crédit, investissement ou épargne des enfants enregistré</dt><dd></dd></div>'}<div><dt><b>Sous-total</b></dt><dd><b>${money(engTot)}</b></dd></div></dl>
+<h4>2. Votre virement vers votre épargne</h4>
+<dl class="calc"><div><dt>Montant prévu à chaque paie<small>${fait ? 'fait pour ce cycle' : saute ? 'pas ce mois-ci' : 'à faire au rituel du jour de paie'}</small></dt><dd>${money(vir)}</dd></div></dl>
+<h4>3. Le total</h4>
+<dl class="calc"><div><dt>Avenir prévu chaque mois</dt><dd><b>${money(engTot + vir)}</b></dd></div><div><dt>Enveloppe Avenir (${F.reglages.repartition.avenir} % des revenus)</dt><dd>${eu(Math.round(B.revenusMensuels(RECS) * F.reglages.repartition.avenir / 100), true)}</dd></div><div><dt>Déjà parti ce cycle</dt><dd>${money(dep)}</dd></div></dl>
+<p class="soft small">Votre épargne de précaution (le coussin de l'escalier) ne grossit qu'avec le virement de l'étape 2 : les crédits et l'épargne des enfants préparent l'avenir, mais ce n'est pas de l'argent disponible en cas de coup dur.</p>
+<div class="row"><button class="btn sm" data-act="enveloppes">Modifier mon virement</button><button class="btn ghost sm" data-act="recs">Mes charges régulières</button></div></div>`;
 }
 
 function catsSheet() {
@@ -862,6 +908,7 @@ function sheetView() {
   else if (t === 'rec') h = recEditSheet();
   else if (t === 'env') h = enveloppesSheet();
   else if (t === 'cats') h = catsSheet();
+  else if (t === 'envdet') h = envDetailSheet(sheet.e);
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
   else if (t === 'marche') h = marcheSheet(sheet.ns || [sheet.n]);
@@ -1015,10 +1062,13 @@ const ACT = {
   paie: () => { sheet = { t: 'paie', j: F.reglages.jourPaie, c: F.reglages.cycle }; },
   cyc: el => { sheet.c = el.dataset.v; },
   paiesave: async () => { const j = Number(sheet.j); await updateDoc(fRef(), { 'reglages.jourPaie': j, 'reglages.cycle': sheet.c }); const p = paieRec(); if (p && p.frequence !== 'hebdomadaire') await updateDoc(doc(col('recurrences'), p.id), { jour: j }); sheet = null; flash('Enregistré'); },
-  enveloppes: () => { sheet = { t: 'env', e: { ...F.reglages.repartition, vir: inEuro(F.reglages.virement || 0) } }; },
-  erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); if (k === 'avenir') sheet.e.vir = inEuro(virPropose(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage())) || '0'; },
-  virprop: () => { sheet.e.vir = inEuro(virPropose(B.revenusMensuels(RECS), sheet.e.avenir, avenirEngage())) || '0'; },
-  envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0; await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v }); sheet = null; flash('Enregistré', 'Les jauges changent tout de suite. Le chiffre du jour, lui, dépend de votre solde, de vos charges à venir et de l\'épargne pas encore virée.'); },
+  enveloppes: () => { const v = vieRef(); sheet = { t: 'env', e: { ...F.reglages.repartition, vir: inEuro(F.reglages.virement || 0) || '0', vie: v != null ? inEuro(v) || '0' : '' } }; },
+  erep: el => { const k = el.dataset.k; sheet.e[k] = Math.max(0, Math.min(100, sheet.e[k] + Number(el.dataset.d))); if (k === 'avenir') sheet.e.vir = inEuro(envProp()) || '0'; },
+  virprop: () => { sheet.e.vir = inEuro(envProp()) || '0'; },
+  viemes: () => { sheet.e.vie = inEuro(vieMesuree()) || '0'; sheet.e.vir = inEuro(envProp()) || '0'; },
+  envsave: async () => { const e = sheet.e, v = parseEuro(e.vir) ?? 0, vie = parseEuro(e.vie); await updateDoc(fRef(), { 'reglages.repartition': { essentiel: e.essentiel, plaisir: e.plaisir, avenir: e.avenir }, 'reglages.virement': v, 'reglages.vieCourante': vie ?? null }); sheet = null; flash('Enregistré', 'Les jauges changent tout de suite. Le chiffre du jour, lui, dépend de votre solde, de vos charges à venir et de l\'épargne pas encore virée.'); },
+  envavenir: () => { sheet = { t: 'envdet', e: 'avenir' }; },
+  envdet: el => { sheet = { t: 'envdet', e: el.dataset.e }; },
   cats: () => { sheet = { t: 'cats', map: { ...envMap() } }; },
   catenv: el => { sheet.map[el.dataset.k] = el.dataset.v; },
   catsave: async () => { await updateDoc(fRef(), { 'reglages.envMap': sheet.map }); sheet = null; flash('Enregistré'); },
@@ -1051,7 +1101,7 @@ function update(el, commit) {
   if (root === 'ob') { setPath(ob, rest.join('.'), v); saveOb(); if (live || commit) render(); return; }
   if (root === 'pad') { padS[rest[0]] = v; if (rest[0] === 'date' && commit) render(); return; }
   if (root === 'rec') { sheet.r[rest[0]] = v; if (live) render(); return; }
-  if (root === 'env') { sheet.e.vir = v; return; }
+  if (root === 'env') { sheet.e[rest[0]] = v; if (commit && rest[0] === 'vie') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
   if (root === 'sheet') { sheet[rest[0]] = v; if (live) render(); return; }
   if (root === 'q') { filt.q = v; render(); return; }
   form[f] = v;
