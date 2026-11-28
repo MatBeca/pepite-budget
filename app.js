@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.1';
+const VERSION = 'v1.0.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -197,7 +197,8 @@ function afterData() {
 const CHARGES = [
   { k: 'logement', l: 'Loyer ou crédit immobilier', cat: 'logement', j: 1 },
   { k: 'energie', l: 'Électricité et gaz', cat: 'energie', j: 10 },
-  { k: 'eau', l: 'Eau', cat: 'energie', j: 15 },
+  { k: 'copro', l: 'Charges de copropriété', cat: 'logement', j: 1 },
+  { k: 'eau', l: 'Eau (si facturée à part)', cat: 'energie', j: 15 },
   { k: 'telecom', l: 'Internet et mobile', cat: 'telecom', j: 8 },
   { k: 'assurances', l: 'Assurances (habitation, auto, santé)', cat: 'assurances', j: 5 },
   { k: 'transport', l: 'Transport (abonnement, carburant)', cat: 'transport', j: 1 },
@@ -206,12 +207,13 @@ const CHARGES = [
   { k: 'impots', l: 'Impôts mensualisés', cat: 'impots', j: 15 },
   { k: 'credit', l: 'Crédit à la consommation', cat: 'remboursement', j: 5 }
 ];
+const XCATS = ['logement', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
-  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
+  return { step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], solde: '', ep: '', rep: null, vir: null, ok: false, err: '' };
 }
 function obNums() {
   const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0);
-  const fixes = CHARGES.filter(c => ob.ch[c.k].on).reduce((s, c) => s + (parseEuro(ob.ch[c.k].m) || 0), 0);
+  const fixes = CHARGES.filter(c => ob.ch[c.k].on).reduce((s, c) => s + (parseEuro(ob.ch[c.k].m) || 0), 0) + ob.extra.reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
   return { rev, fixes };
 }
 function obDefaultRep() {
@@ -239,6 +241,7 @@ async function finishOb() {
   if (parseEuro(ob.paie)) add({ libelle: 'Salaire', sens: 'entree', montant: parseEuro(ob.paie), categorie: 'salaire', jour, estPaie: true });
   if (parseEuro(ob.paie2)) add({ libelle: 'Second revenu', sens: 'entree', montant: parseEuro(ob.paie2), categorie: 'salaire', jour: Math.min(31, Math.max(1, parseInt(ob.jour2, 10) || jour)), estPaie: false });
   for (const c of CHARGES) { const v = ob.ch[c.k]; if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
+  for (const x of ob.extra) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Charge', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'divers', jour: Math.min(31, Math.max(1, parseInt(x.j, 10) || 1)) });
   try { await b.commit(); ob = null; sheet = { t: 'bienvenue' }; } catch (e) { console.error(e); ob.err = 'Enregistrement impossible. Vérifiez votre connexion et réessayez.'; }
   render();
 }
@@ -496,6 +499,8 @@ function obView() {
 <label>Un second revenu dans le foyer ? (facultatif)${amt('paie2', ob.paie2)}</label>${ob.paie2 ? `<label>Versé le<select data-f="ob.jour2">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === ob.jour2 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>` : ''}</div>`;
   if (s === 1) body = head('Vos charges fixes', 'Cochez ce que vous payez chaque mois et indiquez le montant. Chaque charge devient une opération régulière.') +
     `<div class="card chlist">${CHARGES.map(c => { const v = ob.ch[c.k]; return `<div class="ch ${v.on ? 'on' : ''}"><label class="chk"><input type="checkbox" data-f="ob.ch.${c.k}.on" ${v.on ? 'checked' : ''}><span>${c.l}</span></label>${v.on ? `<div class="chr">${amt(`ch.${c.k}.m`, v.m)}<label class="sm">le<select data-f="ob.ch.${c.k}.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`; }).join('')}
+${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.extra.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. second crédit immobilier)" maxlength="60"><button class="iconbtn" data-act="obxdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`extra.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.extra.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.extra.${i}.cat">${XCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select></div>`).join('')}
+<button class="btn ghost sm full" data-act="obxadd">+ Ajouter une autre charge</button>
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
   if (s === 2) body = head('Votre point de départ', 'L\'appli ne se connecte pas à votre banque : elle part du solde que vous indiquez.') +
     `<div class="card"><label>Solde actuel de votre compte courant${amt('solde', ob.solde)}</label><p class="soft small">Regardez votre appli bancaire. Mettez un signe moins s'il est négatif, par exemple -120.</p>
@@ -710,6 +715,8 @@ const ACT = {
   // premier lancement
   obnext: () => { ob.err = ''; if (ob.step === 3) return finishOb(); if (ob.step === 2 && !ob.rep) ob.rep = obDefaultRep(); ob.step++; scrollTo(0, 0); },
   obback: () => { ob.step = Math.max(0, ob.step - 1); },
+  obxadd: () => { ob.extra.push({ l: '', m: '', j: '1', cat: 'logement' }); },
+  obxdel: el => { ob.extra.splice(Number(el.dataset.i), 1); },
   rep: el => { ob.rep = ob.rep || obDefaultRep(); const k = el.dataset.k; ob.rep[k] = Math.max(0, Math.min(100, ob.rep[k] + Number(el.dataset.d))); },
   // saisie
   key: el => { padS.buf = B.padPress(padS.buf, el.dataset.k); },
