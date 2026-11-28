@@ -8,7 +8,7 @@ import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 
-const VERSION = 'v1.0.4';
+const VERSION = 'v1.0.5';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -51,6 +51,7 @@ const MASCOT = (expr = 'contente', cls = '', pose, vb = 'full') => {
 /* ---------- état ---------- */
 let auth, db, user = null, authReady = false;
 let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [];
+let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
 let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
 let ob = null, padS = null, arm = null, showCalc = false;
@@ -81,8 +82,12 @@ try {
   onAuthStateChanged(auth, u => {
     user = u; authReady = true;
     subs.forEach(f => f()); subsF.forEach(f => f()); subs = []; subsF = [];
-    F = null; fLoaded = false; OPS = []; RECS = [];
+    F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null;
     if (u) {
+      subs.push(onSnapshot(doc(db, 'familles', u.uid), s => {
+        KIDS = s.exists() ? (s.data().kids || []).map(k => ({ name: k.name || 'Enfant', weekly: Number(k.weekly) || 0 })).filter(k => k.weekly > 0) : [];
+        syncPoche(); render();
+      }, () => { KIDS = []; }));
       subs.push(onSnapshot(fRef(), s => {
         F = s.exists() ? { id: s.id, ...s.data() } : null; fLoaded = true;
         if (F && !subsF.length) listenFoyer();
@@ -96,7 +101,7 @@ try {
 
 function listenFoyer() {
   subsF.push(onSnapshot(col('operations'), s => { OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
-  subsF.push(onSnapshot(col('recurrences'), s => { RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); afterData(); }));
+  subsF.push(onSnapshot(col('recurrences'), s => { RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
   usage('ouvertures');
 }
 
@@ -218,9 +223,17 @@ function newOb() {
 const obKey = () => 'pb-ob-' + (user?.uid || '');
 function saveOb() { if (ob && user) ls.set(obKey(), JSON.stringify({ ...ob, err: '' })); }
 function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [] } : null; } catch (e) { return null; } }
+// Argent de poche repris de l'appli enfants : paie hebdomadaire de chaque enfant, ramenée au mois.
+const pocheMois = () => Math.round((KIDS || []).reduce((s, k) => s + k.weekly * 100, 0) * 52 / 12);
+const pocheTxt = () => (KIDS || []).map(k => `${esc(k.name)} ${eu(Math.round(k.weekly * 100))}`).join(', ');
+function syncPoche() {
+  if (!F || !KIDS || !KIDS.length) return;
+  const r = RECS.find(x => x.lienPepite), m = pocheMois();
+  if (r && r.montant !== m) updateDoc(doc(col('recurrences'), r.id), { montant: m }).catch(() => {});
+}
 function obNums() {
   const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0);
-  const fixes = CHARGES.filter(c => ob.ch[c.k].on && (!c.kid || ob.kids)).reduce((s, c) => s + (parseEuro(ob.ch[c.k].m) || 0), 0) + ob.extra.reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
+  const fixes = CHARGES.filter(c => ob.ch[c.k].on && (!c.kid || ob.kids)).reduce((s, c) => s + (c.k === 'poche' && KIDS?.length ? pocheMois() : parseEuro(ob.ch[c.k].m) || 0), 0) + ob.extra.reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
   return { rev, fixes };
 }
 function obDefaultRep() {
@@ -247,7 +260,9 @@ async function finishOb() {
   const add = r => b.set(doc(col('recurrences')), { actif: true, frequence: 'mensuelle', creeLe: now, ...r });
   if (parseEuro(ob.paie)) add({ libelle: 'Salaire', sens: 'entree', montant: parseEuro(ob.paie), categorie: 'salaire', jour, estPaie: true });
   if (parseEuro(ob.paie2)) add({ libelle: 'Second revenu', sens: 'entree', montant: parseEuro(ob.paie2), categorie: 'salaire', jour: Math.min(31, Math.max(1, parseInt(ob.jour2, 10) || jour)), estPaie: false });
-  for (const c of CHARGES) { const v = ob.ch[c.k]; if (c.kid && !ob.kids) continue; if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
+  for (const c of CHARGES) { const v = ob.ch[c.k]; if (c.kid && !ob.kids) continue;
+    if (c.k === 'poche' && KIDS?.length) { if (v.on) add({ libelle: 'Argent de poche (C\'est Pépite)', sens: 'sortie', montant: pocheMois(), categorie: 'enfants', jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || jour)), lienPepite: true }); continue; }
+    if (v.on && parseEuro(v.m)) add({ libelle: c.l.replace(/ \(.*\)$/, ''), sens: 'sortie', montant: parseEuro(v.m), categorie: c.cat, jour: Math.min(31, Math.max(1, parseInt(v.j, 10) || c.j)) }); }
   for (const x of ob.extra) if (parseEuro(x.m)) add({ libelle: (x.l || '').trim() || B.CATS[x.cat]?.label || 'Charge', sens: 'sortie', montant: parseEuro(x.m), categorie: x.cat || 'divers', jour: Math.min(31, Math.max(1, parseInt(x.j, 10) || 1)) });
   try { await b.commit(); ob = null; ls.set(obKey(), ''); sheet = { t: 'bienvenue' }; } catch (e) { console.error(e); ob.err = 'Enregistrement impossible. Vérifiez votre connexion et réessayez.'; }
   render();
@@ -499,7 +514,10 @@ ${up ? '' : '<button class="link" type="button" data-act="reset">Mot de passe ou
 function obView() {
   const s = ob.step, { rev, fixes } = obNums();
   const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>Étape ${s + 1} sur 4</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
-  const chLine = c => { const v = ob.ch[c.k]; return `<div class="ch ${v.on ? 'on' : ''}"><label class="chk"><input type="checkbox" data-f="ob.ch.${c.k}.on" ${v.on ? 'checked' : ''}><span>${c.l}</span></label>${v.on ? `<div class="chr">${amt(`ch.${c.k}.m`, v.m)}<label class="sm">le<select data-f="ob.ch.${c.k}.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`; };
+  if (KIDS?.length && !ob.pocheAuto) { ob.pocheAuto = true; ob.kids = true; ob.ch.poche.on = true; ob.ch.poche.j = ob.jour; }
+  const chLine = c => { const v = ob.ch[c.k];
+    if (c.k === 'poche' && KIDS?.length) return `<div class="ch on"><label class="chk"><input type="checkbox" data-f="ob.ch.poche.on" ${v.on ? 'checked' : ''}><span>Argent de poche : <b>${eu(pocheMois())}</b> par mois</span></label>${v.on ? `<p class="soft small lien">Repris de C'est Pépite (${pocheTxt()} par semaine). Le montant se mettra à jour tout seul si vous changez une paie.</p><div class="chr"><label class="sm">Versé le<select data-f="ob.ch.poche.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`;
+    return `<div class="ch ${v.on ? 'on' : ''}"><label class="chk"><input type="checkbox" data-f="ob.ch.${c.k}.on" ${v.on ? 'checked' : ''}><span>${c.l}</span></label>${v.on ? `<div class="chr">${amt(`ch.${c.k}.m`, v.m)}<label class="sm">le<select data-f="ob.ch.${c.k}.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`; };
   const amt = (f, v, ph = '0') => `<span class="amt"><input inputmode="decimal" data-f="ob.${f}" value="${esc(v)}" placeholder="${ph}"><b>€</b></span>`;
   let body = '';
   if (s === 0) body = head('Vos revenus', 'Commençons par ce qui rentre chaque mois. Des montants approximatifs suffisent, vous pourrez les ajuster.') +
@@ -581,7 +599,7 @@ function recEditSheet() {
   const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
   return `<div class="sheet"><header><h3>${r.id ? 'Modifier' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="recs" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
-<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>
+${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : ${eu(r.montant)} par mois. Changez la paie de vos enfants dans C'est Pépite, il suivra.</p>` : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>`}
 <label>Catégorie<select data-f="rec.categorie">${Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('')}</select></label>
 <label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>
 ${r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
