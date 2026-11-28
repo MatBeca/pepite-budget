@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v1.3.4';
+const VERSION = 'v1.3.5';
 const $app = document.getElementById('app');
 const N = ' ';
 

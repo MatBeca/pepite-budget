@@ -9,6 +9,7 @@ export const ENV = {
 
 export const CATS = {
   courses: { label: 'Courses', ic: '🛒', env: 'essentiel' },
+  midi: { label: 'Repas du midi (travail)', ic: '🥪', env: 'essentiel' },
   logement: { label: 'Logement', ic: '🏠', env: 'essentiel' },
   energie: { label: 'Énergie', ic: '💡', env: 'essentiel' },
   transport: { label: 'Transport', ic: '🚗', env: 'essentiel' },
