@@ -290,3 +290,10 @@ button.env:active{opacity:.7}
 .sheet h4{margin:16px 0 4px}
 .envp{justify-content:center;align-items:center;gap:6px}.pill.sm{min-height:34px;padding:3px 10px;font-size:13px}
 .dest{align-items:center;gap:6px;margin-top:4px}
+
+.vc{display:grid;gap:6px;margin-top:6px}
+.vcl{display:grid;grid-template-columns:1fr 130px;align-items:center;gap:8px;margin:0;font-weight:700}
+.vcl small{display:block;font-weight:600;font-size:12px;color:var(--soft)}
+.vcl .amt input{min-height:42px;font-size:18px}
+.vct{display:flex;justify-content:space-between;border-top:2px solid var(--line);padding-top:8px;margin-top:2px}
+.gauge.mini{height:6px;margin-top:4px;width:min(160px,100%)}
