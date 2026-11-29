@@ -110,4 +110,18 @@ const ocT = { start: '2026-10-01', next: '2026-11-01' };
 const opsD = [{ sens: 'sortie', montant: 134000, categorie: 'courses', date: '2026-10-12' }, { sens: 'sortie', montant: 34000, categorie: 'midi', date: '2026-10-15' }, { sens: 'sortie', montant: 3000, categorie: 'sante', date: '2026-10-15' }];
 const pdf = B.proposeDefis(opsD, { sorties: 20000 }, [ocT]);
 assert.deepEqual(pdf.map(x => [x.cat, x.base, x.cible, x.mesure]), [['courses', 134000, 124000, true], ['midi', 34000, 28000, true], ['sorties', 20000, 18000, false]]);
+// Capture bancaire : solde en tête ignoré, dates d'en-tête reprises, signes, libellés nettoyés
+const capA = B.lireReleve('Compte courant\n1 254,32 €\nVENDREDI 28 NOVEMBRE\nCB CARREFOUR MARKET -148,10 €\nREMB MUTUELLE HARMONIE +90,00 €\nJEUDI 27 NOVEMBRE\nCB AMAZON PAYMENTS -1 029,99 €\nVIR SALAIRE ACME +3 250,00 €', '2026-11-29');
+assert.deepEqual(capA.map(o => [o.date, o.sens, o.montant, o.libelle]), [['2026-11-28', 'sortie', 14810, 'Carrefour Market'], ['2026-11-28', 'entree', 9000, 'Remb Mutuelle Harmonie'], ['2026-11-27', 'sortie', 102999, 'Amazon Payments'], ['2026-11-27', 'entree', 325000, 'Salaire Acme']]);
+const capB = B.lireReleve('28/11 Carte 27/11 LECLERC DRIVE - 86,45\n05/12 Retrait DAB MONTPELLIER - 40,00', '2026-11-29');
+assert.deepEqual(capB.map(o => [o.date, o.montant, o.libelle]), [['2026-11-27', 8645, 'Leclerc Drive'], ['2025-12-05', 4000, 'Retrait Montpellier']]);
+const capC = B.lireReleve("Aujourd'hui\nCARREFOUR CITY\n12,50 €\nHier\nVirement de M. Martin\n+ 25,00 €", '2026-11-29');
+assert.deepEqual(capC.map(o => [o.date, o.sens, o.libelle]), [['2026-11-29', 'sortie', 'Carrefour City'], ['2026-11-28', 'entree', 'M. Martin']]);
+// Capture réelle (libellés sur deux lignes, mentions d'état, solde en tête)
+const capR = B.lireReleve('4 519,53€\nLundi 30 novembre 2026\nVir Inst Ou Mme Martin\n+90,00\nTolosa\nVir Virement Depuis\n-1000,00\nCompte Famille Beca\nVir Inst Leboucher Avocats -373,00\nHier\nOVHcloud Roubaix FR -1618 €\nAutorisation paiement en cours.\nJow Saint-Denis FR -148,10\nVendredi 27 novembre 2026\nVir Sepa Kinvent\n+5 707,66\nBiomecanique\nLes Potes D\'aure -15,00', '2026-11-29');
+assert.deepEqual(capR.map(o => [o.date, o.sens, o.montant, o.libelle]), [['2026-11-30', 'entree', 9000, 'Ou Mme Martin Tolosa'], ['2026-11-30', 'sortie', 100000, 'Compte Famille Beca'], ['2026-11-30', 'sortie', 37300, 'Leboucher Avocats'], ['2026-11-28', 'sortie', 1618, 'Ovhcloud Roubaix Fr'], ['2026-11-28', 'sortie', 14810, 'Jow Saint-Denis Fr'], ['2026-11-27', 'entree', 570766, 'Kinvent Biomecanique'], ['2026-11-27', 'sortie', 1500, 'Les Potes D\'Aure']]);
+const bx = (x, y, t, c = 90) => ({ text: t, confidence: c, bbox: { x0: x, x1: x + 40, y0: y, y1: y + 20 } });
+assert.equal(B.lignesMots([bx(300, 52, '86,45'), bx(10, 50, 'LECLERC'), bx(260, 51, '-'), bx(0, 48, '©'), bx(10, 90, 'Hier')]), 'LECLERC - 86,45\nHier');
+assert.equal(B.devineCat('Carrefour Market', 'sortie'), 'courses'); assert.equal(B.devineCat('Uber Eats', 'sortie'), 'sorties'); assert.equal(B.devineCat('Amazon Prime', 'sortie'), 'abonnements');
+assert.equal(B.devineCat('Boulangerie Paul', 'sortie', { 'boulangerie paul': 'midi' }), 'midi'); assert.equal(B.devineCat('Mutuelle Harmonie', 'entree'), 'rembourse');
 console.log('ok, tous les tests passent');

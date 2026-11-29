@@ -362,3 +362,12 @@ details.card summary{font-weight:700;cursor:pointer}
 .hero .cd{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:10px 12px;border-radius:14px;background:light-dark(#fffaf0,#25223a);font-size:14px;text-align:center}
 .sfeux{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:5px}.sf{padding:5px 2px;gap:2px}.sf i{width:13px;height:13px}.sf small{font-size:11px}
 .astsum{display:flex;justify-content:space-between;align-items:center;width:100%;background:light-dark(#fffaf0,#25223a);border:0;border-radius:12px;padding:10px 12px;margin:6px 0;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}.astsum b{color:var(--blue);font-weight:800}
+/* import d'une capture bancaire */
+.impbtn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px 12px;margin:4px 0 8px;border-radius:12px;background:light-dark(#eef3ff,#262a48);color:var(--blue);font-weight:800;font-size:14px;cursor:pointer}
+.sheet.pad .impbtn{margin:0 0 6px}
+.impl{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.impl .ppc{background:none;cursor:pointer;margin-top:2px}.impl.on .ppc{background:var(--grow);border-color:var(--grow);color:#fff}
+.impl .opt{flex:1;min-width:0}.impl .opt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.impl .opt small{display:block;color:var(--soft);font-size:12.5px}
+.impl select{margin-top:6px;width:100%;font:inherit;font-size:14px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card,transparent);color:var(--ink)}
+.impl:not(.on) .opt b,.impl:not(.on) .opm{opacity:.55}.impl:not(.on) select{display:none}
+.sheet .row label.btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}

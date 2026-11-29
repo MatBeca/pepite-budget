@@ -379,3 +379,108 @@ export function proposeDefis(ops, budgetsCat = {}, mois = []) {
 // Un défi compte toute une catégorie, ou seulement les dépenses marquées pour lui (« Habits des filles »).
 export const depDefi = (ops, D, m) => D.type === 'tag' ? ops.reduce((s, o) => s + (o.sens === 'sortie' && estNotee(o) && o.defi === D.id && o.date >= m.start && o.date < m.next ? o.montant : 0), 0) : depCat(ops, D.cat, m);
 export const MAX_DEFIS = 3;
+
+/* ---------- import d'une capture bancaire (texte lu sur le téléphone) ---------- */
+const sansAcc = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+const MOIS_TXT = ['janv', 'fev', 'mars', 'avr', 'mai', 'juin', 'juil', 'aout', 'sept', 'oct', 'nov', 'dec'];
+const RX_MT = /([+\-−–—]?)\s*((?:\d{1,3}(?:[   .]\d{3})+)|\d+)[,.](\d{2})\s*(?:€|eur(?:os?)?)?\s*$/i;
+const RX_MT2 = /([+\-−–—]?)\s*(\d{3,6})\s*(?:€|eur(?:os?)?)\s*$/i; // montant lu sans sa virgule : « 1618 € »
+const RX_JJMM = /\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\b/g;
+const RX_JMOIS = /\b(\d{1,2})(?:er)?\s+(janv|fevr?|mars|avr|mai|juin|juil|aout|sept?|oct|nov|dec)[a-z]*\.?(?:\s+(\d{4}))?/g;
+const ENTETE = /^(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|aujourd'?hui|hier|le)\s*)*$/;
+function dateTxt(j, mo, y, today) {
+  if (!(j >= 1 && j <= 31 && mo >= 1 && mo <= 12)) return null;
+  const ty = +today.slice(0, 4), tm = +today.slice(5, 7);
+  if (y == null) y = mo > tm ? ty - 1 : ty; else if (y < 100) y += 2000;
+  return onDay(y, mo - 1, j);
+}
+// Toutes les dates d'un texte, dans l'ordre.
+export function datesDans(s, today) {
+  const t = sansAcc(s.toLowerCase()), out = [];
+  if (/\baujourd'?hui\b/.test(t)) out.push([t.indexOf('aujourd'), today]);
+  if (/\bhier\b/.test(t)) out.push([t.indexOf('hier'), addDays(today, -1)]);
+  for (const m of t.matchAll(RX_JJMM)) { const d = dateTxt(+m[1], +m[2], m[3] ? +m[3] : null, today); if (d) out.push([m.index, d]); }
+  for (const m of t.matchAll(RX_JMOIS)) { const d = dateTxt(+m[1], MOIS_TXT.findIndex(x => m[2].startsWith(x)) + 1, m[3] ? +m[3] : null, today); if (d) out.push([m.index, d]); }
+  return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+const PREFIXES = /^(?:paiement\s+(?:par\s+)?carte|carte\s+bancaire|carte|cb|achat\s+cb|achat|prlv\s+sepa|prlv|prelevement\s+sepa|prelevement|prélèvement\s+sepa|prélèvement|vir(?:ement)?\s+(?:sepa\s+)?(?:inst(?:antane)?\s+)?(?:recu|reçu|emis|émis|de|vers|depuis)?|vir(?:ement)?(?:\s+sepa)?|facture\s+carte|du)\b[\s:*.-]*/i;
+// Libellé lisible : sans dates, préfixes bancaires ni numéros de carte.
+export function nettoieLibelle(s) {
+  let t = s.replace(RX_JJMM, ' ').replace(/\b\d{1,2}(?:er)?\s+(?:janv|févr?|fevr?|mars|avr|mai|juin|juil|août|aout|sept?|oct|nov|déc|dec)[a-zéû]*\.?(?:\s+\d{4})?/gi, ' ')
+    .replace(/\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi, ' ').replace(/\b(?:cb|carte)\s*\*+\s*\d{2,}\b|\bx\d{4}\b|\*\d{4}\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  const retrait = /^retrait/i.test(t);
+  for (let i = 0; i < 3; i++) t = t.replace(PREFIXES, '').trim();
+  t = t.replace(/^retrait\s+(?:dab|gab|distributeur)?\s*/i, '').trim();
+  t = t.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).slice(0, 60);
+  return retrait ? `Retrait${t ? ' ' + t : ''}` : (t || 'Opération');
+}
+// Lit le texte d'une capture de relevé : une ligne par opération, avec date, libellé, montant et sens.
+export function lireReleve(texte, today) {
+  const L = String(texte || '').split(/\n/).map(s => s.replace(/[|»«_~©®›‹>]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/(?:\s+[^\d\s€]{1,2})+$/, '')).filter(Boolean);
+  let cur = null, attente = [];
+  const out = [];
+  // Libellé sur deux lignes : la seconde ligne complète l'opération du dessus (sauf mentions d'état).
+  const suite = A => { const o = out[out.length - 1]; if (!o) return; const x = A.filter(t => /\p{L}{3}/u.test(t) && t.length < 40 && !/autoris|en cours|a venir|à venir|pointee|pointée|carte n|differe|différé/i.test(t)); if (x.length) { o.brut = `${o.brut} ${x.join(' ')}`.slice(0, 100); o.libelle = nettoieLibelle(o.brut); } };
+  for (const l of L) {
+    const a = l.match(RX_MT) || (m2 => m2 && Object.assign([m2[0], m2[1], m2[2].slice(0, -2), m2[2].slice(-2)], { index: m2.index }))(l.match(RX_MT2)), reste = a ? l.slice(0, a.index).trim() : l;
+    const ds = datesDans(reste, today);
+    if (!a) {
+      if (ds.length && ENTETE.test(sansAcc(nettoieLibelle(reste).toLowerCase()).replace(/operation/, '').trim())) { cur = ds[ds.length - 1]; suite(attente); attente = []; }
+      else attente.push(l);
+      continue;
+    }
+    if (/\bsolde\b|\ba venir\b|\btotal\b(?!\s*energ)|\bdisponible\b|\bencours\b/i.test(sansAcc(l))) { attente = []; continue; }
+    let lib = reste;
+    if (!/\p{L}{2}/u.test(lib.replace(RX_JJMM, ''))) lib = attente.length ? attente.pop() + ' ' + lib : lib;
+    suite(attente); attente = [];
+    const d = ds.length ? ds[ds.length - 1] : datesDans(lib, today).pop() || cur;
+    const montant = Number(a[2].replace(/\D/g, '')) * 100 + Number(a[3]);
+    if (!montant) continue;
+    out.push({ date: d, libelle: nettoieLibelle(lib), brut: lib.slice(0, 80), signe: /[-−–—]/.test(a[1]) ? '-' : a[1] === '+' ? '+' : '', montant, sansDate: !d });
+  }
+  const datees = out.some(o => !o.sansDate);
+  // En tête de capture, avant toute date : le solde du compte, pas une opération.
+  const L2 = datees ? out.filter((o, i) => !o.sansDate || out.slice(0, i).some(x => !x.sansDate)) : out;
+  const moins = L2.some(o => o.signe === '-'), plus = L2.some(o => o.signe === '+');
+  return L2.map(({ signe, ...o }) => ({ ...o, date: o.date || today, sens: signe === '-' ? 'sortie' : signe === '+' ? 'entree' : moins && !plus ? 'entree' : 'sortie' }));
+}
+// Catégorie probable d'après le libellé. « appris » : les corrections déjà faites par le foyer.
+const MOTS = [
+  ['abonnements', /netflix|spotify|disney|canal\+?|deezer|amazon prime|prime video|youtube|apple\.com|icloud|google (?:one|storage)|dazn|molotov/],
+  ['sorties', /uber ?eats|deliveroo|just ?eat|restau|resto\b|brasserie|bistro|cafe\b|bar\b|mc ?do|mcdonald|burger|kfc|sushi|pizz|starbucks|cinema|pathe|ugc|gaumont|creperie|traiteur/],
+  ['courses', /boulang(?:e|é)rie|carrefour|leclerc|auchan|lidl|aldi|intermarch|monoprix|franprix|casino|super ?u\b|hyper ?u\b|u express|picard|biocoop|grand frais|jow\b|naturalia|netto|spar\b|drive|primeur|boucherie|fromager|marche\b|epicerie|la vie claire|cora\b|match\b/],
+  ['transport', /total ?energies? (?:station|relais)|^total\b|esso|\bbp\b|shell|avia|station|carburant|sncf|ouigo|ratp|\btam\b|\btcl\b|uber\b|bolt|blablacar|peage|autoroute|vinci|aprr|sanef|parking|indigo|navigo|trainline|lime|velib/],
+  ['energie', /\bedf\b|engie|totalenergies electricite|veolia|saur\b|\beau\b|gaz\b|ekwateur|enercoop/],
+  ['telecom', /free mobile|\bfree\b|orange|\bsfr\b|bouygues|sosh|red by|prixtel|la poste mobile/],
+  ['sante', /pharma|docteur|\bdr\b|medecin|kine|dentist|laboratoire|labo\b|opticien|optique|hopital|clinique|osteo/],
+  ['assurances', /assurance|maif|macif|maaf|\baxa\b|allianz|groupama|matmut|\bgmf\b|\bmma\b|generali/],
+  ['impots', /dgfip|impot|tresor public|finances publiques/],
+  ['enfants', /creche|cantine|ecole|periscolaire|nounou|garderie|centre de loisirs/],
+  ['logement', /loyer|syndic|foncia|nexity|citya|bricomarche/],
+  ['loisirs', /steam|playstation|nintendo|cultura|decathlon|fnac spectacles|ticketmaster|piscine|salle de sport|basic fit|fitness/],
+  ['shopping', /bijou|amazon|fnac|darty|zara|h ?& ?m\b|kiabi|ikea|leroy|castorama|\baction\b|primark|vinted|cdiscount|boulanger\b|sephora|galeries|uniqlo|jules|celio|la redoute|shein|temu|aliexpress/],
+  ['admin', /avocat|notaire|huissier|frais|commission|cotisation/],
+  ['divers', /retrait/]
+];
+const MOTS_IN = [['salaire', /salaire|paie\b|traitement/], ['allocations', /\bcaf\b|alloc|pole emploi|france travail/], ['rembourse', /remb|cpam|ameli|mutuelle|harmonie|avoir/], ['loyers', /loyer/]];
+export const cleLibelle = lib => sansAcc(String(lib).toLowerCase()).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !/^\d+$/.test(w)).slice(0, 2).join(' ');
+export function devineCat(lib, sens, appris = {}) {
+  const k = cleLibelle(lib);
+  if (k && appris[k] && (sens === 'entree' ? CATS_IN[appris[k]] : CATS[appris[k]])) return appris[k];
+  const t = sansAcc(String(lib).toLowerCase());
+  if (sens === 'entree') return (MOTS_IN.find(([, rx]) => rx.test(t)) || ['autre'])[0];
+  return (MOTS.find(([, rx]) => rx.test(t)) || ['divers'])[0];
+}
+
+// Mots lus (avec leur position) → lignes de texte, rangées de haut en bas puis de gauche à droite.
+// Les icônes (lues comme des symboles isolés ou avec peu de confiance) sont écartées.
+export function lignesMots(mots) {
+  const W = (mots || []).filter(w => /^[+\-−–]$/.test(w.text) || w.confidence >= 45 && /[\p{L}\d]/u.test(w.text) && !(/^[^\p{L}\d]*\p{L}?[^\p{L}\d]*$/u.test(w.text) && w.text.length <= 3 && !/^[àa]$/i.test(w.text)));
+  const hs = W.map(w => w.bbox.y1 - w.bbox.y0).sort((a, b) => a - b), h = hs[Math.floor(hs.length / 2)] || 20;
+  const rows = [];
+  for (const w of W.sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1))) {
+    const cy = (w.bbox.y0 + w.bbox.y1) / 2, R = rows.find(r => Math.abs(r.cy - cy) < h * 0.6);
+    if (R) { R.w.push(w); R.cy = (R.cy * (R.w.length - 1) + cy) / R.w.length; } else rows.push({ cy, w: [w] });
+  }
+  return rows.sort((a, b) => a.cy - b.cy).map(r => r.w.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(' ')).join('\n');
+}

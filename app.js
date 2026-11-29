@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.14.1';
+const VERSION = 'v2.15.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -69,7 +69,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e
 addEventListener('appinstalled', () => { installEv = null; installHide = true; render(); });
 const installCard = () => (!isMobile || standalone() || installHide) ? '' : `<section class="card install"><div class="say">${MASCOT('contente', 'hm', 'wave')}<p>Installez l'appli sur votre écran d'accueil : elle s'ouvrira en plein écran, comme les autres, et le raccourci « Ajouter une dépense » sera disponible.</p></div><div class="row">${installEv ? '<button class="btn sm" data-act="install">Installer</button>' : `<button class="btn sm" data-act="installhow">Comment faire ?</button>`}<button class="btn ghost sm" data-act="installoff">Plus tard</button></div></section>`;
 const params = new URLSearchParams(location.search);
-let pendingAdd = params.has('add');
+let pendingAdd = params.has('add'), pendingImp = params.has('partage');
 document.documentElement.dataset.theme = theme;
 
 const fid = () => user.uid;
@@ -380,6 +380,7 @@ function syncEscalier() {
 
 function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
+  if (F && pendingImp && unlocked && opsOk && recsOk) { pendingImp = false; history.replaceState(null, '', location.pathname + location.hash); importPartage(); }
   if (F && opsOk && recsOk) { migrerEpargne(); migrerDefis(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
   render();
 }
@@ -496,6 +497,78 @@ async function savePad(cat) {
     }
   } catch (e) { console.error(e); flash('Enregistrement impossible.'); }
   render();
+}
+
+/* ---------- import d'une capture bancaire : lue sur le téléphone, vérifiée avant d'ajouter ---------- */
+let ocrW = null;
+const chargeScript = src => new Promise((ok, ko) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = ko; document.head.appendChild(el); });
+async function lecteur(prog) {
+  if (ocrW) return ocrW;
+  const base = new URL('vendor/ocr/', location.href).href;
+  if (!window.Tesseract) await chargeScript(base + 'tesseract.min.js');
+  ocrW = await window.Tesseract.createWorker('fra', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base.replace(/\/$/, ''), logger: prog });
+  await ocrW.setParameters({ tessedit_pageseg_mode: '11' }); // texte épars : chaque libellé et chaque montant, même à côté d'une icône
+  return ocrW;
+}
+const RX_INT = /virement depuis|virement vers|vers (?:mon |votre )?compte|compte joint|\(joint\)|entre (?:mes|vos) comptes|virement interne/i;
+const RX_EP = /livret|epargne|épargne|\bpea\b|assurance.?vie|\bper\b|vir(?:ement)? (?:interne|permanent)|vers (?:mon |votre )?compte/i;
+function trieLigne(o) {
+  const t = `${o.libelle} ${o.brut}`, cat = B.devineCat(t, o.sens, F.importCats || {});
+  const date = o.date > today() ? today() : o.date;
+  const dup = OPS.find(x => x.sens === o.sens && x.montant === o.montant && Math.abs(B.diffDays(x.date, date)) <= 2);
+  const rec = RECS.find(r => r.actif !== false && r.sens === o.sens && Math.abs(r.montant - o.montant) <= Math.max(100, Math.round(r.montant * 0.02)));
+  const raison = dup ? (dup.recurrenceId ? 'Déjà cochée dans votre plan' : 'Déjà notée') : rec ? `Déjà dans votre plan : ${rec.libelle}` : RX_INT.test(t) ? 'Virement entre vos comptes : ni dépense ni revenu' : o.sens === 'sortie' && RX_EP.test(t) ? 'Mise de côté : elle se gère dans votre plan' : o.sens === 'entree' && o.montant >= 100000 ? 'Gros montant : vérifiez que ce n\'est pas un revenu déjà prévu' : !enRodage() && date < debutSuivi() ? 'Avant le début de votre suivi' : '';
+  return { ...o, date, cat, cat0: cat, ok: !raison, raison };
+}
+async function importer(files) {
+  files = [...(files || [])].filter(f => /^image\//.test(f.type));
+  if (!files.length) return;
+  const avant = sheet?.t === 'imp' && sheet.L ? sheet.L : [];
+  sheet = { t: 'imp', etape: 'lecture', prog: 0, n: files.length, i: 0, L: avant }; render();
+  let vu = 0;
+  try {
+    const w = await lecteur(m => { if (sheet?.t !== 'imp' || m.status !== 'recognizing text' || m.progress - vu < 0.1) return; vu = m.progress; sheet.prog = m.progress; render(); });
+    const lu = [];
+    for (const [i, f] of files.entries()) { vu = 0; Object.assign(sheet, { i, prog: 0 }); render(); const r = await w.recognize(f); lu.push(...B.lireReleve(r.data.words?.length ? B.lignesMots(r.data.words) : r.data.text, today())); }
+    if (sheet?.t !== 'imp') return;
+    const cle = o => [o.date, o.sens, o.montant, o.libelle].join('|'), deja = new Set(avant.map(cle));
+    lu.forEach(o => { const x = trieLigne(o); if (!deja.has(cle(x))) { deja.add(cle(x)); avant.push(x); } });
+    Object.assign(sheet, { etape: 'verif', L: avant.sort((a, b) => b.date.localeCompare(a.date)) });
+    usage('captures');
+  } catch (e) { console.error(e); sheet = { t: 'imp', etape: 'erreur', L: avant }; }
+  render();
+}
+const impInput = (txt, cls) => `<label class="${cls}">${txt}<input type="file" accept="image/*" multiple data-imp hidden></label>`;
+function impSheet() {
+  const s = sheet;
+  if (s.etape === 'lecture') return simpleSheet('Lecture de la capture', `<p class="center">${s.n > 1 ? `Capture ${s.i + 1} sur ${s.n}. ` : ''}Pépite lit vos opérations…</p><div class="gauge" style="--c:var(--blue)"><i style="width:${Math.max(4, Math.round((s.prog || 0) * 100))}%"></i></div><p class="soft small center">La lecture se fait sur votre téléphone : la capture n'est envoyée nulle part et n'est pas conservée. La première fois, l'appli télécharge son lecteur (environ 5 Mo).</p>`);
+  if (s.etape === 'erreur') return simpleSheet('Lecture impossible', `<p>La capture n'a pas pu être lue. La première fois, il faut une connexion pour télécharger le lecteur.</p><div class="row">${impInput('Réessayer', 'btn sm')}</div>`);
+  const L = s.L, ok = L.filter(o => o.ok), nd = ok.filter(o => o.sens === 'sortie').length, ne = ok.length - nd;
+  const opts = o => (o.sens === 'entree' ? Object.entries(B.CATS_IN) : Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k))).map(([k, c]) => `<option value="${k}" ${k === o.cat ? 'selected' : ''}>${c.ic} ${c.label}</option>`).join('');
+  const lbl = [nd && `${nd} dépense${nd > 1 ? 's' : ''}`, ne && `${ne} rentrée${ne > 1 ? 's' : ''}`].filter(Boolean).join(' et ');
+  return `<div class="sheet"><header><h3>Vérifiez avant d'ajouter</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
+${L.length ? `<p class="soft small">${L.length} opération${L.length > 1 ? 's' : ''} lue${L.length > 1 ? 's' : ''}. Cochez ce qu'il faut ajouter et corrigez la catégorie si besoin : Pépite retient vos corrections pour la prochaine fois.</p>` : '<p>Aucune opération reconnue. Essayez une capture où la liste des opérations est bien visible, avec les montants.</p>'}
+${L.map((o, i) => `<div class="impl${o.ok ? ' on' : ''}"><button class="ppc" data-act="impok" data-i="${i}" aria-pressed="${o.ok}" aria-label="${o.ok ? 'Ne pas ajouter' : 'Ajouter'}">${o.ok ? '✓' : ''}</button><span class="opt"><b>${esc(o.libelle)}</b><small>${dShort(o.date)}${o.sansDate ? ' (date à vérifier)' : ''}${o.raison ? ` · ${esc(o.raison)}` : ''}</small><select data-f="imp.${i}.cat" aria-label="Catégorie">${opts(o)}</select></span><span class="opm${o.sens === 'entree' ? ' g' : ''}">${o.sens === 'entree' ? '+' : '−'}${money(o.montant)}</span></div>`).join('')}
+<div class="row">${impInput('Une autre capture', 'btn ghost sm')}${ok.length ? `<button class="btn sm" data-act="impgo">Ajouter ${lbl}</button>` : ''}</div></div>`;
+}
+async function impEnregistre() {
+  const L = (sheet?.L || []).filter(o => o.ok); if (!L.length) return;
+  const b = writeBatch(db), now = Date.now(), appris = {};
+  L.forEach((o, i) => b.set(doc(col('operations')), { sens: o.sens, montant: o.montant, categorie: o.cat, date: o.date, note: o.libelle.slice(0, 140), provision: null, defi: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
+  sheet.L.forEach(o => { const k = B.cleLibelle(o.libelle); if (k && o.cat !== o.cat0) appris[`importCats.${k}`] = o.cat; });
+  if (Object.keys(appris).length) b.update(fRef(), appris);
+  try { await b.commit(); sheet = null; flash(`${L.length} opération${L.length > 1 ? 's' : ''} ajoutée${L.length > 1 ? 's' : ''}`, 'Depuis votre capture'); usage('saisies', { capture: increment(L.length) }); }
+  catch (e) { console.error(e); flash('Enregistrement impossible.'); }
+  render();
+}
+// Partage depuis l'appli bancaire (Android) : le service worker a mis les images de côté.
+async function importPartage() {
+  try {
+    const c = await caches.open('pepite-partage'), ks = await c.keys();
+    const files = await Promise.all(ks.map(async k => { const r = await c.match(k), bl = await r.blob(); return new File([bl], 'capture', { type: bl.type || 'image/png' }); }));
+    await Promise.all(ks.map(k => c.delete(k)));
+    if (files.length) importer(files); else flash('Aucune image reçue.');
+  } catch (e) { console.error(e); }
 }
 
 /* ---------- à cocher : échéances et épargne du mois ---------- */
@@ -1039,7 +1112,7 @@ function histView() {
   list.slice(0, 400).forEach(o => (byDay[o.date] = byDay[o.date] || []).push(o));
   const pills = [['tout', 'Tout'], ['sortie', 'Dépenses'], ['entree', 'Rentrées'], ['epargne', 'Épargne']].map(([k, l]) => `<button class="pill" data-act="fenv" data-v="${k}" aria-pressed="${filt.env === k}">${l}</button>`).join('');
   return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}
-<input class="search" type="search" placeholder="Rechercher une note ou une catégorie" data-f="q" value="${esc(filt.q)}"><div class="pills">${pills}</div>
+${impInput('📷 Importer une capture de ma banque', 'impbtn')}<input class="search" type="search" placeholder="Rechercher une note ou une catégorie" data-f="q" value="${esc(filt.q)}"><div class="pills">${pills}</div>
 ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, ops]) => { const tot = ops.reduce((x, o) => x + (o.sens === 'entree' ? o.montant : -o.montant), 0); return `<section class="day"><header><b>${dLong(d)}</b><span>${tot >= 0 ? '+' : '−'}${money(Math.abs(tot))}</span></header>${ops.map(opRow).join('')}</section>`; }).join('') : '<p class="soft nothing">Aucune opération.</p>'}
 </main>${tabbar()}`;
 }
@@ -1165,7 +1238,7 @@ function padSheet() {
   const catBtn = (k, c) => `<button class="catb ${p.cat === k ? 'on' : ''}" data-act="padcat" data-k="${k}"><span>${c.ic}</span><b>${c.label}</b></button>`;
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del'];
   return `<div class="sheet pad"><header><div class="tabs2 mini"><button data-act="padsens" data-v="sortie" aria-pressed="${!entree}">Dépense</button><button data-act="padsens" data-v="entree" aria-pressed="${entree}">Rentrée</button></div><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
-<div class="amount ${entree ? 'g' : ''}">${p.buf ? esc(p.buf) : '0'}<span> €</span></div>
+${p.editId ? '' : impInput('📷 Importer une capture de ma banque', 'impbtn')}<div class="amount ${entree ? 'g' : ''}">${p.buf ? esc(p.buf) : '0'}<span> €</span></div>
 <div class="padrow"><div class="pills">${[[today(), 'Aujourd\'hui'], [B.addDays(today(), -1), 'Hier']].map(([d, l]) => `<button class="pill" data-act="paddate" data-v="${d}" aria-pressed="${p.date === d}">${l}</button>`).join('')}<label class="pill datep" aria-pressed="${p.date !== today() && p.date !== B.addDays(today(), -1)}">${p.date !== today() && p.date !== B.addDays(today(), -1) ? dShort(p.date) : 'Autre jour'}<input type="date" data-f="pad.date" value="${p.date}" max="${B.addDays(today(), 60)}"></label></div>
 <input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${!entree && defisDe(moisDefi()).some(D => D.type === 'tag') ? `<div class="pills provp"><span class="small">Pour un défi ?</span>${defisDe(moisDefi()).filter(D => D.type === 'tag').map(D => `<button class="pill" data-act="paddefi" data-v="${D.id}" aria-pressed="${p.defi === D.id}">🎯 ${esc(D.nom)}</button>`).join('')}</div>` : ''}${!entree && lignesProv().length ? `<div class="pills provp"><span class="small">Payé avec :</span><button class="pill" data-act="padprov" data-v="" aria-pressed="${!p.prov}">Mon quotidien</button>${lignesProv().map(r => `<button class="pill" data-act="padprov" data-v="${r.id}" aria-pressed="${p.prov === r.id}">🏖️ ${esc(r.libelle)} · ${eu(cagnotte(r.id), true)}</button>`).join('')}</div>` : ''}${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
 <div class="keys">${keys.map(k => `<button data-act="key" data-k="${k}" aria-label="${k === 'del' ? 'Effacer' : k}">${k === 'del' ? I.del : k}</button>`).join('')}</div>
@@ -1286,6 +1359,7 @@ function sheetView() {
   else if (t === 'familles') h = famillesSheet();
   else if (t === 'defis') h = defisSheet();
   else if (t === 'astuces') h = astucesSheet();
+  else if (t === 'imp') h = impSheet();
   else if (t === 'mondefi') h = monDefiSheet();
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
@@ -1448,6 +1522,8 @@ const ACT = {
   diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
   defis: () => { sheet = { t: 'defis' }; },
   astuces: el => { sheet = { t: 'astuces', d: el.dataset.d }; },
+  impok: el => { const o = sheet?.L?.[+el.dataset.i]; if (o) o.ok = !o.ok; },
+  impgo: () => impEnregistre(),
   astplie: el => { const d = el.dataset.d; astOuvert.has(d) ? astOuvert.delete(d) : astOuvert.add(d); },
   defigo: async el => {
     const k = moisDefi(), c = el.dataset.c, x = B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3)).find(y => y.cat === c); if (!x) return;
@@ -1511,12 +1587,13 @@ function update(el, commit) {
   if (root === 'rec') { sheet.r[rest[0]] = v; if (live) render(); return; }
   if (root === 'quot') { sheet.q[rest[0]] = v; if (commit) render(); return; }
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
+  if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }
   if (root === 'sheet') { sheet[rest[0]] = v; if (live) render(); return; }
   if (root === 'q') { filt.q = v; render(); return; }
   form[f] = v;
 }
 document.addEventListener('input', e => { if (e.target.type !== 'checkbox' && e.target.tagName !== 'SELECT') update(e.target, false); });
-document.addEventListener('change', e => update(e.target, true));
+document.addEventListener('change', e => { if (e.target.matches?.('input[data-imp]')) { const f = [...e.target.files]; e.target.value = ''; importer(f); return; } update(e.target, true); });
 document.addEventListener('submit', async e => {
   if (e.target.dataset.form !== 'login') return;
   e.preventDefault(); form.err = ''; form.busy = true; render();

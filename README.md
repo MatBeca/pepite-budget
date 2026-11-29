@@ -11,7 +11,7 @@ L'appli des parents de la famille C'est Pépite : le budget au quotidien, puis l
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `app.css`, `app.js` | l'appli (rendu par `render()`, actions par `data-act`) |
-| `budget.js` | calculs purs : mois, échéances, montant du jour, diagnostic, séries |
+| `budget.js` | calculs purs : mois, échéances, montant du jour, diagnostic, séries, lecture des captures bancaires |
 | `mascot.js`, `pepites.js` | la mascotte et les dessins des pépites (copies de l'appli enfants) |
 | `legal.js` | politique de confidentialité |
 | `firestore.rules` | règles **communes aux deux applis**, à coller en entier dans la console Firebase |
@@ -25,3 +25,7 @@ Sous-collections `operations`, `recurrences`, `usage`. Montants en centimes enti
 ## Publier une nouvelle version
 
 Changer ensemble `VERSION` dans `app.js` et `CACHE` dans `sw.js`, et incrémenter `?v=` dans `index.html` si un fichier statique change.
+
+## Import d'une capture bancaire
+
+Le lecteur de texte (tesseract.js, `vendor/ocr/`) tourne dans le navigateur : la capture ne quitte pas le téléphone. `budget.js` reconstitue les lignes (`lignesMots`), lit dates, libellés et montants (`lireReleve`) et propose une catégorie (`devineCat`). L'appli écarte ce qui est déjà dans le plan ou déjà noté, puis affiche un écran de vérification. Sur Android, l'appli installée apparaît dans le menu « Partager » (`share_target` du manifeste, reçu par `sw.js`).
