@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.13.0';
+const VERSION = 'v2.13.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -619,6 +619,7 @@ const AV = {
     vert: 'Vos placements sont répartis.', orange: 'Une seule famille concentre presque tout.',
     reco: i => i.niv === 'orange' ? 'Pour vos prochains versements, regardez une autre famille. Voir « Les familles de placement ».' : '' }
 };
+const PRIOTXT = { plan: 'rééquilibrer votre plan', decouvert: 'sortir du découvert', endettement: 'votre taux d\'endettement', coussin: 'votre épargne de précaution', ordre: 'la précaution avant les placements', epargne: 'votre taux d\'épargne', logement: 'le poids du logement', essentiels: 'vos dépenses essentielles', plaisir: 'vos dépenses plaisir', crypto: 'la part de crypto', diversif: 'la répartition de vos placements' };
 const avTxt = (k, i, d) => typeof AV[i.id][k] === 'function' ? AV[i.id][k](i, d) : AV[i.id][k];
 function avisRow(i, d) {
   const T = AV[i.id], r = avTxt('reco', i, d);
@@ -641,7 +642,7 @@ function cmp5030(d) {
 // Carte compacte dans Mon plan.
 function diagCard(d) {
   const x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d.x, 1)[0];
-  return `<button class="card stepc santec" data-act="diag"><span class="feux">${x.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span><small>${v} indicateur${v > 1 ? 's' : ''} au vert sur ${x.length}</small><b>${top ? `À corriger d'abord : ${AV[top.id].t.toLowerCase().replace(/ \?$/, '')}` : 'Tout est au vert'}</b></span>${I.chev}</button>`;
+  return `<button class="card stepc santec" data-act="diag"><span class="feux">${x.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span><small>${v} indicateur${v > 1 ? 's' : ''} au vert sur ${x.length}</small><b>${top ? `À corriger d'abord : ${PRIOTXT[top.id]}` : 'Tout est au vert'}</b></span>${I.chev}</button>`;
 }
 function diagView() {
   const d = avisData(), x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, pr = B.priorites(d.x), rouges = x.filter(i => i.niv === 'rouge').length;
@@ -881,7 +882,7 @@ function heroState(c) {
   const sr = B.serieActuelle(OPS, today(), F.jours0 || []);
   if (sr >= 3) return { e: 'fiere', p: 'rest', txt: `${sr} jours d'affilée à noter vos dépenses. Continuez !` };
   const top = B.priorites(avisData().x, 1)[0];
-  if (top) return { e: 'clin-doeil', p: 'point', txt: `${ry.ecart < 0 ? 'Dans le rythme ce mois-ci.' : 'Pile dans le rythme ce mois-ci.'} À travailler en priorité : ${AV[top.id].t.toLowerCase().replace(/ \?$/, '')}.` };
+  if (top) return { e: 'clin-doeil', p: 'point', txt: `${ry.ecart < 0 ? 'Dans le rythme ce mois-ci.' : 'Pile dans le rythme ce mois-ci.'} À travailler en priorité : ${PRIOTXT[top.id]}.` };
   return { e: 'contente', p: ls.get('pb-wave', '') === today() ? 'rest' : 'wave', txt: ry.ecart < -ry.prevu * 0.05 ? `Dans le rythme, avec ${eu(-ry.ecart, true)} d'avance sur le prévu.` : 'Pile dans le rythme de votre plan.' };
 }
 // Premiers pas : les gestes de base, cochés tout seuls, pendant les trois premières semaines.
@@ -936,9 +937,10 @@ function rodageView() {
   const quot = B.revenusMensuels(RECS) - prelMois() - epPlan();
   const notees = OPS.filter(o => o.via !== 'auto' && B.estNotee(o));
   return `${topbar()}<main class="view">
-<section class="hero"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p>Votre suivi démarre le <b>1er ${nomMois(d)}</b>, ${j > 1 ? `dans ${j} jours` : 'demain'}. Un mois complet, du 1er au dernier jour : c'est plus simple à suivre.</p></div>
-<h3 class="htitle">Ma santé financière</h3>${(() => { const x = avisData().x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length; return `<button class="sfeux" data-act="diag" aria-label="Voir mon diagnostic">${x.map(i => `<span class="sf ${i.niv}"><i></i><small>${AVC[i.id]}</small></span>`).join('')}</button><button class="link sfl" data-act="diag">${v} au vert sur ${x.length} · voir mon diagnostic</button>`; })()}
-<div class="cdjb static"><span class="lbl">En ${nomMois(d)}, vous aurez pour le quotidien</span><strong>${money(quot, 'cdj', true)}</strong><span class="lbl">d'après votre plan</span></div></section>
+<section class="hero"><h3 class="htitle">Ma santé financière</h3>${(() => { const d0 = avisData(), x = d0.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d0.x, 1)[0];
+  return `<div class="say">${MASCOT(top ? (top.niv === 'rouge' ? 'inquiete' : 'clin-doeil') : 'fiere', 'hm', top ? 'point' : 'wave')}<p>${top ? `À travailler d'abord : <b>${PRIOTXT[top.id]}</b>. ${avTxt('v', top, d0)}.` : 'Tout est au vert : votre budget respecte les repères courants.'}</p></div>
+<button class="sfeux" data-act="diag" aria-label="Voir mon diagnostic">${x.map(i => `<span class="sf ${i.niv}"><i></i><small>${AVC[i.id]}</small></span>`).join('')}</button><button class="link sfl" data-act="diag">${v} au vert sur ${x.length} · voir mon diagnostic et quoi faire</button>`; })()}
+<div class="cd"><span>📅 Suivi au jour le jour dès le <b>1er ${nomMois(d)}</b>${j > 1 ? `, dans ${j} jours` : ', demain'}</span><span>Quotidien prévu : <b>${eu(quot, true)}</b></span></div></section>
 <section class="card"><h3>D'ici là</h3>
 <div class="ppl"><span class="ppc">1</span><span><b>Vérifiez votre plan</b><small>Ce qui rentre, ce qui part tout seul, votre quotidien, ce que vous mettez de côté.</small></span><button class="btn sm" data-act="go" data-v="plan">Ouvrir</button></div>
 <div class="ppl"><span class="ppc">2</span><span><b>Entraînez-vous à noter</b><small>Avec le bouton +. Vos dépenses d'ici le 1er restent dans l'historique, mais ne comptent pas dans votre budget.</small></span><button class="btn sm" data-act="add">Noter</button></div>
