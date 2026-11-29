@@ -105,4 +105,9 @@ assert.equal(av.find(i => i.id === 'endettement').exces, 30000);
 assert.equal(av.find(i => i.id === 'coussin').manque, 750000); assert.equal(av.find(i => i.id === 'coussin').delai, 38);
 assert.equal(av.find(i => i.id === 'epargne').manque, 20000);
 assert.deepEqual(B.priorites(av).map(i => i.id), ['endettement', 'coussin', 'crypto']);
+// Défis : courses à 1 340 € de moyenne → 1 240 € ; midi à 340 € → 280 € (palier de 15 %)
+const ocT = { start: '2026-10-01', next: '2026-11-01' };
+const opsD = [{ sens: 'sortie', montant: 134000, categorie: 'courses', date: '2026-10-12' }, { sens: 'sortie', montant: 34000, categorie: 'midi', date: '2026-10-15' }, { sens: 'sortie', montant: 3000, categorie: 'sante', date: '2026-10-15' }];
+const pdf = B.proposeDefis(opsD, { sorties: 20000 }, [ocT]);
+assert.deepEqual(pdf.map(x => [x.cat, x.base, x.cible, x.mesure]), [['courses', 134000, 124000, true], ['midi', 34000, 28000, true], ['sorties', 20000, 18000, false]]);
 console.log('ok, tous les tests passent');

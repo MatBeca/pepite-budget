@@ -357,3 +357,22 @@ export function avis(x) {
 }
 // Les trois priorités : d'abord le rouge, puis l'orange, dans l'ordre de PRIORITE.
 export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv === 'orange').sort((p, q) => (p.niv === q.niv ? 0 : p.niv === 'rouge' ? -1 : 1) || PRIORITE.indexOf(p.id) - PRIORITE.indexOf(q.id)).slice(0, n);
+
+/* ---------- défis : faire baisser un poste du quotidien, palier par palier ---------- */
+export const DEFI_CATS = ['courses', 'midi', 'sorties', 'shopping', 'loisirs', 'transport', 'cadeaux', 'divers'];
+// Un palier d'environ 7 % ; 15 % pour les repas du midi, où une gamelle remplace facilement un repas acheté.
+export const PALIER = { midi: 0.15 };
+export const cibleDefi = (cat, base) => Math.max(0, Math.floor(base * (1 - (PALIER[cat] ?? 0.07)) / 1000) * 1000);
+export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (o.sens === 'sortie' && estNotee(o) && o.categorie === cat && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
+// Propositions classées par gain : la moyenne réelle des 3 derniers mois complets, ou le budget à défaut.
+export function proposeDefis(ops, budgetsCat = {}, mois = []) {
+  const ref = mois.slice(0, 3), out = [];
+  for (const cat of DEFI_CATS) {
+    const mesure = ref.some(m => depCat(ops, cat, m) > 0);
+    const base = mesure ? Math.round(ref.reduce((s, m) => s + depCat(ops, cat, m), 0) / ref.length) : (budgetsCat[cat] || 0);
+    if (base < 5000) continue;
+    const cible = cibleDefi(cat, base);
+    out.push({ cat, base, cible, gain: base - cible, mesure });
+  }
+  return out.sort((a, b) => b.gain - a.gain);
+}
