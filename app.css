@@ -374,3 +374,5 @@ details.card summary{font-weight:700;cursor:pointer}
 /* mon profil */
 .pf .pills{flex-wrap:wrap}.pf textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);resize:vertical}
 .accomp .tag{display:inline-block;margin:2px 2px 0 0}.accomp .ppl{align-items:center}.accomp .ppl .btn{flex:none}.accomp label.btn{display:inline-flex;align-items:center;cursor:pointer;flex:none}
+.objm{display:grid;grid-template-columns:7.5em 1fr auto;align-items:center;gap:10px;padding:6px 0}.objm small{color:var(--soft);font-size:11px}.objm .bar{height:10px;border-radius:6px;background:light-dark(#f1ebe0,#2b2945);overflow:hidden}.objm .bar i{display:block;height:100%;background:var(--blue);border-radius:6px}.objm .bar i.ok{background:var(--grow)}
+.calc .tot{border-top:1px solid var(--line);font-weight:800}.calc dd.neg{color:var(--red,#d64545)}

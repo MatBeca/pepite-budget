@@ -129,4 +129,12 @@ const pf = { traits: ['midi', 'impulsif'], buts: ['coussin'] };
 assert.deepEqual(B.trierDefis([{ cat: 'courses' }, { cat: 'shopping' }, { cat: 'midi' }], pf).map(x => x.cat), ['midi', 'shopping', 'courses']);
 assert.deepEqual(B.priorites(av, 3, B.prioProfil(pf)).map(i => i.id), ['coussin', 'endettement', 'crypto']);
 assert.ok(B.profilVide({ traits: [], buts: [] })); assert.ok(!B.profilVide(pf));
+// Y arriver : 6 000 de revenus, 2 700 prélevés, 2 000 de quotidien → 1 300 possibles ; objectif 2 500 → 1 200 à trouver
+const yo = B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }, { cat: 'sorties', base: 20000 }, { cat: 'sante', base: 10000 }], prefere: ['midi'] });
+assert.deepEqual([yo.capacite, yo.ecart, yo.trouve, yo.manque], [130000, 120000, 25000, 95000]);
+assert.deepEqual(yo.pistes.map(p => [p.cat, p.gain]), [['midi', 10000], ['courses', 10000], ['sorties', 5000]]);
+const yo2 = B.planObjectif({ objectif: 100000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }] });
+assert.deepEqual([yo2.ecart, yo2.pistes.length], [0, 0]);
+const yo3 = B.planObjectif({ objectif: 135000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }] });
+assert.deepEqual(yo3.pistes.map(p => [p.cat, p.gain, p.cible]), [['courses', 5000, 95000]]);
 console.log('ok, tous les tests passent');

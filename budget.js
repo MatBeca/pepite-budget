@@ -520,3 +520,22 @@ export const catsProfil = p => [...new Set((p?.traits || []).flatMap(k => PROFIL
 export const prioProfil = p => [...new Set([...(p?.buts || []).flatMap(k => PROFIL_BUTS[k]?.prio || []), ...(p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.prio || [])])];
 // Défis proposés : d'abord les postes que la personne a désignés, puis ceux où l'effort rapporte le plus.
 export const trierDefis = (L, p) => { const c = catsProfil(p), r = k => { const i = c.indexOf(k); return i < 0 ? 99 : i; }; return L.map((x, i) => [x, i]).sort((a, b) => r(a[0].cat) - r(b[0].cat) || a[1] - b[1]).map(x => x[0]); };
+
+/* ---------- « Y arriver » : l'écart entre l'objectif d'épargne et le plan, et où le trouver ---------- */
+// Effort plafond par poste, au-delà des paliers de défi : c'est le prix d'un objectif ambitieux.
+export const EFFORT_MAX = { midi: 0.3, sorties: 0.25, shopping: 0.25, loisirs: 0.2, cadeaux: 0.2, divers: 0.2, courses: 0.1, transport: 0.1 };
+// objectif : ce que la personne veut mettre de côté chaque mois (épargne, placements, provisions) ;
+// quot : son quotidien de référence (dépenses réelles moyennes, sinon budgets) ; postes : [{ cat, base }] ; prefere : postes désignés dans son profil.
+export function planObjectif({ objectif, rev, prel, quot, postes = [], prefere = [] }) {
+  const capacite = rev - prel - quot, ecart = Math.max(0, objectif - capacite);
+  const rang = c => { const i = prefere.indexOf(c); return i < 0 ? 99 : i; };
+  const L = postes.filter(p => DEFI_CATS.includes(p.cat)).map(p => ({ ...p, max: Math.floor(p.base * (EFFORT_MAX[p.cat] ?? 0.1) / 1000) * 1000 })).filter(p => p.max >= 1000)
+    .sort((a, b) => rang(a.cat) - rang(b.cat) || b.max - a.max);
+  const pistes = []; let trouve = 0;
+  for (const p of L) {
+    if (trouve >= ecart) break;
+    const g = Math.min(p.max, Math.ceil((ecart - trouve) / 1000) * 1000);
+    pistes.push({ cat: p.cat, base: p.base, cible: p.base - g, gain: g }); trouve += g;
+  }
+  return { capacite, ecart, pistes, trouve, manque: Math.max(0, ecart - trouve) };
+}
