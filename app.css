@@ -361,3 +361,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .dbloc{padding:10px 0;border-top:1px solid var(--line)}.dbloc:first-of-type{border-top:0}.dbloc .envh{margin:2px 0}
 .hero .cd{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:10px 12px;border-radius:14px;background:light-dark(#fffaf0,#25223a);font-size:14px;text-align:center}
 .sfeux{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:5px}.sf{padding:5px 2px;gap:2px}.sf i{width:13px;height:13px}.sf small{font-size:11px}
+.astsum{display:flex;justify-content:space-between;align-items:center;width:100%;background:light-dark(#fffaf0,#25223a);border:0;border-radius:12px;padding:10px 12px;margin:6px 0;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}.astsum b{color:var(--blue);font-weight:800}

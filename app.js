@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.13.2';
+const VERSION = 'v2.14.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -326,7 +326,7 @@ function pepCheck() {
   const pts = Object.entries(points()).sort(), faitsP = pts.filter(([, x]) => x.fait), sd = avisData().x.filter(i => i.niv), j0 = (F.jours0 || []).length;
   Object.assign(c, {
     plan: RECS.some(r => r.sens === 'entree') && RECS.some(r => r.sens === 'sortie' && !B.estEpargne(r)) && Object.keys(F.reglages.budgetsCat || {}).length > 0,
-    objectif: sd.filter(i => i.niv === 'vert').length * 2 >= sd.length, guide: ls.get('pb-guide5', '') === '1', calcul: !!ls.get('pb-calcvu', ''),
+    objectif: sd.filter(i => i.niv === 'vert').length * 2 >= sd.length, guide: ls.get('pb-guide6', '') === '1', calcul: !!ls.get('pb-calcvu', ''),
     z5: j0 >= 5, z20: j0 >= 20, s60: serie >= 60, s100: serie >= 100, n500: manual.length >= 500, n1000: manual.length >= 1000,
     auto: L.some(isAuto), rit24: es >= 24,
     precaution: L.some(r => B.FAMILLES[r.categorie].precaution), placement1: plac.length > 0, diversif: new Set(plac.map(r => r.categorie)).size >= 3,
@@ -700,6 +700,7 @@ async function migrerDefis() {
 }
 // Le repas du midi : ce qu'un repas dehors coûte vraiment, et combien on peut s'en permettre.
 const GAMELLE = 400;
+const astOuvert = new Set();
 function aideMidi(D, m) {
   const ops = OPS.filter(o => o.sens === 'sortie' && o.categorie === 'midi' && B.estNotee(o));
   const prix = ops.length >= 3 ? Math.round(ops.slice(0, 20).reduce((t, o) => t + o.montant, 0) / Math.min(20, ops.length)) : 1500;
@@ -714,7 +715,7 @@ function defiBloc(D, k) {
 <div class="gauge trait${ov ? ' over' : dep > D.cible * tps / 100 + D.cible * 0.1 ? ' vite' : ''}" style="--c:var(--grow)"><i style="width:${Math.min(100, Math.round(dep / (D.cible || 1) * 100))}%"></i><em style="left:${tps}%"></em></div>
 <p class="soft small">Gain visé : <b>${eu(D.base - D.cible, true)}</b> par mois.${D.type === 'tag' ? ' Marquez ces dépenses avec 🎯 au moment de les noter.' : ''}</p>
 ${D.cat === 'midi' && D.type !== 'tag' ? aideMidi(D, m) : ''}
-${ch.map(([id, tx]) => `<button class="ast${D.astuces[id] === 'ok' ? ' ok' : ''}" data-act="astok" data-d="${D.id}" data-id="${id}"><span class="ppc">${D.astuces[id] === 'ok' ? '✓' : ''}</span><span>${tx}<small>${D.astuces[id] === 'ok' ? 'Vous l\'appliquez' : 'À tester : cochez quand c\'est fait'}</small></span></button>`).join('')}
+${ch.length ? `<button class="astsum" data-act="astplie" data-d="${D.id}" aria-expanded="${astOuvert.has(D.id)}"><span>💡 ${ch.length} astuce${ch.length > 1 ? 's' : ''} en test${ch.filter(([id]) => D.astuces[id] === 'ok').length ? ` · ${ch.filter(([id]) => D.astuces[id] === 'ok').length} appliquée${ch.filter(([id]) => D.astuces[id] === 'ok').length > 1 ? 's' : ''}` : ''}</span><b>${astOuvert.has(D.id) ? 'Replier' : 'Voir'}</b></button>` : ''}${(astOuvert.has(D.id) ? ch : []).map(([id, tx]) => `<button class="ast${D.astuces[id] === 'ok' ? ' ok' : ''}" data-act="astok" data-d="${D.id}" data-id="${id}"><span class="ppc">${D.astuces[id] === 'ok' ? '✓' : ''}</span><span>${tx}<small>${D.astuces[id] === 'ok' ? 'Vous l\'appliquez' : 'À tester : cochez quand c\'est fait'}</small></span></button>`).join('')}
 <div class="row"><button class="btn ghost sm" data-act="astuces" data-d="${D.id}">${ch.length ? 'Mes astuces' : 'Choisir des astuces'}</button><button class="link" data-act="defistop" data-d="${D.id}">${arm === 'defistop' + D.id ? 'Confirmer l\'arrêt' : 'Arrêter'}</button></div></div>`;
 }
 function defiCard() {
@@ -798,13 +799,12 @@ const moisComplets = (n = 6) => moisPasses(n + 1).slice(1).filter(m => m.start >
 
 /* ---------- visite guidée ---------- */
 const GUIDE = [
-  { e: 'clin-doeil', p: 'point', t: 'Le principe', b: `<p>Vous décrivez votre foyer une fois. L'appli en tire <b>votre plan</b>, puis vous dit chaque jour <b>ce que vous pouvez dépenser</b>.</p><p>Le suivi se fait du 1er au dernier jour du mois. Inscrit en cours de mois ? Il démarre le 1er suivant : d'ici là, vous pouvez régler votre plan et vous entraîner à noter.</p>` },
-  { e: 'contente', p: 'rest', t: 'Mon plan, bloc 1', b: `<p>Dans l'onglet <b>Mon plan</b>, tout se lit de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul<br><span>−</span> ce qui va partir au cours du mois<br><span>=</span> ce qu'il vous reste</div><p class="soft small"><b>Ce qui part tout seul</b> : loyer ou crédits, énergie, assurances, abonnements. <b>Au cours du mois</b> : votre quotidien, courses, carburant, sorties.</p>` },
-  { e: 'ravie', p: 'coin', t: 'Mon plan, bloc 2', b: `<p>Avec ce qui reste, vous décidez :</p><ol class="steps"><li><b>Vos placements</b>, et où : bourse, assurance-vie, immobilier en ligne, crypto…</li><li><b>Votre épargne de précaution</b>, disponible en cas d'imprévu : un livret, par exemple.</li></ol><p class="soft small">Ce qui n'est pas placé reste « encore libre » : vous pouvez le dépenser. L'appli ne recommande aucun placement : c'est vous qui choisissez.</p>` },
-  { e: 'fiere', p: 'wave', t: 'Ce qu\'il vous reste', b: `<p>En haut de <b>Aujourd'hui</b> : ce qui reste pour votre quotidien jusqu'à la fin du mois. Chaque dépense notée le fait baisser.</p><p>La barre montre ce que vous avez dépensé, et le trait où vous en êtes du mois. Une grosse course fait avancer la barre d'un coup : c'est normal, elle vous couvre pour plusieurs jours. Ce qui compte, c'est de ne pas rester devant le trait.</p><p class="soft small">Poste par poste, c'est la même chose : courses, carburant, sorties…</p>` },
-  { e: 'contente', p: 'rest', t: 'Vos trois gestes', b: `<ol class="steps"><li><b>Chaque jour</b> : notez vos dépenses avec le bouton +. Rien dépensé ? Dites-le en un geste. Les prélèvements, eux, ne se notent pas.</li><li><b>Quand votre épargne est faite</b> : cochez « C'est fait » dans « À cocher ».</li><li><b>Au début de chaque mois</b> : faites le point. L'appli compare ce que vous avez dépensé à votre plan, et vous propose un défi sur un poste : les courses, les repas du midi…</li></ol>` },
-  { e: 'ravie', p: 'coin', t: 'Les défis', b: `<p>Chaque mois, un <b>défi</b> sur un seul poste : une petite marche, environ 7 % de moins (15 % pour les repas du midi, où une gamelle remplace vite un repas acheté).</p><p>Vous choisissez deux ou trois <b>astuces</b> à tester, vous les cochez quand vous les appliquez. Défi réussi ? Le gain part sur votre épargne en un geste, et on passe au palier suivant.</p>` },
-  { e: 'fiere', p: 'wave', t: 'Pour progresser', b: `<p><b>Mes progrès</b> vous montre l'escalier : la prochaine marche à franchir, du premier mois dans le vert à l'épargne qui travaille.</p><p><b>Les pépites</b> récompensent vos bonnes habitudes. Une pépite gagnée reste gagnée.</p>` }
+  { e: 'clin-doeil', p: 'point', t: 'Ce que Pépite va faire pour vous', b: `<ol class="steps"><li><b>Vous dire chaque jour où vous en êtes</b> : ce qui vous reste pour le mois, et si vous allez trop vite.</li><li><b>Faire baisser vos dépenses</b>, un poste à la fois : les courses, les repas du midi, les habits des enfants…</li><li><b>Transformer ces économies en épargne</b>, et vous montrer où vous en êtes face aux repères des pros.</li></ol><p class="soft small">Sans connexion à votre banque : vous gardez la main sur tout.</p>` },
+  { e: 'contente', p: 'rest', t: '1. Vous décrivez votre foyer, une fois', b: `<p>Dans <b>Mon plan</b>, de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul<br><span>−</span> votre quotidien<br><span>=</span> ce qu'il vous reste</div><p>Avec ce qui reste, vous décidez vos <b>placements</b>, votre <b>épargne de précaution</b> et vos <b>provisions</b> (vacances, Noël…).</p><p class="soft small">L'appli vous fait aussitôt un diagnostic : ce qui va, ce qui ne va pas, et par où commencer.</p>` },
+  { e: 'fiere', p: 'wave', t: '2. Chaque jour, dix secondes', b: `<p>Vous notez ce que vous payez vous-même avec le bouton <b>+</b>. Les prélèvements, eux, ne se notent pas : ils sont déjà dans le plan.</p><p>En retour, l'accueil vous dit <b>ce qui vous reste</b> jusqu'à la fin du mois. La barre montre ce que vous avez dépensé, le trait où vous en êtes du mois : <b>restez derrière le trait</b>.</p><p class="soft small">Une grosse course fait avancer la barre d'un coup : c'est normal, elle couvre plusieurs jours.</p>` },
+  { e: 'ravie', p: 'coin', t: '3. Chaque mois, un défi', b: `<p>L'appli repère le poste où l'effort rapporte le plus, ou vous choisissez le vôtre. Une petite marche à chaque fois :</p><div class="formula">Courses : 1 000 € <span>→</span> 930 €<br>Repas du midi : 6 gamelles au lieu de 6 repas à 17 €<br><span>=</span> environ 150 € de gagnés par mois</div><p class="soft small">Exemple. Vous choisissez deux ou trois astuces à tester, et vous les cochez quand vous les appliquez.</p>` },
+  { e: 'fiere', p: 'wave', t: '4. Le 1er, le point du mois', b: `<p>En deux minutes, l'appli compare ce que vous avez dépensé à votre plan.</p><ol class="steps"><li><b>Défi réussi ?</b> Le gain part sur votre épargne en un geste, et on passe au palier suivant.</li><li><b>Un budget a débordé ?</b> On le garde comme défi, ou on le cale sur la réalité : c'est vous qui choisissez.</li><li><b>Votre santé financière</b> se met à jour : les feux passent au vert, un à un.</li></ol>` },
+  { e: 'contente', p: 'rest', t: 'Au bout d\'un an', b: `<div class="formula">150 € gagnés par mois<br><span>×</span> 12 mois<br><span>=</span> 1 800 € mis de côté</div><p>Votre épargne de précaution est remplie, vos placements avancent, et vous savez exactement où va votre argent.</p><p class="soft small">Exemple : chaque foyer avance à son rythme. <b>Mes progrès</b> vous montre l'escalier et vos pépites en chemin.</p>` }
 ];
 function guideSheet() {
   const i = sheet.i || 0, g = GUIDE[i], last = i === GUIDE.length - 1;
@@ -813,7 +813,7 @@ function guideSheet() {
 <div class="dots">${GUIDE.map((_, j) => `<i class="${j <= i ? 'on' : ''}"></i>`).join('')}</div>
 <div class="row">${i ? '<button class="btn ghost" data-act="guideprev">Retour</button>' : ''}<button class="btn ${last ? 'gr' : ''}" data-act="${last ? 'guideend' : 'guidenext'}">${last ? 'C\'est compris' : 'Suivant'}</button></div></div>`;
 }
-function maybeGuide() { if (!sheet && unlocked && F && ls.get('pb-guide5', '') !== '1') sheet = { t: 'guide', i: 0 }; }
+function maybeGuide() { if (!sheet && unlocked && F && ls.get('pb-guide6', '') !== '1') sheet = { t: 'guide', i: 0 }; }
 
 /* ---------- toast ---------- */
 function flash(msg, small = '', undo = null) {
@@ -944,7 +944,7 @@ function rodageView() {
 <section class="card"><h3>D'ici là</h3>
 <div class="ppl"><span class="ppc">1</span><span><b>Vérifiez votre plan</b><small>Ce qui rentre, ce qui part tout seul, votre quotidien, ce que vous mettez de côté.</small></span><button class="btn sm" data-act="go" data-v="plan">Ouvrir</button></div>
 <div class="ppl"><span class="ppc">2</span><span><b>Entraînez-vous à noter</b><small>Avec le bouton +. Vos dépenses d'ici le 1er restent dans l'historique, mais ne comptent pas dans votre budget.</small></span><button class="btn sm" data-act="add">Noter</button></div>
-<div class="ppl"><span class="ppc">3</span><span><b>Le 1er, c'est parti</b><small>Vous verrez ici, chaque jour, ce que vous pouvez dépenser. Notez chaque dépense, et faites le point chaque début de mois.</small></span></div></section>
+<div class="ppl"><span class="ppc">3</span><span><b>Le 1er, c'est parti</b><small>L'accueil vous dira alors ce qui vous reste pour le mois, si vous êtes dans le rythme, et où en est votre défi. Notez chaque dépense, et faites le point chaque début de mois.</small></span></div></section>
 ${installCard()}${defiCard()}${todoCard()}
 ${notees.length ? `<section class="card"><h3>Vos essais</h3>${notees.slice(0, 5).map(opRow).join('')}<p class="soft small">Ils ne comptent pas encore dans votre budget.</p></section>` : ''}
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
@@ -1359,7 +1359,7 @@ const ACT = {
   guidego: () => { sheet = { t: 'guide', i: 0 }; },
   guidenext: () => { sheet.i = Math.min(GUIDE.length - 1, (sheet.i || 0) + 1); },
   guideprev: () => { sheet.i = Math.max(0, (sheet.i || 0) - 1); },
-  guideend: () => { ls.set('pb-guide5', '1'); sheet = null; showPepites(); },
+  guideend: () => { ls.set('pb-guide6', '1'); sheet = null; showPepites(); },
   pepzoom: el => { sheet = { t: 'pepzoom', id: el.dataset.id }; },
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
@@ -1446,6 +1446,7 @@ const ACT = {
   diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
   defis: () => { sheet = { t: 'defis' }; },
   astuces: el => { sheet = { t: 'astuces', d: el.dataset.d }; },
+  astplie: el => { const d = el.dataset.d; astOuvert.has(d) ? astOuvert.delete(d) : astOuvert.add(d); },
   defigo: async el => {
     const k = moisDefi(), c = el.dataset.c, x = B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3)).find(y => y.cat === c); if (!x) return;
     if (defisDe(k).length >= B.MAX_DEFIS) return flash('Trois défis au plus', 'Arrêtez-en un pour en lancer un autre.');
