@@ -376,3 +376,6 @@ export function proposeDefis(ops, budgetsCat = {}, mois = []) {
   }
   return out.sort((a, b) => b.gain - a.gain);
 }
+// Un défi compte toute une catégorie, ou seulement les dépenses marquées pour lui (« Habits des filles »).
+export const depDefi = (ops, D, m) => D.type === 'tag' ? ops.reduce((s, o) => s + (o.sens === 'sortie' && estNotee(o) && o.defi === D.id && o.date >= m.start && o.date < m.next ? o.montant : 0), 0) : depCat(ops, D.cat, m);
+export const MAX_DEFIS = 3;
