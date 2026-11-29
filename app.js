@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.16.0';
+const VERSION = 'v2.16.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -381,6 +381,7 @@ function syncEscalier() {
 function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (F && pendingImp && unlocked && opsOk && recsOk) { pendingImp = false; history.replaceState(null, '', location.pathname + location.hash); importPartage(); }
+  if (F && F.profil && ('texte' in F.profil || 'vus' in F.profil || 'refus' in F.profil)) updateDoc(fRef(), { 'profil.texte': deleteField(), 'profil.vus': deleteField(), 'profil.refus': deleteField() }).catch(() => {});
   if (F && !calcInit) { calcInit = true; if (F.profil?.rythme === 'detail') showCalc = true; }
   if (F && opsOk && recsOk) { migrerEpargne(); migrerDefis(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
   render();
@@ -1236,24 +1237,19 @@ ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Chang
 }
 
 /* ---------- mon profil : ce que la personne dit d'elle, et l'accompagnement qui en découle ---------- */
-const pfVide = () => ({ traits: [], buts: [], rythme: '', texte: '', refus: [], vus: [] });
-const pfDe = p => ({ ...pfVide(), ...(p || {}), traits: [...(p?.traits || [])], buts: [...(p?.buts || [])], refus: [...(p?.refus || [])], vus: [...(p?.vus || [])] });
-const pfPropre = (P, now) => ({ traits: P.traits.filter(k => B.PROFIL_TRAITS[k]), buts: P.buts.filter(k => B.PROFIL_BUTS[k]).slice(0, 2), rythme: B.PROFIL_RYTHMES[P.rythme] ? P.rythme : '', texte: (P.texte || '').trim().slice(0, 1000), refus: P.refus, vus: P.vus, maj: now });
+const pfVide = () => ({ traits: [], buts: [], rythme: '' });
+const pfDe = p => ({ traits: [...(p?.traits || [])], buts: [...(p?.buts || [])], rythme: p?.rythme || '' });
+const pfPropre = (P, now) => ({ traits: P.traits.filter(k => B.PROFIL_TRAITS[k]), buts: P.buts.filter(k => B.PROFIL_BUTS[k]).slice(0, 2), rythme: B.PROFIL_RYTHMES[P.rythme] ? P.rythme : '', maj: now });
 const pfCur = () => ob ? ob.pf : sheet?.t === 'profil' ? sheet.pf : null;
 const prioBoost = () => B.prioProfil(F ? F.profil : ob?.pf);
 const propDefis = () => B.trierDefis(B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3)), F.profil);
-function pfDetecte(P) { for (const k of B.themesTexte(P.texte)) if (!P.traits.includes(k) && !P.refus.includes(k)) { P.traits.push(k); if (!P.vus.includes(k)) P.vus.push(k); } }
 const pfLbl = k => (B.PROFIL_TRAITS[k] || B.PROFIL_BUTS[k] || {}).l || k;
 function profilForm(P) {
   const pill = (act, k, on, l) => `<button class="pill" data-act="${act}" data-k="${k}" aria-pressed="${on}">${l}</button>`;
-  const vus = P.vus.filter(k => P.traits.includes(k));
   return `<div class="card pf"><h3>Ce qui vous ressemble</h3><p class="soft small">Cochez tout ce qui vous parle.</p><div class="pills">${Object.entries(B.PROFIL_TRAITS).map(([k, t]) => pill('pftrait', k, P.traits.includes(k), t.l)).join('')}</div></div>
 <div class="card pf"><h3>Ce que vous aimeriez</h3><p class="soft small">Un ou deux objectifs : au-delà, on s'éparpille.</p><div class="pills">${Object.entries(B.PROFIL_BUTS).map(([k, t]) => pill('pfbut', k, P.buts.includes(k), t.l)).join('')}</div></div>
 <div class="card pf"><h3>Votre rythme</h3><div class="pills">${Object.entries(B.PROFIL_RYTHMES).map(([k, l]) => pill('pfryt', k, P.rythme === k, l)).join('')}</div></div>
-<div class="card pf"><h3>Dites-le avec vos mots</h3><p class="soft small">Facultatif. Par exemple : « Je craque souvent sur des vêtements pour les enfants », « Je ne sais jamais où part l'argent après le 15 », « J'aimerais partir en vacances l'été prochain sans crédit ».</p>
-<textarea data-f="pf.texte" rows="4" maxlength="1000" placeholder="Ce qui coince, ce que vous aimeriez changer…">${esc(P.texte || '')}</textarea>
-${vus.length ? `<p class="small pfvu">J'ai repéré dans votre texte : <b>${vus.map(k => pfLbl(k).toLowerCase()).join(', ')}</b>. C'est coché plus haut ; décochez si ce n'est pas ça.</p>` : (P.texte || '').trim() ? '<p class="soft small">Je n\'ai rien repéré de précis : cochez plus haut ce qui s\'en rapproche.</p>' : ''}
-<p class="soft small">Vos réponses restent dans votre compte et servent seulement à adapter vos défis, vos astuces et vos priorités. Vous pouvez les modifier ou les effacer dans Réglages.</p></div>`;
+<p class="soft small">Vos réponses restent dans votre compte et servent seulement à adapter vos défis, vos astuces et vos priorités. Vous pouvez les modifier ou les effacer dans Réglages.</p>`;
 }
 function profilSheet() {
   return simpleSheet('Mon profil', `<p class="soft">Ce qui vous ressemble et ce que vous aimeriez : Pépite s'en sert pour choisir vos défis, vos astuces et l'ordre de vos priorités.</p>${profilForm(sheet.pf)}`,
@@ -1601,10 +1597,10 @@ const ACT = {
   astuces: el => { sheet = { t: 'astuces', d: el.dataset.d }; },
   profil: () => { sheet = { t: 'profil', pf: pfDe(F.profil) }; },
   pfoff: () => { ls.set('pb-pfoff', B.addDays(today(), 14)); },
-  pftrait: el => { const P = pfCur(), k = el.dataset.k; if (!P) return; const i = P.traits.indexOf(k); if (i >= 0) { P.traits.splice(i, 1); if (P.vus.includes(k) && !P.refus.includes(k)) P.refus.push(k); } else { P.traits.push(k); P.refus = P.refus.filter(x => x !== k); } },
+  pftrait: el => { const P = pfCur(), k = el.dataset.k; if (!P) return; const i = P.traits.indexOf(k); if (i >= 0) P.traits.splice(i, 1); else P.traits.push(k); },
   pfbut: el => { const P = pfCur(), k = el.dataset.k; if (!P) return; const i = P.buts.indexOf(k); if (i >= 0) P.buts.splice(i, 1); else { P.buts.push(k); if (P.buts.length > 2) P.buts.shift(); } },
   pfryt: el => { const P = pfCur(); if (P) P.rythme = P.rythme === el.dataset.k ? '' : el.dataset.k; },
-  pfsave: async () => { const P = sheet.pf; pfDetecte(P); await updateDoc(fRef(), { profil: B.profilVide(P) ? deleteField() : pfPropre(P, Date.now()) }); sheet = null; flash('Profil enregistré', 'Vos défis et vos priorités en tiennent compte.'); },
+  pfsave: async () => { const P = sheet.pf; await updateDoc(fRef(), { profil: B.profilVide(P) ? deleteField() : pfPropre(P, Date.now()) }); sheet = null; flash('Profil enregistré', 'Vos défis et vos priorités en tiennent compte.'); },
   pfclear: async () => { if (arm !== 'pfclear') { arm = 'pfclear'; return; } arm = null; await updateDoc(fRef(), { profil: deleteField() }); sheet = null; flash('Profil effacé'); },
   impok: el => { const o = sheet?.L?.[+el.dataset.i]; if (o) o.ok = !o.ok; },
   impgo: () => impEnregistre(),
@@ -1671,7 +1667,6 @@ function update(el, commit) {
   if (root === 'rec') { sheet.r[rest[0]] = v; if (live) render(); return; }
   if (root === 'quot') { sheet.q[rest[0]] = v; if (commit) render(); return; }
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
-  if (root === 'pf') { const P = pfCur(); if (P) { P[rest[0]] = v; if (commit) { pfDetecte(P); if (ob) saveOb(); render(); } } return; }
   if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }
   if (root === 'sheet') { sheet[rest[0]] = v; if (live) render(); return; }
   if (root === 'q') { filt.q = v; render(); return; }

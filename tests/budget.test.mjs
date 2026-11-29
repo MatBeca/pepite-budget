@@ -124,11 +124,9 @@ const bx = (x, y, t, c = 90) => ({ text: t, confidence: c, bbox: { x0: x, x1: x 
 assert.equal(B.lignesMots([bx(300, 52, '86,45'), bx(10, 50, 'LECLERC'), bx(260, 51, '-'), bx(0, 48, '©'), bx(10, 90, 'Hier')]), 'LECLERC - 86,45\nHier');
 assert.equal(B.devineCat('Carrefour Market', 'sortie'), 'courses'); assert.equal(B.devineCat('Uber Eats', 'sortie'), 'sorties'); assert.equal(B.devineCat('Amazon Prime', 'sortie'), 'abonnements');
 assert.equal(B.devineCat('Boulangerie Paul', 'sortie', { 'boulangerie paul': 'midi' }), 'midi'); assert.equal(B.devineCat('Mutuelle Harmonie', 'entree'), 'rembourse');
-// Profil : texte libre → thèmes, défis triés, priorités relevées à feu égal
-assert.deepEqual(B.themesTexte('Je craque sur Vinted et je mange au resto le midi, ma femme râle'), ['impulsif', 'midi', 'sorties', 'couple']);
-assert.deepEqual(B.themesTexte('   '), []);
+// Profil : défis triés, priorités relevées à feu égal
 const pf = { traits: ['midi', 'impulsif'], buts: ['coussin'] };
 assert.deepEqual(B.trierDefis([{ cat: 'courses' }, { cat: 'shopping' }, { cat: 'midi' }], pf).map(x => x.cat), ['midi', 'shopping', 'courses']);
 assert.deepEqual(B.priorites(av, 3, B.prioProfil(pf)).map(i => i.id), ['coussin', 'endettement', 'crypto']);
-assert.ok(B.profilVide({ traits: [], texte: ' ' })); assert.ok(!B.profilVide(pf));
+assert.ok(B.profilVide({ traits: [], buts: [] })); assert.ok(!B.profilVide(pf));
 console.log('ok, tous les tests passent');

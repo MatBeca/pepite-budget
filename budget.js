@@ -490,21 +490,21 @@ export function lignesMots(mots) {
 /* ---------- profil : ce que la personne dit d'elle-même, pour adapter l'accompagnement ---------- */
 // cats : postes à mettre en défi en premier ; defi : défi personnel à proposer ; prio : indicateurs du diagnostic à faire passer devant.
 export const PROFIL_TRAITS = {
-  findemois: { l: 'J\'ai du mal à finir le mois', kw: /fin de mois|finir le mois|decouvert|dans le rouge|a sec\b|tirer le diable|juste a la fin|c'est serre/, prio: ['plan', 'decouvert'] },
-  flou: { l: 'Je ne vois pas où part l\'argent', kw: /ou part|ou passe|ou va (?:mon|l)|sais pas ou|file entre|part vite|aucune idee|pas de visibilite|je ne vois pas/ },
-  impulsif: { l: 'J\'achète sur un coup de tête', kw: /coup de tete|impuls|craque|compulsi|achats? en ligne|amazon|vinted|shein|temu|soldes|shopping/, cats: ['shopping'] },
-  midi: { l: 'Je mange souvent dehors le midi', kw: /\bmidis?\b|dejeuner|\bdej\b|sandwich|gamelle|ticket resto|repas du travail/, cats: ['midi'] },
-  sorties: { l: 'Restos, livraisons et sorties', kw: /resto|restaurant|livraison|uber ?eats|deliveroo|apero|\bbars?\b|\bsorties?\b|\bverres?\b/, cats: ['sorties'] },
-  courses: { l: 'Les courses montent vite', kw: /courses|supermarche|caddie|\bdrive\b|alimentation|nourriture|bouffe/, cats: ['courses'] },
-  enfants: { l: 'Les enfants coûtent plus que prévu', kw: /enfants?\b|\bfilles\b|\bfils\b|gamins|ados?\b|activites des|rentree scolaire/, defi: 'Dépenses des enfants', tc: 'shopping' },
-  vetements: { l: 'Les vêtements', kw: /vetements|habits|fringues|chaussures/, defi: 'Vêtements', tc: 'shopping' },
-  voiture: { l: 'La voiture et le carburant', kw: /essence|carburant|voiture|le plein|peage|gasoil|diesel/, cats: ['transport'] },
-  abonnements: { l: 'Trop d\'abonnements', kw: /abonnements?|netflix|streaming|spotify|salle de sport|\babos?\b/ },
-  habitude: { l: 'Une petite dépense de tous les jours', kw: /tabac|cigarette|clope|\bcafes?\b|paris sportifs|\bjeux d'argent|loto|grattage|vapot/, defi: 'Mes petites habitudes', tc: 'divers' },
-  epargne0: { l: 'Je n\'arrive pas à mettre de côté', kw: /mettre de cote|economiser|epargner|rien de cote|pas d'epargne|zero epargne/, prio: ['epargne', 'coussin'] },
-  credits: { l: 'Mes crédits pèsent', kw: /credits?\b|\bprets?\b|dettes?\b|mensualite|revolving|endett/, prio: ['endettement'] },
-  dort: { l: 'Mon épargne dort', kw: /\bdort\b|rapporte rien|inflation|placer|investi|fructifier|faire travailler/, prio: ['ordre', 'diversif'] },
-  couple: { l: 'On parle peu d\'argent à deux', kw: /couple|conjoint|ma femme|mon mari|compagne|compagnon|epoux|epouse|disput|a deux\b/ }
+  findemois: { l: 'J\'ai du mal à finir le mois', prio: ['plan', 'decouvert'] },
+  flou: { l: 'Je ne vois pas où part l\'argent' },
+  impulsif: { l: 'J\'achète sur un coup de tête', cats: ['shopping'] },
+  midi: { l: 'Je mange souvent dehors le midi', cats: ['midi'] },
+  sorties: { l: 'Restos, livraisons et sorties', cats: ['sorties'] },
+  courses: { l: 'Les courses montent vite', cats: ['courses'] },
+  enfants: { l: 'Les enfants coûtent plus que prévu', defi: 'Dépenses des enfants', tc: 'shopping' },
+  vetements: { l: 'Les vêtements', defi: 'Vêtements', tc: 'shopping' },
+  voiture: { l: 'La voiture et le carburant', cats: ['transport'] },
+  abonnements: { l: 'Trop d\'abonnements' },
+  habitude: { l: 'Une petite dépense de tous les jours', defi: 'Mes petites habitudes', tc: 'divers' },
+  epargne0: { l: 'Je n\'arrive pas à mettre de côté', prio: ['epargne', 'coussin'] },
+  credits: { l: 'Mes crédits pèsent', prio: ['endettement'] },
+  dort: { l: 'Mon épargne dort', prio: ['ordre', 'diversif'] },
+  couple: { l: 'On parle peu d\'argent à deux' }
 };
 export const PROFIL_BUTS = {
   serenite: { l: 'Finir le mois sereinement', prio: ['plan', 'decouvert'] },
@@ -515,13 +515,7 @@ export const PROFIL_BUTS = {
   transmettre: { l: 'Préparer l\'avenir de mes enfants', prio: ['epargne'] }
 };
 export const PROFIL_RYTHMES = { jour: '30 secondes par jour', semaine: 'Une fois par semaine', detail: 'J\'aime les chiffres détaillés' };
-export const profilVide = p => !p || !((p.traits || []).length || (p.buts || []).length || p.rythme || (p.texte || '').trim());
-// Ce que le texte libre laisse deviner : seulement des thèmes connus, que la personne confirme.
-export const themesTexte = t => {
-  const x = sansAcc(String(t || '').toLowerCase()); if (!x.trim()) return [];
-  const r = Object.keys(PROFIL_TRAITS).filter(k => PROFIL_TRAITS[k].kw.test(x));
-  return r.includes('vetements') ? r.filter(k => k !== 'enfants') : r; // « les habits des filles » : un seul défi, les vêtements
-};
+export const profilVide = p => !p || !((p.traits || []).length || (p.buts || []).length || p.rythme);
 export const catsProfil = p => [...new Set((p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.cats || []))];
 export const prioProfil = p => [...new Set([...(p?.buts || []).flatMap(k => PROFIL_BUTS[k]?.prio || []), ...(p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.prio || [])])];
 // Défis proposés : d'abord les postes que la personne a désignés, puis ceux où l'effort rapporte le plus.
