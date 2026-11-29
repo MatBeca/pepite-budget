@@ -371,3 +371,7 @@ details.card summary{font-weight:700;cursor:pointer}
 .impl select{margin-top:6px;width:100%;font:inherit;font-size:14px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card,transparent);color:var(--ink)}
 .impl:not(.on) .opt b,.impl:not(.on) .opm{opacity:.55}.impl:not(.on) select{display:none}
 .sheet .row label.btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+/* mon profil */
+.pf .pills{flex-wrap:wrap}.pf textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);resize:vertical}
+.pfvu{background:light-dark(#fffaf0,#25223a);border-radius:12px;padding:8px 10px}
+.accomp .tag{display:inline-block;margin:2px 2px 0 0}.accomp .ppl{align-items:center}.accomp .ppl .btn{flex:none}.accomp label.btn{display:inline-flex;align-items:center;cursor:pointer;flex:none}
