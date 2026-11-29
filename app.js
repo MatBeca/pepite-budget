@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.14.0';
+const VERSION = 'v2.14.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -715,8 +715,10 @@ function defiBloc(D, k) {
 <div class="gauge trait${ov ? ' over' : dep > D.cible * tps / 100 + D.cible * 0.1 ? ' vite' : ''}" style="--c:var(--grow)"><i style="width:${Math.min(100, Math.round(dep / (D.cible || 1) * 100))}%"></i><em style="left:${tps}%"></em></div>
 <p class="soft small">Gain visé : <b>${eu(D.base - D.cible, true)}</b> par mois.${D.type === 'tag' ? ' Marquez ces dépenses avec 🎯 au moment de les noter.' : ''}</p>
 ${D.cat === 'midi' && D.type !== 'tag' ? aideMidi(D, m) : ''}
-${ch.length ? `<button class="astsum" data-act="astplie" data-d="${D.id}" aria-expanded="${astOuvert.has(D.id)}"><span>💡 ${ch.length} astuce${ch.length > 1 ? 's' : ''} en test${ch.filter(([id]) => D.astuces[id] === 'ok').length ? ` · ${ch.filter(([id]) => D.astuces[id] === 'ok').length} appliquée${ch.filter(([id]) => D.astuces[id] === 'ok').length > 1 ? 's' : ''}` : ''}</span><b>${astOuvert.has(D.id) ? 'Replier' : 'Voir'}</b></button>` : ''}${(astOuvert.has(D.id) ? ch : []).map(([id, tx]) => `<button class="ast${D.astuces[id] === 'ok' ? ' ok' : ''}" data-act="astok" data-d="${D.id}" data-id="${id}"><span class="ppc">${D.astuces[id] === 'ok' ? '✓' : ''}</span><span>${tx}<small>${D.astuces[id] === 'ok' ? 'Vous l\'appliquez' : 'À tester : cochez quand c\'est fait'}</small></span></button>`).join('')}
-<div class="row"><button class="btn ghost sm" data-act="astuces" data-d="${D.id}">${ch.length ? 'Mes astuces' : 'Choisir des astuces'}</button><button class="link" data-act="defistop" data-d="${D.id}">${arm === 'defistop' + D.id ? 'Confirmer l\'arrêt' : 'Arrêter'}</button></div></div>`;
+${(() => { const ok = ch.filter(([id]) => D.astuces[id] === 'ok').length, ouv = astOuvert.has(D.id);
+  if (!ch.length) return `<button class="astsum" data-act="astuces" data-d="${D.id}"><span>💡 Des gestes pour y arriver</span><b>Choisir</b></button>`;
+  return `<button class="astsum" data-act="astplie" data-d="${D.id}" aria-expanded="${ouv}"><span>💡 ${ch.length} astuce${ch.length > 1 ? 's' : ''}${ok ? ` dont ${ok} appliquée${ok > 1 ? 's' : ''}` : ' à tester'}</span><b>${ouv ? 'Replier' : 'Voir'}</b></button>${ouv ? ch.map(([id, tx]) => `<button class="ast${D.astuces[id] === 'ok' ? ' ok' : ''}" data-act="astok" data-d="${D.id}" data-id="${id}"><span class="ppc">${D.astuces[id] === 'ok' ? '✓' : ''}</span><span>${tx}<small>${D.astuces[id] === 'ok' ? 'Vous l\'appliquez' : 'À tester : cochez quand c\'est fait'}</small></span></button>`).join('') + `<button class="link" data-act="astuces" data-d="${D.id}">Changer d'astuces</button>` : ''}`; })()}
+<button class="link stop" data-act="defistop" data-d="${D.id}">${arm === 'defistop' + D.id ? `Confirmer : arrêter le défi ${esc(defiNom(D)).toLowerCase()}` : 'Arrêter ce défi'}</button></div>`;
 }
 function defiCard() {
   const k = moisDefi(), L = defisDe(k);

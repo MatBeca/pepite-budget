@@ -358,7 +358,7 @@ details.card summary{font-weight:700;cursor:pointer}
 .provp{align-items:center;margin:8px 0 0}.provp .small{font-weight:800;margin-right:2px}
 .defic h3{margin-bottom:8px}.defic .envh b small{font-weight:600;color:var(--soft)}.defic .aide{background:light-dark(#fff6dc,#3a3218);border-radius:12px;padding:10px 12px;font-size:14px;margin:8px 0}
 .ast{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;font:inherit;color:var(--ink);cursor:pointer}.ast small{display:block;color:var(--soft);font-size:12.5px}.ast.ok .ppc{background:var(--grow);border-color:var(--grow);color:#fff}
-.dbloc{padding:10px 0;border-top:1px solid var(--line)}.dbloc:first-of-type{border-top:0}.dbloc .envh{margin:2px 0}
+.dbloc{padding:10px 0;border-top:1px solid var(--line)}.dbloc:first-of-type{border-top:0}.dbloc .envh{margin:2px 0}.dbloc .link{font-size:14px;margin:4px 0}.dbloc .link.stop{display:block;margin:6px 0 0 auto;font-size:13px;color:var(--soft)}
 .hero .cd{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:10px 12px;border-radius:14px;background:light-dark(#fffaf0,#25223a);font-size:14px;text-align:center}
 .sfeux{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:5px}.sf{padding:5px 2px;gap:2px}.sf i{width:13px;height:13px}.sf small{font-size:11px}
 .astsum{display:flex;justify-content:space-between;align-items:center;width:100%;background:light-dark(#fffaf0,#25223a);border:0;border-radius:12px;padding:10px 12px;margin:6px 0;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}.astsum b{color:var(--blue);font-weight:800}
