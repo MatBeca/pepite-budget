@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.10.1';
+const VERSION = 'v2.11.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -142,6 +142,8 @@ function vieMesuree() {
 const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.mensuel(r), 0);
 // Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
 const lignesEp = () => RECS.filter(r => B.estEpargne(r) && r.actif !== false);
+const lignesProv = () => lignesEp().filter(r => r.categorie === 'provision');
+const cagnotte = rid => ((F.provisions || {})[rid] || 0);
 const epPlan = () => lignesEp().reduce((x, r) => x + B.mensuel(r), 0);
 // Sur un mois : prévu, réellement fait (automatique ou coché), et montant qui compte dans le plan.
 function epBilan(m) {
@@ -156,7 +158,7 @@ function epBilan(m) {
   return { prevu, fait, aCocher, compte };
 }
 const epOk = m => { const b = epBilan(m); return b.prevu > 0 && b.aCocher === 0 && b.fait >= b.prevu; };
-const FAMCOL = { livret: '#13a05a', assurancevie: '#2f6feb', bourse: '#7b5cd6', per: '#c98a00', immolocatif: '#e07a3f', immoenligne: '#d4537e', crypto: '#f5b323', epenfants: '#3fb8c9', placement: '#9a94b0' };
+const FAMCOL = { provision: '#f08c5a', livret: '#13a05a', assurancevie: '#2f6feb', bourse: '#7b5cd6', per: '#c98a00', immolocatif: '#e07a3f', immoenligne: '#d4537e', crypto: '#f5b323', epenfants: '#3fb8c9', placement: '#9a94b0' };
 const catsRevenus = () => [...new Set(RECS.filter(r => r.sens === 'entree').map(r => r.categorie))];
 const epCoches = () => OPS.filter(o => o.recurrenceId && o.montant > 0 && RECS.some(r => r.id === o.recurrenceId && B.estEpargne(r)));
 function epSerie() {
@@ -310,7 +312,7 @@ function pepCheck() {
     ep1m: bm > 0 && ep >= bm, ep3m: bm > 0 && ep >= bm * 3, ep6m: bm > 0 && ep >= bm * 6,
     fiche: !!((E.m3 || {}).actions || {}).fiche, poche: RECS.some(r => r.lienPepite), installe: standalone()
   };
-  const L = lignesEp(), plac = L.filter(r => !B.FAMILLES[r.categorie].precaution), rev = B.revenusMensuels(RECS), epm = epPlan();
+  const L = lignesEp(), plac = L.filter(r => !B.FAMILLES[r.categorie].precaution && !B.FAMILLES[r.categorie].provision), rev = B.revenusMensuels(RECS), epm = epPlan() - lignesProv().reduce((x, r) => x + B.mensuel(r), 0);
   const pts = Object.entries(points()).sort(), faitsP = pts.filter(([, x]) => x.fait), sd = avisData().x.filter(i => i.niv), j0 = (F.jours0 || []).length;
   Object.assign(c, {
     plan: RECS.some(r => r.sens === 'entree') && RECS.some(r => r.sens === 'sortie' && !B.estEpargne(r)) && Object.keys(F.reglages.budgetsCat || {}).length > 0,
@@ -455,27 +457,30 @@ function openPad(o = {}) {
   render();
 }
 function editOp(op) {
-  openPad({ buf: inEuro(op.montant), sens: op.sens === 'entree' ? 'entree' : op.sens === 'epargne' ? 'sortie' : 'sortie', date: op.date, note: op.note || '', editId: op.id, cat: op.sens === 'epargne' ? 'epargne' : op.categorie, env: op.env || null });
+  openPad({ buf: inEuro(op.montant), sens: op.sens === 'entree' ? 'entree' : op.sens === 'epargne' ? 'sortie' : 'sortie', date: op.date, note: op.note || '', editId: op.id, cat: op.sens === 'epargne' ? 'epargne' : op.categorie, env: op.env || null, prov: op.provision || null });
 }
 async function savePad(cat) {
   const m = B.toCents(padS.buf);
   if (!m) { flash('Indiquez d\'abord un montant.'); return; }
   const sens = cat === 'epargne' ? 'epargne' : padS.sens;
-  const data = { sens, montant: m, categorie: cat, date: padS.date, note: padS.note.trim().slice(0, 140), env: sens === 'sortie' && padS.env && padS.env !== (envMap()[cat] || (B.CATS[cat] || {}).env) ? padS.env : null };
+  const prov = sens === 'sortie' && padS.prov && RECS.some(r => r.id === padS.prov) ? padS.prov : null;
+  const data = { sens, montant: m, categorie: cat, date: padS.date, note: padS.note.trim().slice(0, 140), provision: prov, env: sens === 'sortie' && padS.env && padS.env !== (envMap()[cat] || (B.CATS[cat] || {}).env) ? padS.env : null };
   const lbl = cat === 'epargne' ? B.CAT_EPARGNE.label : (B.CATS[cat] || B.CATS_IN[cat] || {}).label || cat;
   try {
     if (padS.editId) {
       const old = OPS.find(o => o.id === padS.editId);
       await updateDoc(doc(col('operations'), padS.editId), data);
+      { const net = {}; if (old?.provision) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([, v]) => v).map(([k, v]) => [`provisions.${k}`, increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up); }
       if (old && old.sens === 'epargne' && sens !== 'epargne') updateDoc(fRef(), { epargne: increment(-old.montant) });
       else if (old && sens === 'epargne') updateDoc(fRef(), { epargne: increment(m - (old.sens === 'epargne' ? old.montant : 0)) });
       sheet = null; flash('Modifié');
     } else {
       const ref = await addDoc(col('operations'), { ...data, auteur: user.uid, creeLe: Date.now(), via: padS.via });
       if (sens === 'epargne') updateDoc(fRef(), { epargne: increment(m) });
+      if (prov) updateDoc(fRef(), { [`provisions.${prov}`]: increment(-m) });
       usage('saisies', padS.via === 'raccourci' ? { raccourci: increment(1) } : {});
       sheet = null;
-      flash(`${lbl} · ${eu(m)}`, 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0 });
+      flash(`${lbl} · ${eu(m)}`, prov ? `Payé avec « ${esc(RECS.find(r => r.id === prov).libelle)} »` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m });
     }
   } catch (e) { console.error(e); flash('Enregistrement impossible.'); }
   render();
@@ -487,6 +492,7 @@ async function confirmOcc(rid, d, montant) {
   const m = montant ?? r.montant;
   await addDoc(col('operations'), { sens: r.sens, montant: m, categorie: r.categorie, date: d <= today() ? d : today(), note: r.libelle, recurrenceId: rid, occ: d, auteur: user.uid, creeLe: Date.now(), via: 'echeance' });
   if (m > 0 && (B.FAMILLES[r.categorie] || {}).precaution) await updateDoc(fRef(), { epargne: increment(m) });
+  if (m > 0 && r.categorie === 'provision') await updateDoc(fRef(), { [`provisions.${rid}`]: increment(m) });
   if (B.estEpargne(r)) flash(m ? `${eu(m, true)} mis de côté` : 'Noté : pas ce mois-ci', m ? 'Vous vous êtes payé en premier. Bravo.' : '');
   render();
 }
@@ -545,12 +551,13 @@ function avisCalc({ rev, sorties, budgets = {}, coussin = 0, besoin: bes = null,
   const prelEss = S(ch, x => env(x.categorie) !== 'plaisir'), prelPl = S(ch, x => env(x.categorie) === 'plaisir');
   const bud = Object.entries(budgets).filter(([k]) => VIECATS.includes(k));
   const quotEss = bud.filter(([k]) => env(k) !== 'plaisir').reduce((t, [, v]) => t + (v || 0), 0), quotPl = bud.filter(([k]) => env(k) === 'plaisir').reduce((t, [, v]) => t + (v || 0), 0);
-  const prel = S(ch), quot = quotEss + quotPl, epTot = S(eps), prec = S(eps, x => B.FAMILLES[x.categorie].precaution);
-  const fam = {}; for (const x of eps) fam[x.categorie] = (fam[x.categorie] || 0) + x.m;
+  const provT = S(eps, x => x.categorie === 'provision');
+  const prel = S(ch), quot = quotEss + quotPl, epTot = S(eps) - provT, prec = S(eps, x => B.FAMILLES[x.categorie].precaution);
+  const fam = {}; for (const x of eps) if (x.categorie !== 'provision') fam[x.categorie] = (fam[x.categorie] || 0) + x.m;
   const famP = Object.entries(fam).filter(([k]) => !B.FAMILLES[k].precaution).sort((a, b) => b[1] - a[1]);
-  const libre = rev - prel - quot - epTot, besoinM = bes ?? (prelEss + quotEss);
-  const x = B.avis({ rev, libre, decouvert: dec, credits, coussin, besoin: besoinM, moisCoussin, prec, placRisque: S(eps, y => B.FAMILLES[y.categorie].perte), epTot, logement, essentiels: prelEss + quotEss, plaisir: prelPl + quotPl, crypto: fam.crypto || 0, plac: epTot - prec, famMax: famP.length ? { k: famP[0][0], v: famP[0][1] } : null });
-  return { x, lgQ, rev, logement, creditsHL, autres: prel - logement - creditsHL, prel, quot, epTot, libre, fam, prec, coussin, besoin: besoinM, moisCoussin, ess: prelEss + quotEss, pl: prelPl + quotPl };
+  const libre = rev - prel - quot - epTot - provT, besoinM = bes ?? (prelEss + quotEss);
+  const x = B.avis({ rev, libre, decouvert: dec, credits, coussin, besoin: besoinM, moisCoussin, prec, placRisque: S(eps, y => B.FAMILLES[y.categorie].perte), epTot, logement, essentiels: prelEss + quotEss, plaisir: prelPl + quotPl + provT, crypto: fam.crypto || 0, plac: epTot - prec, famMax: famP.length ? { k: famP[0][0], v: famP[0][1] } : null });
+  return { x, lgQ, rev, logement, creditsHL, autres: prel - logement - creditsHL, prel, quot, provT, epTot, libre, fam, prec, coussin, besoin: besoinM, moisCoussin, ess: prelEss + quotEss, pl: prelPl + quotPl };
 }
 function avisData() {
   const pts = Object.entries(points()).filter(([, x]) => x.vert != null).sort().slice(-3);
@@ -590,7 +597,7 @@ const AV = {
   essentiels: { t: 'Dépenses essentielles', v: i => `${nb(i.v ?? 0)} % de vos revenus`, rep: '50 % au plus (règle 50/30/20) : logement, crédits, énergie, assurances, courses, transport, santé.',
     vert: 'Vos besoins de base laissent de la place.', orange: 'Les essentiels prennent beaucoup de place.', rouge: 'Les essentiels absorbent la plus grande partie de vos revenus.',
     reco: i => i.exces > 0 ? `Pour revenir à 50 % : ${eu(i.exces, true)} de moins par mois. Assurances, énergie, box et forfait mobile se renégocient souvent sans rien changer à votre vie.` : '' },
-  plaisir: { t: 'Plaisir', v: i => `${nb(i.v ?? 0)} % de vos revenus`, rep: '30 % au plus (règle 50/30/20) : sorties, loisirs, achats, abonnements.',
+  plaisir: { t: 'Plaisir', v: i => `${nb(i.v ?? 0)} % de vos revenus`, rep: '30 % au plus (règle 50/30/20) : sorties, loisirs, achats, abonnements, provisions pour les vacances.',
     vert: 'Vous vous faites plaisir sans déborder.', orange: 'Le plaisir déborde un peu.',
     reco: i => i.exces > 0 ? `${eu(i.exces, true)} de moins par mois pour revenir à 30 %. Commencez par le tour de vos abonnements.` : '' },
   crypto: { t: 'Crypto-actifs', v: i => `${nb(i.v)} % de ce que vous mettez de côté chaque mois`, rep: 'beaucoup de conseillers recommandent au plus 5 à 10 % de son patrimoine financier, et seulement de l\'argent qu\'on peut se permettre de perdre.',
@@ -612,12 +619,12 @@ function pie(parts, centre, sub = '', base = 0) {
   return `<div class="piew"><div class="pie" style="background:conic-gradient(${stops || 'var(--line) 0 100%'})"><span><b>${centre}</b>${sub ? `<small>${sub}</small>` : ''}</span></div>
 <ul class="leg">${P.map(x => `<li><i style="background:${x.c}"></i><span>${x.l}</span><b>${Math.round(x.v / ref * 100)} %</b><small>${eu(x.v, true)}</small></li>`).join('')}</ul></div>`;
 }
-const pieRevenus = d => pie([{ l: 'Logement', v: d.logement, c: '#e07a3f' }, { l: 'Autres crédits', v: d.creditsHL, c: '#d4537e' }, { l: 'Autres charges', v: d.autres, c: '#9a94b0' }, { l: 'Quotidien', v: d.quot, c: '#2f6feb' }, { l: 'Épargne et placements', v: d.epTot, c: '#13a05a' }, { l: 'Encore libre', v: Math.max(0, d.libre), c: '#d9cfb8' }],
+const pieRevenus = d => pie([{ l: 'Logement', v: d.logement, c: '#e07a3f' }, { l: 'Autres crédits', v: d.creditsHL, c: '#d4537e' }, { l: 'Autres charges', v: d.autres, c: '#9a94b0' }, { l: 'Quotidien', v: d.quot, c: '#2f6feb' }, { l: 'Provisions', v: d.provT, c: '#f08c5a' }, { l: 'Épargne et placements', v: d.epTot, c: '#13a05a' }, { l: 'Encore libre', v: Math.max(0, d.libre), c: '#d9cfb8' }],
   eu(d.rev, true), d.libre < 0 ? `<em class="neg">−${eu(-d.libre, true)} par mois</em>` : 'par mois', d.rev);
 const pieEpargne = d => pie(Object.entries(d.fam).map(([k, v]) => ({ l: B.CATS[k].label, v, c: FAMCOL[k] })), eu(d.epTot, true), 'par mois');
 function cmp5030(d) {
   const r = d.rev || 1, row = (l, v, rep, bad) => { const pc = Math.round(v / r * 100); return `<div class="cmp"><span>${l}</span><div class="bar"><i class="${bad(pc) ? 'over' : ''}" style="width:${Math.min(100, pc)}%"></i><em style="left:${rep}%"></em></div><b>${pc} %</b><small>repère ${rep} %</small></div>`; };
-  return `<h4>Face à la règle 50/30/20</h4>${row('Essentiels', d.ess, 50, p => p > 50)}${row('Plaisir', d.pl, 30, p => p > 30)}${row('Épargne', d.epTot, 20, p => p < 20)}`;
+  return `<h4>Face à la règle 50/30/20</h4>${row('Essentiels', d.ess, 50, p => p > 50)}${row('Plaisir', d.pl + d.provT, 30, p => p > 30)}${row('Épargne', d.epTot, 20, p => p < 20)}`;
 }
 // Carte compacte dans Mon plan.
 function diagCard(d) {
@@ -725,7 +732,7 @@ function tabbar() {
 const catLbl = o => o.categorie === 'ajustement' ? B.CAT_AJUST : o.sens === 'epargne' ? B.CAT_EPARGNE : o.sens === 'entree' ? (B.CATS_IN[o.categorie] || B.CATS_IN.autre) : (B.CATS[o.categorie] || B.CATS.divers);
 function opRow(o) {
   const c = catLbl(o), sign = o.sens === 'entree' ? '+' : '−';
-  return `<button class="op" data-act="editop" data-id="${o.id}"><span class="cic">${c.ic}</span><span class="opt"><b>${esc(o.note && o.recurrenceId ? o.note : c.label)}</b><small>${o.note && !o.recurrenceId ? esc(o.note) : dShort(o.date)}${o.via === 'auto' ? ' · automatique' : o.recurrenceId ? ' · régulier' : ''}</small></span><span class="opm ${o.sens === 'entree' ? 'g' : ''}">${sign}${money(o.montant)}</span></button>`;
+  return `<button class="op" data-act="editop" data-id="${o.id}"><span class="cic">${c.ic}</span><span class="opt"><b>${esc(o.note && o.recurrenceId ? o.note : c.label)}</b><small>${o.note && !o.recurrenceId ? esc(o.note) : dShort(o.date)}${o.via === 'auto' ? ' · automatique' : o.recurrenceId ? ' · régulier' : ''}${o.provision ? ` · payé avec ${esc(RECS.find(r => r.id === o.provision)?.libelle || 'une provision')}` : ''}</small></span><span class="opm ${o.sens === 'entree' ? 'g' : ''}">${sign}${money(o.montant)}</span></button>`;
 }
 
 function rythme(c) {
@@ -849,11 +856,11 @@ ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="
 /* ---------- mon plan ---------- */
 const LOGRULE = 'Un crédit immobilier est une charge, qu\'il s\'agisse de votre résidence principale ou d\'un bien que vous louez : vous êtes engagé jusqu\'au bout. Les loyers que vous percevez vont dans « Ce qui rentre ».';
 // Lignes d'épargne : nom, famille, automatique ou à cocher, montant.
-const epLignes = L => L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${B.CATS[r.categorie].ic}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('');
+const epLignes = L => L.filter(r => r.categorie !== 'provision').map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${B.CATS[r.categorie].ic}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('');
 // Bloc 2 : avec ce qui reste, ce que je place (et où) et ce que je garde en épargne de précaution.
 function epSection(reste) {
   const L = lignesEp().sort((a, b) => B.mensuel(b) - B.mensuel(a)), tot = epPlan(), rev = B.revenusMensuels(RECS);
-  const plac = L.filter(r => !B.FAMILLES[r.categorie].precaution), prec = L.filter(r => B.FAMILLES[r.categorie].precaution);
+  const plac = L.filter(r => !B.FAMILLES[r.categorie].precaution && !B.FAMILLES[r.categorie].provision), prec = L.filter(r => B.FAMILLES[r.categorie].precaution), prov = L.filter(r => B.FAMILLES[r.categorie].provision);
   const sum = A => A.reduce((x, r) => x + B.mensuel(r), 0), libre = reste - tot;
   const fam = {}; for (const r of L) fam[r.categorie] = (fam[r.categorie] || 0) + B.mensuel(r);
   const pc = v => tot ? Math.round(v / tot * 100) : 0, perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
@@ -866,6 +873,9 @@ ${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, cr
 <h4>Mon épargne de précaution <span class="iv">${money(sum(prec), '', true)}</span></h4>
 ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, pour les imprévus. C\'est par là qu\'on commence.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="livret">+ Ajouter une épargne de précaution</button>
+<h4>Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
+${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">🏖️</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
+<button class="link" data-act="recnew" data-v="epargne" data-c="provision" data-l="Vacances">+ Ajouter une provision</button>
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
 <div class="pl total"><span><b>${libre >= 0 ? 'Encore libre' : 'Mis de côté en trop'}</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : libre < 0 ? 'Vous mettez de côté plus que ce qui reste : ce que vous pouvez dépenser chaque jour baisse d\'autant. Revoyez un montant.' : 'Tout est réparti.'}</small></span><span class="iv ${libre < 0 ? 'neg' : ''}">${money(Math.abs(libre), '', true)}</span></div>
 ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
@@ -1012,7 +1022,7 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
   }
   if (s === 3) {
     const tot = ob.pl.reduce((x, l) => x + (parseEuro(l.m) || 0), 0), { rev, fixes } = obNums(), resteO = rev - fixes - (vcTotal(ob.vc) || 0);
-    const LBL = { livret: 'Livret d\'épargne', assurancevie: 'Assurance-vie', bourse: 'PEA ou compte-titres', per: 'Épargne retraite', immolocatif: 'Crédit immobilier locatif', immoenligne: 'Immobilier en ligne', crypto: 'Crypto', epenfants: 'Épargne des enfants', placement: '' };
+    const LBL = { provision: 'Vacances', livret: 'Livret d\'épargne', assurancevie: 'Assurance-vie', bourse: 'PEA ou compte-titres', per: 'Épargne retraite', immolocatif: 'Crédit immobilier locatif', immoenligne: 'Immobilier en ligne', crypto: 'Crypto', epenfants: 'Épargne des enfants', placement: '' };
     body = head('Ce que vous faites de ce qui reste', `Il vous reste ${eu(resteO, true)} par mois. Indiquez ce que vous placez déjà, et où, et ce que vous gardez en épargne de précaution. C'est vous qui choisissez : l'appli ne recommande aucun placement.`) +
       `<div class="card chlist">${ob.pl.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.pl.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. Livret A, PEA)" maxlength="60"><button class="iconbtn" data-act="obpdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`pl.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.pl.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === String(x.j) ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.pl.${i}.cat">${B.EPARGNE_CATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select><label class="chk"><input type="checkbox" data-f="ob.pl.${i}.auto" ${x.auto ? 'checked' : ''}><span>Versé automatiquement (sinon, vous le cocherez chaque mois)</span></label></div>`).join('')}
 <div class="pills">${B.EPARGNE_CATS.filter(k => k !== 'epenfants' || ob.kids).map(k => `<button class="pill" data-act="obpadd" data-c="${k}" data-l="${esc(LBL[k])}">+ ${k === 'placement' ? 'Autre' : LBL[k]}</button>`).join('')}</div>
@@ -1037,7 +1047,7 @@ function padSheet() {
   return `<div class="sheet pad"><header><div class="tabs2 mini"><button data-act="padsens" data-v="sortie" aria-pressed="${!entree}">Dépense</button><button data-act="padsens" data-v="entree" aria-pressed="${entree}">Rentrée</button></div><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 <div class="amount ${entree ? 'g' : ''}">${p.buf ? esc(p.buf) : '0'}<span> €</span></div>
 <div class="padrow"><div class="pills">${[[today(), 'Aujourd\'hui'], [B.addDays(today(), -1), 'Hier']].map(([d, l]) => `<button class="pill" data-act="paddate" data-v="${d}" aria-pressed="${p.date === d}">${l}</button>`).join('')}<label class="pill datep" aria-pressed="${p.date !== today() && p.date !== B.addDays(today(), -1)}">${p.date !== today() && p.date !== B.addDays(today(), -1) ? dShort(p.date) : 'Autre jour'}<input type="date" data-f="pad.date" value="${p.date}" max="${B.addDays(today(), 60)}"></label></div>
-<input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
+<input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${!entree && lignesProv().length ? `<div class="pills provp"><span class="small">Payé avec :</span><button class="pill" data-act="padprov" data-v="" aria-pressed="${!p.prov}">Mon quotidien</button>${lignesProv().map(r => `<button class="pill" data-act="padprov" data-v="${r.id}" aria-pressed="${p.prov === r.id}">🏖️ ${esc(r.libelle)} · ${eu(cagnotte(r.id), true)}</button>`).join('')}</div>` : ''}${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
 <div class="keys">${keys.map(k => `<button data-act="key" data-k="${k}" aria-label="${k === 'del' ? 'Effacer' : k}">${k === 'del' ? I.del : k}</button>`).join('')}</div>
 <p class="soft small center">${p.editId ? 'Choisissez la catégorie ou enregistrez' : 'Touchez une catégorie pour enregistrer'}</p>
 <div class="cats">${entree ? Object.entries(B.CATS_IN).map(([k, c]) => catBtn(k, c)).join('') : sugg.map(k => catBtn(k, B.CATS[k])).join('') + (p.all ? Object.entries(B.CATS).filter(([k]) => !sugg.includes(k)).map(([k, c]) => catBtn(k, c)).join('') + catBtn('epargne', B.CAT_EPARGNE) : `<button class="catb more" data-act="padall"><span>⋯</span><b>Autres</b></button>`)}</div>
@@ -1248,13 +1258,14 @@ const ACT = {
   // saisie
   key: el => { padS.buf = B.padPress(padS.buf, el.dataset.k); },
   padsens: el => { padS.sens = el.dataset.v; padS.cat = null; },
+  padprov: el => { padS.prov = el.dataset.v || null; },
   paddate: el => { padS.date = el.dataset.v; },
   padall: () => { padS.all = true; },
   padcat: el => { if (padS.editId) { padS.cat = el.dataset.k; return savePad(padS.cat); } return savePad(el.dataset.k); },
   padsave: () => savePad(padS.cat || (padS.sens === 'entree' ? 'autre' : 'divers')),
   editop: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) editOp(o); },
-  opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
-  undo: async () => { const u = toast?.undo; if (!u) return; await deleteDoc(doc(col('operations'), u.id)); if (u.ep) updateDoc(fRef(), { epargne: increment(-u.ep) }); toast = null; flash('Annulé'); },
+  opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); if (o?.provision) updateDoc(fRef(), { [`provisions.${o.provision}`]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
+  undo: async () => { const u = toast?.undo; if (!u) return; await deleteDoc(doc(col('operations'), u.id)); if (u.ep) updateDoc(fRef(), { epargne: increment(-u.ep) }); if (u.prov) updateDoc(fRef(), { [`provisions.${u.prov}`]: increment(u.m) }); toast = null; flash('Annulé'); },
   // échéances
   occok: el => confirmOcc(el.dataset.r, el.dataset.d),
   occedit: el => { const r = RECS.find(x => x.id === el.dataset.r); sheet = { t: 'occ', r, d: el.dataset.d, v: inEuro(r.montant) }; },
@@ -1304,6 +1315,7 @@ const ACT = {
   ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };
     const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
     if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
+    if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(isAuto); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
     if (el.dataset.aj) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
   quotsave: async () => { const vc = sheet.q; await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': vcToCents(vc) }); F.reglages.budgetsCat = vcToCents(vc); sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },

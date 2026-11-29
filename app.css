@@ -355,3 +355,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .sf.vert i{background:var(--grow)}.sf.orange i{background:var(--gold)}.sf.rouge i{background:var(--red)}.sf small{font-size:11.5px;font-weight:800;text-align:center;line-height:1.15}
 .sfl{display:block;margin:4px auto 10px;font-size:13px}
 .pace .bar i.neg{background:var(--red)}
+.provp{align-items:center;margin:8px 0 0}.provp .small{font-weight:800;margin-right:2px}

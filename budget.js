@@ -34,7 +34,8 @@ export const CATS = {
   immoenligne: { label: 'Immobilier en ligne (SCPI, financement participatif)', ic: '🧱', env: 'avenir' },
   crypto: { label: 'Crypto-actifs', ic: '🪙', env: 'avenir' },
   epenfants: { label: 'Épargne des enfants', ic: '🐷', env: 'avenir' },
-  placement: { label: 'Autre placement', ic: '💼', env: 'avenir' }
+  placement: { label: 'Autre placement', ic: '💼', env: 'avenir' },
+  provision: { label: 'Provision (vacances, Noël, voiture…)', ic: '🏖️', env: 'plaisir' }
 };
 export const CATS_IN = {
   salaire: { label: 'Salaire', ic: '💼' },
@@ -291,7 +292,7 @@ export function repartitionPour(d, pct) {
 
 /* ---------- chiffre du jour, calculé à partir du plan ---------- */
 // Une opération « notée » : saisie à la main (ni prélèvement, ni épargne du mois, ni ajustement).
-export const estNotee = o => !o.recurrenceId && o.via !== 'auto' && o.via !== 'mois' && o.via !== 'rituel' && o.categorie !== 'ajustement';
+export const estNotee = o => !o.recurrenceId && !o.provision && o.via !== 'auto' && o.via !== 'mois' && o.via !== 'rituel' && o.categorie !== 'ajustement';
 // Quotidien du mois = revenus − prélèvements − épargne prévue, + rentrées exceptionnelles − ce qui a été noté.
 // Le mois de l'inscription est compté au prorata des jours restants.
 export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', catsRevenus = [] }) {
@@ -322,6 +323,7 @@ export const FAMILLES = {
   immoenligne: { perte: true, dispo: 'revente parfois difficile', risque: 'risque de perte en capital', ex: 'parts de SCPI, plateformes de financement participatif' },
   crypto: { perte: true, dispo: 'revente rapide', risque: 'risque de perte élevé, valeur très variable', ex: 'bitcoin, autres crypto-actifs' },
   epenfants: { perte: false, dispo: 'appartient à vos enfants', risque: 'selon le support', ex: 'livrets et comptes au nom des enfants' },
+  provision: { perte: false, provision: true, dispo: 'mis de côté pour une dépense prévue', risque: 'sans risque de perte', ex: 'vacances, cadeaux de Noël, entretien de la voiture, rentrée scolaire' },
   placement: { perte: false, dispo: 'selon le placement', risque: 'selon le placement', ex: 'tout autre placement' }
 };
 export const EPARGNE_CATS = Object.keys(FAMILLES);
