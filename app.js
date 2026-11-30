@@ -6,10 +6,11 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig, CONTACT } from './config.js';
 import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
+import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.18.0';
+const VERSION = 'v2.18.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -902,7 +903,6 @@ function flash(msg, small = '', undo = null) {
 }
 
 /* ---------- vues ---------- */
-const WM = `<span class="wm"><small>c'est</small>Pépite<em>Budget</em></span>`;
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor"/><circle cx="3.5" cy="12" r="1" fill="currentColor"/><circle cx="3.5" cy="18" r="1" fill="currentColor"/></svg>',
@@ -918,7 +918,7 @@ const I = {
 };
 
 function topbar() {
-  return `<header class="topbar"><div class="brand">${MASCOT('contente', 'logo', 'rest', 'tight')}${WM}</div>
+  return `<header class="topbar"><div class="brand">${LOGO}</div>
 <button class="iconbtn" data-act="discret" aria-label="${discret ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${discret}">${discret ? I.eyeoff : I.eye}</button></header>`;
 }
 function tabbar() {
@@ -1191,7 +1191,7 @@ ${it('privacy', 'Confidentialité', '')}
 
 function loginView() {
   const up = loginMode === 'up';
-  return `<main class="view login"><div class="welcome">${MASCOT('contente', 'big', 'wave', 'wide')}<h1>${WM}</h1><p class="lead">Votre budget au quotidien, puis votre épargne, sans connecter votre banque.</p></div>
+  return `<main class="view login"><div class="welcome">${MASCOT('contente', 'big', 'wave', 'wide')}<h1>${LOGO_WM}</h1><p class="lead">Votre budget au quotidien, puis votre épargne, sans connecter votre banque.</p></div>
 <ul class="promise"><li>Chaque jour, ce qui vous reste pour le mois, et si vous allez trop vite</li><li>Un défi par mois pour faire baisser vos dépenses, et votre épargne qui monte</li><li>Pas de connexion bancaire, pas de publicité, données en Europe</li></ul>
 <div class="tabs2"><button data-act="lmode" data-v="in" aria-pressed="${!up}">J'ai un compte</button><button data-act="lmode" data-v="up" aria-pressed="${up}">Créer un compte</button></div>
 <form class="card" data-form="login"><label>E-mail<input type="email" autocomplete="email" data-f="email" value="${esc(form.email)}" required></label>

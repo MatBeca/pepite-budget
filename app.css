@@ -378,3 +378,6 @@ details.card summary{font-weight:700;cursor:pointer}
 .calc .tot{border-top:1px solid var(--line);font-weight:800}.calc dd.neg{color:var(--red,#d64545)}
 .cal{display:grid;gap:0;margin-top:6px}.cal .cl{display:grid;grid-template-columns:6.2em 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line);position:relative}.cal .cl:first-child{border-top:0}
 .cal .cld{font-weight:800;font-size:13px;color:var(--blue);line-height:1.3}.cal .cl.now .cld{color:var(--grow)}.cal b{display:block}.cal p{margin:2px 0 0;font-size:14px;color:var(--soft)}.cal .row{margin-top:8px}
+.brand .logo-full{height:40px;width:auto;display:block;color:var(--ink)}
+.login h1 .logo-wm{display:block;width:min(300px,84%);height:auto;margin:0 auto;color:var(--ink)}
+.wmc{fill:light-dark(#C98A00,#E8A93A)}.wmb{fill:light-dark(#6C6686,#A9A3C4)}
