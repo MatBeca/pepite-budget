@@ -1,4 +1,4 @@
-// Calculs de C'est Pépite Budget. Fonctions pures, testées dans tests/budget.test.mjs.
+// Calculs de C'est Pépite Épargne. Fonctions pures, testées dans tests/budget.test.mjs.
 // Montants en centimes (entiers). Dates locales au format 'AAAA-MM-JJ'.
 
 export const ENV = {

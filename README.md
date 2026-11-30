@@ -1,4 +1,4 @@
-# C'est Pépite Budget
+# C'est Pépite Épargne
 
 L'appli des parents de la famille C'est Pépite : le budget au quotidien, puis l'épargne, sans connecter sa banque.
 

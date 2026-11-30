@@ -1,4 +1,4 @@
-// C'est Pépite Budget, V1 (28/11/2026). Appli web installable, même projet Firebase que l'appli enfants.
+// C'est Pépite Épargne (ex-Budget, V1 du 28/11/2026). Appli web installable, même projet Firebase que l'appli enfants.
 import { Idiomorph } from './vendor/idiomorph.esm.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.18.1';
+const VERSION = 'v2.19.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1181,11 +1181,11 @@ ${it('avis', 'Donner mon avis', 'Une idée, un bug, une remarque')}
 ${it('csv', 'Exporter mon historique', 'Tableau CSV pour Excel ou Google Sheets')}
 <div class="item sw"><span><b>Statistiques d'usage</b><small>Anonymes, pour améliorer l'appli</small></span><button class="tog" data-act="stats" aria-pressed="${!F.statsOff}"><i></i></button></div>
 ${it('privacy', 'Confidentialité', '')}
-<button class="item danger" data-act="wipe"><span><b>${arm === 'wipe' ? 'Touchez encore pour tout effacer' : 'Supprimer mes données budget'}</b><small>${arm === 'wipe' ? 'Définitif : opérations, réglages, escalier' : 'Votre compte reste utilisable pour l\'appli enfants'}</small></span></button>
+<button class="item danger" data-act="wipe"><span><b>${arm === 'wipe' ? 'Touchez encore pour tout effacer' : 'Supprimer mes données Pépite Épargne'}</b><small>${arm === 'wipe' ? 'Définitif : opérations, réglages, escalier' : 'Votre compte reste utilisable pour l\'appli enfants'}</small></span></button>
 <h4>Compte</h4>
 <div class="item"><span><b>${esc(user.email)}</b><small>Même compte que l'appli enfants C'est Pépite</small></span></div>
 <div class="row"><button class="btn ghost full" data-act="logout">Se déconnecter</button></div>
-<p class="soft small center">C'est Pépite Budget ${VERSION}</p>
+<p class="soft small center">C'est Pépite Épargne ${VERSION}</p>
 </main>${tabbar()}`;
 }
 
@@ -1227,7 +1227,7 @@ ${ob.ch.logement?.on ? `<div class="card"><h3>Votre logement</h3><p class="soft 
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
   const dep0 = departDe(today());
   if (s === 6) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. Voici vos prochaines semaines.` : `Votre suivi commence au 1er ${nomMois(dep0)}. Voici vos prochaines semaines.`) + `<div class="card">${calendrierHTML(dep0)}</div>` +
-    `<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
+    `<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Épargne.</span></label>`;
   if (s === 2) {
     const vieO = vcTotal(ob.vc);
     body = head('Votre quotidien', 'Ce que vous payez vous-même au fil du mois, en dehors des prélèvements de l\'étape 2. Une estimation suffit : l\'appli la corrigera avec vos dépenses réelles.') +

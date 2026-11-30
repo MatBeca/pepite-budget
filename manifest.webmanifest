@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "C’est Pépite Budget",
-  "short_name": "Pépite Budget",
+  "name": "C’est Pépite Épargne",
+  "short_name": "Pépite Épargne",
   "description": "Votre budget au quotidien, puis votre épargne, sans connecter votre banque.",
   "lang": "fr",
   "start_url": "./",

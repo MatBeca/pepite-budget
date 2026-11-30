@@ -1,11 +1,11 @@
-// Politique de confidentialité de C'est Pépite Budget, accessible sans compte (#confidentialite).
-export const PRIVACY_VERSION = '2026-11-29';
+// Politique de confidentialité de C'est Pépite Épargne, accessible sans compte (#confidentialite).
+export const PRIVACY_VERSION = '2026-11-30';
 
 export function privacyHTML({ contact, back }) {
   const mail = `<a href="mailto:${contact}">${contact}</a>`;
   return `<button class="backlink" data-act="${back}">‹ Retour</button>
 <article class="legal"><p class="kicker">Vos données</p><h2>Confidentialité</h2>
-<p class="lead">C'est Pépite Budget garde le strict nécessaire pour tenir votre budget. Pas de connexion à votre banque, pas de publicité, pas de revente, pas de pistage.</p>
+<p class="lead">C'est Pépite Épargne garde le strict nécessaire pour tenir votre budget. Pas de connexion à votre banque, pas de publicité, pas de revente, pas de pistage.</p>
 
 <h3>Qui est responsable ?</h3>
 <p>Matthieu Becamel, créateur de C'est Pépite, est responsable du traitement de vos données. Pour toute question ou demande : ${mail}.</p>
@@ -28,13 +28,13 @@ export function privacyHTML({ contact, back }) {
 <p>Vos données sont stockées par Google Firebase dans un centre de données situé à Paris. Le service de connexion de Google peut traiter l'adresse e-mail hors de l'Union européenne, dans le cadre des clauses contractuelles types de la Commission européenne. L'appli est hébergée par GitHub, qui reçoit, comme tout hébergeur, l'adresse IP des visiteurs.</p>
 
 <h3>Combien de temps</h3>
-<p>Tant que vous utilisez l'appli. Quand vous supprimez vos données budget, elles sont effacées immédiatement et définitivement. Des données restées inactives pendant trois ans sont supprimées, après un e-mail de prévenance.</p>
+<p>Tant que vous utilisez l'appli. Quand vous supprimez vos données Pépite Épargne, elles sont effacées immédiatement et définitivement. Des données restées inactives pendant trois ans sont supprimées, après un e-mail de prévenance.</p>
 
 <h3>Vos droits</h3>
 <p>Vous pouvez à tout moment consulter, corriger, exporter ou supprimer vos données, et vous opposer aux statistiques d'usage, depuis les réglages de l'appli ou par e-mail : ${mail}. Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL (<a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr</a>).</p>
 
 <h3 id="suppression">Supprimer vos données</h3>
-<p>Dans l'appli : Réglages, puis « Supprimer mes données budget ». Tout votre budget est effacé aussitôt. Votre compte de connexion est conservé, car il peut aussi servir à l'appli enfants ; pour le supprimer entièrement, utilisez l'appli enfants ou écrivez-nous.</p>
+<p>Dans l'appli : Réglages, puis « Supprimer mes données Pépite Épargne ». Tout votre budget est effacé aussitôt. Votre compte de connexion est conservé, car il peut aussi servir à l'appli enfants ; pour le supprimer entièrement, utilisez l'appli enfants ou écrivez-nous.</p>
 <p>Sans l'appli : écrivez à ${mail} depuis l'adresse du compte. La suppression est faite sous 30 jours au plus tard, et nous vous la confirmons.</p>
 
 <h3>Cookies</h3>
