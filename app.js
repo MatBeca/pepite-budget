@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.17.1';
+const VERSION = 'v2.18.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -447,7 +447,7 @@ async function finishOb() {
   b.set(fRef(), {
     membres: [user.uid], familleEnfants: '', creeLe: now, version: VERSION,
     consentement: { date: now, version: PRIVACY_VERSION },
-    reglages: { jourPaie: jour, cycle: 'paie', repartition: rep, moisCoussin: 3, virement: 0, epV2: true, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus() },
+    reglages: { jourPaie: jour, cycle: 'paie', repartition: rep, moisCoussin: 3, virement: 0, epV2: true, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus(), ...(ob.lg ? { logement: ob.lg } : {}) },
     ancrage: { solde: 0, ts: now },
     epargne: parseEuro(ob.ep) || 0, escalier: {}, statsOff: false,
     ...(B.profilVide(ob.pf) ? {} : { profil: pfPropre(ob.pf, now) })
@@ -878,10 +878,10 @@ const moisComplets = (n = 6) => moisPasses(n + 1).slice(1).filter(m => m.start >
 
 /* ---------- visite guidée ---------- */
 const GUIDE = [
-  { e: 'clin-doeil', p: 'point', t: 'Ce que Pépite va faire pour vous', b: `<ol class="steps"><li><b>Vous dire chaque jour où vous en êtes</b> : ce qui vous reste pour le mois, et si vous allez trop vite.</li><li><b>Faire baisser vos dépenses</b>, un poste à la fois : les courses, les repas du midi, les habits des enfants…</li><li><b>Transformer ces économies en épargne</b>, et vous montrer où vous en êtes face aux repères des pros.</li></ol><p class="soft small">Sans connexion à votre banque : vous gardez la main sur tout.</p>` },
+  { e: 'clin-doeil', p: 'point', t: 'Ce que Pépite va faire pour vous', b: `<ol class="steps"><li><b>Vous dire chaque jour où vous en êtes</b> : ce qui vous reste pour le mois, et si vous allez trop vite.</li><li><b>Faire baisser vos dépenses</b>, un poste à la fois : les courses, les repas du midi, les habits des enfants…</li><li><b>Transformer ces économies en épargne</b> : vous fixez un objectif, l'appli vous dit combien il manque et où le trouver.</li></ol><p class="soft small">Sans connexion à votre banque : vous gardez la main sur tout.</p>` },
   { e: 'contente', p: 'rest', t: '1. Vous décrivez votre foyer, une fois', b: `<p>Dans <b>Mon plan</b>, de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul<br><span>−</span> votre quotidien<br><span>=</span> ce qu'il vous reste</div><p>Avec ce qui reste, vous décidez vos <b>placements</b>, votre <b>épargne de précaution</b> et vos <b>provisions</b> (vacances, Noël…).</p><p class="soft small">L'appli vous fait aussitôt un diagnostic : ce qui va, ce qui ne va pas, et par où commencer.</p>` },
-  { e: 'fiere', p: 'wave', t: '2. Chaque jour, dix secondes', b: `<p>Vous notez ce que vous payez vous-même avec le bouton <b>+</b>. Les prélèvements, eux, ne se notent pas : ils sont déjà dans le plan.</p><p>En retour, l'accueil vous dit <b>ce qui vous reste</b> jusqu'à la fin du mois. La barre montre ce que vous avez dépensé, le trait où vous en êtes du mois : <b>restez derrière le trait</b>.</p><p class="soft small">Une grosse course fait avancer la barre d'un coup : c'est normal, elle couvre plusieurs jours.</p>` },
-  { e: 'ravie', p: 'coin', t: '3. Chaque mois, un défi', b: `<p>L'appli repère le poste où l'effort rapporte le plus, ou vous choisissez le vôtre. Une petite marche à chaque fois :</p><div class="formula">Courses : 1 000 € <span>→</span> 930 €<br>Repas du midi : 6 gamelles au lieu de 6 repas à 17 €<br><span>=</span> environ 150 € de gagnés par mois</div><p class="soft small">Exemple. Vous choisissez deux ou trois astuces à tester, et vous les cochez quand vous les appliquez.</p>` },
+  { e: 'fiere', p: 'wave', t: '2. Chaque jour, dix secondes', b: `<p>Vous notez ce que vous payez vous-même avec le bouton <b>+</b>. Les prélèvements, eux, ne se notent pas : ils sont déjà dans le plan.</p><p>En retour, l'accueil vous dit <b>ce qui vous reste</b> jusqu'à la fin du mois. La barre montre ce que vous avez dépensé, le trait où vous en êtes du mois : <b>restez derrière le trait</b>.</p><p class="soft small">Pressé ? Une fois par semaine, une capture d'écran de votre banque suffit : l'appli lit les opérations pour vous. Une grosse course fait avancer la barre d'un coup : c'est normal, elle couvre plusieurs jours.</p>` },
+  { e: 'ravie', p: 'coin', t: '3. Chaque mois, un défi', b: `<p>L'appli repère le poste où l'effort rapporte le plus, ou vous choisissez le vôtre. Une petite marche à chaque fois. Par exemple :</p><div class="formula">Courses : 1 000 € <span>→</span> 930 €<br>Repas du midi : 6 gamelles au lieu de 6 repas à 17 €<br><span>=</span> environ 150 € de gagnés par mois</div><p class="soft small">Vous choisissez deux ou trois astuces à tester, et vous les cochez quand vous les appliquez.</p>` },
   { e: 'fiere', p: 'wave', t: '4. Le 1er, le point du mois', b: `<p>En deux minutes, l'appli compare ce que vous avez dépensé à votre plan.</p><ol class="steps"><li><b>Défi réussi ?</b> Le gain part sur votre épargne en un geste, et on passe au palier suivant.</li><li><b>Un budget a débordé ?</b> On le garde comme défi, ou on le cale sur la réalité : c'est vous qui choisissez.</li><li><b>Votre santé financière</b> se met à jour : les feux passent au vert, un à un.</li></ol>` },
   { e: 'contente', p: 'rest', t: 'Au bout d\'un an', b: `<div class="formula">150 € gagnés par mois<br><span>×</span> 12 mois<br><span>=</span> 1 800 € mis de côté</div><p>Votre épargne de précaution est remplie, vos placements avancent, et vous savez exactement où va votre argent.</p><p class="soft small">Exemple : chaque foyer avance à son rythme. <b>Mes progrès</b> vous montre l'escalier et vos pépites en chemin.</p>` }
 ];
@@ -936,7 +936,7 @@ function rythme(c) {
   const attendu = Math.round(prevu * ecoule / jm);
   return { jm, ecoule, prevu, dep, attendu, ecart: dep - attendu, pct: prevu > 0 ? Math.min(100, Math.round(dep / prevu * 100)) : 100, temps: Math.round(ecoule / jm * 100) };
 }
-const AVC = { plan: 'Plan', decouvert: 'Découvert', endettement: 'Crédits', coussin: 'Précaution', ordre: 'Priorités', epargne: 'Épargne', logement: 'Logement', essentiels: 'Essentiels', plaisir: 'Plaisir', crypto: 'Crypto', diversif: 'Répartition' };
+const AVC = { plan: 'Plan', decouvert: 'Découvert', endettement: 'Crédits', coussin: 'Précaution', ordre: 'Étapes', epargne: 'Épargne', logement: 'Logement', essentiels: 'Essentiels', plaisir: 'Plaisir', crypto: 'Crypto', diversif: 'Répartition' };
 function santeJour(c, ry) {
   const d = avisData(), x = d.x.filter(i => i.niv);
   const mois = c.reste < 0 ? 'rouge' : ry.prevu > 0 && ry.ecart > ry.prevu * 0.1 ? 'orange' : 'vert';
@@ -973,7 +973,7 @@ function premiersPas(c) {
     ['Votre plan est prêt', 'Ce qui rentre, ce qui part tout seul, ce qui reste : tout est dans l\'onglet Mon plan.', true, 'plan'],
     ...(enRodage() ? [] : [['Comprenez ce qu\'il vous reste', 'Touchez le montant en haut : l\'appli vous montre le calcul, ligne par ligne.', !!ls.get('pb-calcvu', ''), 'calc']]),
     ['Notez votre première dépense', 'Avec le bouton +. Courses, plein, resto : tout ce que vous payez vous-même. Les prélèvements, eux, ne se notent pas.', dep, 'add'],
-    [aCocher.length ? 'Cochez votre épargne quand elle est faite' : 'Votre épargne part toute seule', aCocher.length ? 'Elle apparaît dans « À cocher » le jour prévu. Un geste, et elle est comptée.' : 'Vos placements sont automatiques : rien à faire chaque mois.', !aCocher.length || epCoches().length > 0, null],
+    ...(lignesEp().length ? [[aCocher.length ? 'Cochez votre épargne quand elle est faite' : 'Votre épargne part toute seule', aCocher.length ? 'Elle apparaît dans « À cocher » le jour prévu. Un geste, et elle est comptée.' : 'Vos placements sont automatiques : rien à faire chaque mois.', !aCocher.length || epCoches().length > 0, null]] : []),
     ['Notez 3 jours de suite', 'Même les jours sans dépense : un geste suffit. C\'est l\'habitude qui fait tout.', B.serieMax(OPS, F.jours0 || []) >= 3, null]
   ];
   const n = st.filter(x => x[2]).length;
@@ -1010,21 +1010,35 @@ function zeroCard() {
   const lbl = d => d === today() ? 'aujourd\'hui' : 'hier';
   return `<section class="card zero"><p><b>Rien dépensé ${j.map(lbl).join(' ni ')} ?</b> Dites-le en un geste : votre série de jours continue.</p><div class="row">${j.map(d => `<button class="btn ghost sm" data-act="zero" data-d="${d}">Rien ${lbl(d)}</button>`).join('')}</div></section>`;
 }
+// Les prochaines semaines, pour se projeter quel que soit le jour d'inscription.
+function calendrierHTML(dep, btns = false) {
+  const t = today(), avant = dep > t, p1 = avant ? B.moisSuivant(dep) : B.moisSuivant(B.debutMois(t));
+  const L = avant ? [
+    [`Jusqu'à fin ${nomMois(t)}`, 'Le rodage', 'Vérifiez votre plan, entraînez-vous à noter (ça ne compte pas encore) et choisissez votre premier défi.', btns ? '<div class="row"><button class="btn sm" data-act="go" data-v="plan">Vérifier mon plan</button><button class="btn ghost sm" data-act="add">Noter</button></div>' : ''],
+    [`1er ${nomMois(dep)}`, 'Le suivi démarre', 'Chaque dépense notée compte. L\'accueil vous dit ce qui vous reste pour le mois, et si vous allez trop vite.', ''],
+    [`1er ${nomMois(p1)}`, 'Votre premier point du mois', 'Deux minutes : votre défi est-il réussi, votre épargne faite ? Vos budgets se calent sur vos vraies dépenses.', '']
+  ] : [
+    ['Aujourd\'hui', 'Rattrapez le début du mois', `Notez ce que vous avez déjà dépensé depuis le 1er ${nomMois(dep)}, ou importez une capture de votre banque.`, btns ? '<div class="row"><button class="btn sm" data-act="add">Noter</button></div>' : ''],
+    ['Chaque jour', 'Dix secondes', 'Notez ce que vous payez vous-même. L\'accueil vous dit ce qui vous reste, et si vous allez trop vite.', ''],
+    [`1er ${nomMois(p1)}`, 'Votre premier point du mois', 'Deux minutes : votre défi est-il réussi, votre épargne faite ? Vos budgets se calent sur vos vraies dépenses.', '']
+  ];
+  L.push(['Ensuite', 'Chaque mois, une marche', 'Un défi de plus, des feux qui passent au vert, et votre objectif d\'épargne qui se rapproche.', '']);
+  return `<div class="cal">${L.map(([d, ti, tx, b], i) => `<div class="cl${i === 0 ? ' now' : ''}"><span class="cld">${d}</span><div><b>${ti}</b><p>${tx}</p>${b}</div></div>`).join('')}</div>`;
+}
 // Avant le 1er : on règle son plan et on prend le pli de noter, sans que ça compte encore.
 function rodageView() {
   const d = debutSuivi(), j = B.diffDays(today(), d), jm = B.diffDays(d, B.moisSuivant(d));
   const quot = B.revenusMensuels(RECS) - prelMois() - epPlan();
   const notees = OPS.filter(o => o.via !== 'auto' && B.estNotee(o));
+  const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), libre = quot - bud;
   return `${topbar()}<main class="view">
 <section class="hero"><h3 class="htitle">Ma santé financière</h3>${(() => { const d0 = avisData(), x = d0.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d0.x, 1, prioBoost())[0];
   return `<div class="say">${MASCOT(top ? (top.niv === 'rouge' ? 'inquiete' : 'clin-doeil') : 'fiere', 'hm', top ? 'point' : 'wave')}<p>${top ? `À travailler d'abord : <b>${PRIOTXT[top.id]}</b>. ${avTxt('v', top, d0)}.` : 'Tout est au vert : votre budget respecte les repères courants.'}</p></div>
 <button class="sfeux" data-act="diag" aria-label="Voir mon diagnostic">${x.map(i => `<span class="sf ${i.niv}"><i></i><small>${AVC[i.id]}</small></span>`).join('')}</button><button class="link sfl" data-act="diag">${v} au vert sur ${x.length} · voir mon diagnostic et quoi faire</button>`; })()}
-<div class="cd"><span>📅 Suivi au jour le jour dès le <b>1er ${nomMois(d)}</b>${j > 1 ? `, dans ${j} jours` : ', demain'}</span><span>Quotidien prévu : <b>${eu(quot, true)}</b></span></div></section>
-${accompCard()}<section class="card"><h3>D'ici là</h3>
-<div class="ppl"><span class="ppc">1</span><span><b>Vérifiez votre plan</b><small>Ce qui rentre, ce qui part tout seul, votre quotidien, ce que vous mettez de côté.</small></span><button class="btn sm" data-act="go" data-v="plan">Ouvrir</button></div>
-<div class="ppl"><span class="ppc">2</span><span><b>Entraînez-vous à noter</b><small>Avec le bouton +. Vos dépenses d'ici le 1er restent dans l'historique, mais ne comptent pas dans votre budget.</small></span><button class="btn sm" data-act="add">Noter</button></div>
-<div class="ppl"><span class="ppc">3</span><span><b>Le 1er, c'est parti</b><small>L'accueil vous dira alors ce qui vous reste pour le mois, si vous êtes dans le rythme, et où en est votre défi. Notez chaque dépense, et faites le point chaque début de mois.</small></span></div></section>
-${installCard()}${defiCard()}${todoCard()}
+<div class="cd"><span>📅 En <b>${nomMois(d)}</b>, vous aurez <b>${eu(quot, true)}</b> pour vivre${libre > 0 ? ` : votre quotidien (${eu(bud, true)}) et ${eu(libre, true)} encore libres` : ''}.</span><span>Le suivi démarre le 1er${j > 1 ? `, dans ${j} jours` : ', demain'}.</span></div></section>
+<section class="card"><h3>Vos prochaines semaines</h3>${calendrierHTML(d, true)}</section>
+${defiCard()}${accompCard()}
+${installCard()}${todoCard()}
 ${notees.length ? `<section class="card"><h3>Vos essais</h3>${notees.slice(0, 5).map(opRow).join('')}<p class="soft small">Ils ne comptent pas encore dans votre budget.</p></section>` : ''}
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
 </main>${tabbar()}`;
@@ -1038,11 +1052,11 @@ function homeView() {
   return `${topbar()}<main class="view">
 <section class="hero${c.reste < 0 ? ' neg' : ''}"><h3 class="htitle">Ma santé financière</h3><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
 ${santeJour(c, ry)}
-<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste pour le quotidien</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
+<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste ce mois-ci</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}${(() => { const hb = ry.prevu - VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0); return hb > 0 ? `, dont ${eu(hb, true)} encore libres` : ''; })()}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(ry.dep, true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
 ${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
 </section>
-${accompCard()}${installCard()}${premiersPas(c)}${pointCard()}${todoCard()}${defiCard()}${zeroCard()}
+${installCard()}${premiersPas(c)}${pointCard()}${todoCard()}${defiCard()}${accompCard()}${zeroCard()}
 ${quotCard(c)}
 ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="num">${mc.n}</span><span><small>Marche ${mc.n} · ${mc.titre}</small><b>${next ? next.t : 'Marche franchie !'}</b></span>${I.chev}</button>` : ''}
 <section class="card"><h3>Dernières dépenses notées</h3>${OPS.filter(o => o.via !== 'auto').length ? OPS.filter(o => o.via !== 'auto').slice(0, 5).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -1162,7 +1176,7 @@ ${it('mois', 'Taille de mon coussin', `${R.moisCoussin || 3} mois de dépenses e
 ${it('pin', pinHash ? 'Code d\'accès activé' : 'Code d\'accès', pinHash ? 'Toucher pour le retirer' : 'Protéger l\'appli par un code à 4 chiffres')}
 <div class="item"><span><b>Notifications</b><small>Rappel du soir et récap du dimanche : bientôt</small></span></div>
 <h4>Mes données</h4>
-${it('guidego', 'Comment ça marche ?', 'La visite guidée en quatre écrans')}
+${it('guidego', 'Comment ça marche ?', 'La visite guidée en six écrans')}
 ${it('avis', 'Donner mon avis', 'Une idée, un bug, une remarque')}
 ${it('csv', 'Exporter mon historique', 'Tableau CSV pour Excel ou Google Sheets')}
 <div class="item sw"><span><b>Statistiques d'usage</b><small>Anonymes, pour améliorer l'appli</small></span><button class="tog" data-act="stats" aria-pressed="${!F.statsOff}"><i></i></button></div>
@@ -1178,7 +1192,7 @@ ${it('privacy', 'Confidentialité', '')}
 function loginView() {
   const up = loginMode === 'up';
   return `<main class="view login"><div class="welcome">${MASCOT('contente', 'big', 'wave', 'wide')}<h1>${WM}</h1><p class="lead">Votre budget au quotidien, puis votre épargne, sans connecter votre banque.</p></div>
-<ul class="promise"><li>Un seul chiffre : ce que vous pouvez dépenser aujourd'hui</li><li>Un plan simple : ce qui rentre, ce qui part tout seul, ce que vous mettez de côté</li><li>Pas de connexion bancaire, pas de publicité, données en Europe</li></ul>
+<ul class="promise"><li>Chaque jour, ce qui vous reste pour le mois, et si vous allez trop vite</li><li>Un défi par mois pour faire baisser vos dépenses, et votre épargne qui monte</li><li>Pas de connexion bancaire, pas de publicité, données en Europe</li></ul>
 <div class="tabs2"><button data-act="lmode" data-v="in" aria-pressed="${!up}">J'ai un compte</button><button data-act="lmode" data-v="up" aria-pressed="${up}">Créer un compte</button></div>
 <form class="card" data-form="login"><label>E-mail<input type="email" autocomplete="email" data-f="email" value="${esc(form.email)}" required></label>
 <label>Mot de passe<input type="password" autocomplete="${up ? 'new-password' : 'current-password'}" data-f="pw" value="${esc(form.pw)}" required minlength="6"></label>
@@ -1208,14 +1222,15 @@ ${ob.rin.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="o
     `<div class="card chlist">${CHARGES.filter(c => !c.kid).map(chLine).join('')}
 ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f="ob.extra.${i}.l" value="${esc(x.l)}" placeholder="Nom (ex. second crédit immobilier)" maxlength="60"><button class="iconbtn" data-act="obxdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr">${amt(`extra.${i}.m`, x.m)}<label class="sm">le<select data-f="ob.extra.${i}.j">${Array.from({ length: 31 }, (_, d) => `<option ${String(d + 1) === x.j ? 'selected' : ''}>${d + 1}</option>`).join('')}</select></label></div><select class="xcat" data-f="ob.extra.${i}.cat">${XCATS.map(k => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${B.CATS[k].ic} ${B.CATS[k].label}</option>`).join('')}</select></div>`).join('')}
 <button class="btn ghost sm full" data-act="obxadd">+ Ajouter une autre charge</button></div>
+${ob.ch.logement?.on ? `<div class="card"><h3>Votre logement</h3><p class="soft small">Pour savoir si ce montant est un loyer ou un crédit : le taux d'endettement en dépend.</p><div class="pills">${LOGEMENTS.map(([k, l]) => `<button class="pill" data-act="oblg" data-v="${k}" aria-pressed="${ob.lg === k}">${l}</button>`).join('')}</div></div>` : ''}
 <div class="card chlist"><label class="chk kidsq"><input type="checkbox" data-f="ob.kids" ${ob.kids ? 'checked' : ''}><span><b>J'ai des enfants à charge</b></span></label>${ob.kids ? CHARGES.filter(c => c.kid).map(chLine).join('') + '<p class="soft small">L\'argent de poche apparaîtra dans « À cocher » : vous le cocherez une fois donné.</p>' : ''}
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
   const dep0 = departDe(today());
-  if (s === 6) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. D'ici là, vous réglez votre plan et prenez le pli de noter.` : `Votre suivi commence au 1er ${nomMois(dep0)} : notez ce que vous avez dépensé depuis le 1er, puis chaque jour.`) +
+  if (s === 6) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. Voici vos prochaines semaines.` : `Votre suivi commence au 1er ${nomMois(dep0)}. Voici vos prochaines semaines.`) + `<div class="card">${calendrierHTML(dep0)}</div>` +
     `<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Budget.</span></label>`;
   if (s === 2) {
     const vieO = vcTotal(ob.vc);
-    body = head('Votre quotidien', 'Ce que vous payez vous-même au fil du mois, en dehors des prélèvements de l\'étape 2. Une estimation suffit : l\'appli la corrigera avec vos dépenses réelles.') + RULE +
+    body = head('Votre quotidien', 'Ce que vous payez vous-même au fil du mois, en dehors des prélèvements de l\'étape 2. Une estimation suffit : l\'appli la corrigera avec vos dépenses réelles.') +
       `<div class="card">${vcInputs('ob.vc', ob.vc)}
 <dl class="calc"><div><dt>Revenus</dt><dd>${eu(rev, true)}</dd></div><div><dt>Prélèvements</dt><dd>−${eu(fixes, true)}</dd></div><div><dt>Dépenses du quotidien</dt><dd>−${eu(vieO || 0, true)}</dd></div><div><dt><b>Reste chaque mois</b></dt><dd><b>${eu(rev - fixes - (vieO || 0), true)}</b></dd></div></dl></div>`;
   }
@@ -1234,7 +1249,7 @@ ${ob.extra.map((x, i) => `<div class="ch on xtra"><div class="xh"><input data-f=
   }
   const can = s === 0 ? !!parseEuro(ob.paie) : true;
   return `<main class="view ob">${s === 0 ? installCard() : ''}${body}${ob.err ? `<p class="err">${esc(ob.err)}</p>` : ''}
-<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 6 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 6 ? 'Lancer le pilotage' : s === 4 ? 'Voir mon diagnostic' : 'Continuer'}</button></div>
+<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 6 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 6 ? 'Démarrer' : s === 4 ? 'Voir mon diagnostic' : 'Continuer'}</button></div>
 ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Changer de compte</button></div>` : ''}</main>`;
 }
 
@@ -1314,7 +1329,7 @@ function astucesPour(cat) {
 // Ce que Pépite propose de faire ce mois-ci, d'après le profil. Trois actions au plus, dans l'ordre où la personne les a données.
 function actionsProfil(P) {
   const k = moisDefi(), L = defisDe(k), out = [], vu = new Set(), add = (id, a) => { if (!vu.has(id)) { vu.add(id); out.push(a); } };
-  const prop = propDefis(), d = avisData(), oc = objCalc();
+  const prop = propDefis(), oc = objCalc();
   if (oc?.ecart) add('obj', { t: `Objectif ${eu(oc.O, true)} : il manque ${eu(oc.ecart, true)}`, s: oc.pistes.length ? `${eu(oc.trouve, true)} sont à trouver dans votre quotidien.` : 'Voyez où trouver la différence.', b: '<button class="btn sm" data-act="go" data-v="objectif">Y arriver</button>' });
   else if (!oc && (P.buts || []).some(b => ['coussin', 'projet', 'investir', 'transmettre'].includes(b))) add('obj', { t: 'Fixer votre objectif chiffré', s: 'Combien mettre de côté chaque mois : Pépite calcule comment y arriver.', b: '<button class="btn sm" data-act="objedit">Fixer</button>' });
   for (const t of P.traits || []) {
@@ -1322,6 +1337,7 @@ function actionsProfil(P) {
     for (const c of T.cats || []) {
       const D = L.find(x => x.type === 'cat' && x.cat === c), x = prop.find(y => y.cat === c);
       if (D) add('d' + c, { t: `Votre défi ${defiLbl(c).toLowerCase()} est lancé`, s: `Objectif ${eu(D.cible, true)} ce mois-ci, contre ${eu(D.base, true)} avant.` });
+      else if (!L.length && x && x.cat === (propDefis()[0] || {}).cat) continue; // déjà proposé par la carte défi
       else if (x && L.length < B.MAX_DEFIS) add('d' + c, { t: `Défi ${defiLbl(c).toLowerCase()}`, s: `${eu(x.base, true)} → ${eu(x.cible, true)} par mois : ${eu(x.gain, true)} de gagnés.`, b: `<button class="btn gr sm" data-act="defigo" data-c="${c}">Relever</button>` });
       else if (L.length < B.MAX_DEFIS) add('d' + c, { t: `Défi ${defiLbl(c).toLowerCase()}`, s: 'Indiquez ce que vous y dépensez aujourd\'hui et votre objectif.', b: `<button class="btn gr sm" data-act="mondefi" data-cat="${c}">Créer</button>` });
     }
@@ -1332,8 +1348,6 @@ function actionsProfil(P) {
     if (t === 'flou') add('capt', { t: 'Tout noter pendant un mois', s: 'Le plus rapide : une capture de votre banque chaque dimanche.', b: impInput('Importer', 'btn ghost sm') });
     if (t === 'couple') add('deux', { t: 'Le point du mois à deux', s: 'Le 1er, dix minutes ensemble devant le point du mois : le plan devient commun.' });
   }
-  const top = B.priorites(d.x, 1, prioBoost())[0];
-  if (top) add('prio', { t: `Priorité : ${PRIOTXT[top.id]}`, s: avTxt('reco', top, d) || AV[top.id][top.niv], b: '<button class="btn ghost sm" data-act="diag">Voir</button>' });
   if ((P.buts || []).includes('projet') && !lignesProv().length) add('proj', { t: 'Une provision pour votre projet', s: 'Un montant chaque mois, mis de côté à part : le projet se finance sans crédit.', b: '<button class="btn ghost sm" data-act="go" data-v="plan">Créer</button>' });
   if ((P.buts || []).includes('investir')) add('inv', { t: 'Investir, dans le bon ordre', s: 'D\'abord le coussin de précaution, puis un montant fixe chaque mois. Pour choisir un placement, un conseiller (CIF) enregistré à l\'Orias.' });
   return out.slice(0, 3);
@@ -1690,6 +1704,7 @@ const ACT = {
   defiverse: async el => { const v = Number(el.dataset.v), k = el.dataset.m, D = defisDe(k).find(x => x.id === el.dataset.d); if (!D) return; await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: today(), note: `Défi ${defiNom(D).toLowerCase()} ${deMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' }); await updateDoc(fRef(), { epargne: increment(v), [`${dPath(k, D.id)}.verse`]: v }); flash(`${eu(v, true)} de plus sur votre épargne`, 'Le fruit de votre défi.'); },
   defioff: el => { ls.set('pb-defioff-' + el.dataset.k, '1'); },
   familles: () => { sheet = { t: 'familles' }; ls.set('pb-famvu', '1'); },
+  oblg: el => { ob.lg = ob.lg === el.dataset.v ? null : el.dataset.v; },
   logset: async el => { await updateDoc(fRef(), { 'reglages.logement': el.dataset.v }); },
   stats: () => { updateDoc(fRef(), { statsOff: !F.statsOff }); },
   avis: () => { sheet = { t: 'avis', v: '' }; },
