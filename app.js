@@ -9,7 +9,7 @@ import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.17.0';
+const VERSION = 'v2.17.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1075,7 +1075,7 @@ ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, 
 ${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">🏖️</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="provision" data-l="Vacances">+ Ajouter une provision</button>
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
-<div class="pl total"><span><b>${libre >= 0 ? 'Encore libre' : 'Mis de côté en trop'}</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : libre < 0 ? 'Vous mettez de côté plus que ce qui reste : ce que vous pouvez dépenser chaque jour baisse d\'autant. Revoyez un montant.' : 'Tout est réparti.'}</small></span><span class="iv ${libre < 0 ? 'neg' : ''}">${money(Math.abs(libre), '', true)}</span></div>
+<div class="pl total"><span><b>${libre >= 0 ? 'Encore libre' : 'Mis de côté en trop'}</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : libre < 0 ? 'Vous mettez de côté plus que ce qui reste : cette somme manquera à votre quotidien du mois. Baissez une ligne ici, ou votre quotidien dans le bloc 1.' : 'Tout est réparti.'}</small></span><span class="iv ${libre < 0 ? 'neg' : ''}">${money(Math.abs(libre), '', true)}</span></div>
 ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
 <div class="row"><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>`;
 }
