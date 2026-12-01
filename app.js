@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.19.0';
+const VERSION = 'v2.19.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -967,7 +967,7 @@ function heroState(c) {
 // Premiers pas : les gestes de base, cochés tout seuls, pendant les trois premières semaines.
 function premiersPas(c) {
   if (ls.get('pb-pp-off', '') || B.diffDays(debutSuivi(), today()) > 21) return '';
-  const dep = OPS.some(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= inscrit());
+  const dep = OPS.some(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= debutSuivi());
   const aCocher = lignesEp().filter(r => !isAuto(r));
   const st = [
     ['Votre plan est prêt', 'Ce qui rentre, ce qui part tout seul, ce qui reste : tout est dans l\'onglet Mon plan.', true, 'plan'],
@@ -1002,9 +1002,18 @@ function quotCard(c) {
 <p class="soft small">Total noté : ${eu(c.depenses, true)}. <button class="link" data-act="quot">Modifier mes budgets</button></p></section>`;
 }
 // Jours sans saisie : on propose de les déclarer « sans dépense » pour garder la série.
+// Premiers jours du suivi : ce qui commence, et ce qui ne compte pas (les essais du rodage).
+const essais = () => OPS.filter(o => o.date < debutSuivi() && !o.recurrenceId && !o.provision && B.estNotee(o));
+function departCard() {
+  const d = debutSuivi(), n = B.diffDays(d, today());
+  if (n < 0 || n > 3 || ls.get('pb-dep-' + d, '')) return '';
+  const E = essais(), m = nomMois(d);
+  return `<section class="card depart"><div class="say">${MASCOT('fiere', 'hm', 'wave')}<p><b>${n ? `Le suivi a commencé le 1er ${m}.` : `C'est parti pour ${m} !`}</b><br>${n ? 'C\'est votre mois de référence : chaque dépense notée depuis le 1er compte.' : 'À partir d\'aujourd\'hui, chaque dépense notée compte.'}${E.length ? ` Vos ${E.length > 1 ? `${E.length} essais` : 'essai'} d'avant le 1er ne ${E.length > 1 ? 'comptent' : 'compte'} pas : ${E.length > 1 ? 'ils restent' : 'il reste'} visible${E.length > 1 ? 's' : ''} dans l'historique.` : ''}</p></div>
+<div class="row"><button class="btn sm" data-act="depok">Compris</button>${E.length ? `<button class="btn ghost sm" data-act="essaisdel">${arm === 'essaisdel' ? 'Confirmer l\'effacement' : 'Effacer mes essais'}</button>` : ''}</div></section>`;
+}
 function zeroCard() {
   const notes = new Set(OPS.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date).concat(F.jours0 || []));
-  const debut = B.key(new Date(F.creeLe || Date.now()));
+  const debut = debutSuivi(); // jamais de question sur un jour d'avant le suivi
   const j = [B.addDays(today(), -1), today()].filter(d => d >= debut && !notes.has(d));
   if (!j.length) return '';
   const lbl = d => d === today() ? 'aujourd\'hui' : 'hier';
@@ -1056,7 +1065,7 @@ ${santeJour(c, ry)}
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(ry.dep, true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
 ${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
 </section>
-${installCard()}${premiersPas(c)}${pointCard()}${todoCard()}${defiCard()}${accompCard()}${zeroCard()}
+${departCard()}${installCard()}${premiersPas(c)}${pointCard()}${todoCard()}${defiCard()}${accompCard()}${zeroCard()}
 ${quotCard(c)}
 ${mc ? `<button class="card stepc" data-act="go" data-v="escalier"><span class="num">${mc.n}</span><span><small>Marche ${mc.n} · ${mc.titre}</small><b>${next ? next.t : 'Marche franchie !'}</b></span>${I.chev}</button>` : ''}
 <section class="card"><h3>Dernières dépenses notées</h3>${OPS.filter(o => o.via !== 'auto').length ? OPS.filter(o => o.via !== 'auto').slice(0, 5).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -1564,6 +1573,12 @@ const ACT = {
   privacy: () => { sheet = { t: 'privacy' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
+  depok: () => { ls.set('pb-dep-' + debutSuivi(), '1'); },
+  essaisdel: async () => {
+    if (arm !== 'essaisdel') { arm = 'essaisdel'; return; } arm = null;
+    const E = essais(), b = writeBatch(db); E.forEach(o => b.delete(doc(col('operations'), o.id)));
+    await b.commit(); ls.set('pb-dep-' + debutSuivi(), '1'); flash(`${E.length > 1 ? `${E.length} essais effacés` : 'Essai effacé'}`, 'Votre historique démarre au 1er.');
+  },
   zero: async el => { await updateDoc(fRef(), { jours0: arrayUnion(el.dataset.d) }); usage('zero'); flash('Journée sans dépense notée', 'Bravo, ça compte dans votre série.'); },
   guidego: () => { sheet = { t: 'guide', i: 0 }; },
   guidenext: () => { sheet.i = Math.min(GUIDE.length - 1, (sheet.i || 0) + 1); },
