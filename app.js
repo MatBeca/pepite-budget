@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.22.0';
+const VERSION = 'v2.22.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -146,6 +146,8 @@ const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false
 // que la personne préfère compter le mois où elles tombent (lisse: false).
 const enBloc = r => r.lisse === false && ['trimestrielle', 'annuelle'].includes(r.frequence);
 const prelDuMois = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + (enBloc(r) ? B.occurrences(r, m.start, m.next).length * r.montant : B.mensuel(r)), 0);
+// Charges payées à un autre montant que prévu (« modifier » dans À cocher) : la différence revient au quotidien du mois.
+const ecartsPrel = m => OPS.reduce((x, o) => { if (!o.recurrenceId || o.sens !== 'sortie' || o.date < m.start || o.date >= m.next) return x; const r = RECS.find(y => y.id === o.recurrenceId); return r && !B.estEpargne(r) ? x + r.montant - o.montant : x; }, 0);
 // Prélèvements réellement passés sur le compte un mois donné (une charge trimestrielle tombe d'un coup) : pour la vérification avec le compte.
 const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.occurrences(r, m.start, m.next).length * r.montant, 0);
 // Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
@@ -175,7 +177,7 @@ function epSerie() {
   while (m && m.start >= B.debutMois(debutSuivi()) && epOk(m)) { n++; m = { start: B.moisPrecedent(m.start), next: m.start }; }
   return n;
 }
-const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelDuMois(m), epargne: epBilan(m).compte, ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
+const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelDuMois(m) - ecartsPrel(m), epargne: epBilan(m).compte, ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
 const calc = () => calcDe(curMois(), today());
 // Bilan d'un mois terminé, comme s'il était le dernier jour du mois.
 const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
@@ -863,7 +865,7 @@ function verifHTML(m, b, e) {
   const btn = (d, l) => `<button class="btn ghost sm" data-act="solde" data-d="${d}">${l}</button>`;
   if (s1 == null) return `<h4>Vérifier avec mon compte</h4><p class="soft small">Facultatif. Indiquez le solde de votre compte courant au 1er ${nm} (l'historique de votre banque le donne)${s0 == null ? ` : la vérification commencera au point ${deMois(m.next)}` : ''}.</p><div class="row">${btn(m.next, `Mon solde au 1er ${nm}`)}</div>`;
   if (s0 == null) return `<p class="soft small">Solde au 1er ${nm} noté : ${money(s1, '', true)}. La vérification commencera au point ${deMois(m.next)}. ${btn(m.next, 'Modifier')}</p>`;
-  const v = B.verifCompte({ sDebut: s0, sFin: s1, rev: b.rev, entrees: b.entrees, prel: prelReels(m), epargne: e.fait, depenses: b.depenses + b.epExtra });
+  const v = B.verifCompte({ sDebut: s0, sFin: s1, rev: b.rev, entrees: b.entrees, prel: prelReels(m) - ecartsPrel(m), epargne: e.fait, depenses: b.depenses + b.epExtra });
   const sg = x => `${x >= 0 ? '+' : '−'}${eu(Math.abs(x), true)}`;
   return `<h4>Vérifier avec mon compte</h4><dl class="calc"><div><dt>Sur votre compte<small>${money(s0, '', true)} le 1er ${nomMois(m.start)}, ${money(s1, '', true)} le 1er ${nm}</small></dt><dd>${sg(v.reel)}</dd></div><div><dt>D'après l'appli<small>rentrées, moins prélèvements, épargne faite et dépenses notées</small></dt><dd>${sg(v.attendu)}</dd></div></dl>
 ${v.colle ? '<p class="small">✓ Ça colle : vos notes reflètent bien votre compte.</p>' : v.ecart < 0 ? `<p class="small"><b>${eu(-v.ecart, true)} sont sortis sans être notés</b>, ou un débit du mois d'avant est passé ce mois-ci. Le plus simple : une capture de votre banque pour retrouver les lignes.</p><div class="row"><button class="btn ghost sm" data-act="ecartadd" data-m="${m.start}" data-v="${-v.ecart}">Ajouter ${eu(-v.ecart, true)} de dépenses non notées</button></div>` : `<p class="small"><b>${eu(v.ecart, true)} de plus que prévu sur le compte</b> : une dépense notée pas encore débitée (chèque, carte à débit différé) ou une rentrée non notée.</p>`}
@@ -1538,7 +1540,7 @@ function sheetView() {
   else if (t === 'ep') h = simpleSheet('Mon épargne disponible', `<p>Le total de ce que vous avez de côté et pourriez utiliser en cas d'imprévu (livrets, comptes d'épargne), sans l'épargne de vos enfants. L'appli ne le voit pas : c'est vous qui le tenez à jour.</p><label>Montant<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? inEuro(epargne()))}"><b>€</b></span></label>`, `<div class="row"><button class="btn" data-act="epsave">Enregistrer</button></div>`);
   else if (t === 'paie') h = simpleSheet('Jour de paie', `<label>Jour de paie<select data-f="sheet.j">${Array.from({ length: 31 }, (_, i) => `<option ${i + 1 === Number(sheet.j) ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label><p class="soft small">L'appli suit vos dépenses du 1er au dernier jour du mois. Le jour de paie sert à une chose : savoir quel mois votre épargne finance. Une paie reçue à partir du 20 finance le mois suivant.</p>`, `<div class="row"><button class="btn" data-act="paiesave">Enregistrer</button></div>`);
   else if (t === 'mois') h = simpleSheet('La taille de votre coussin', `<p>On conseille souvent 3 mois de dépenses essentielles, et plutôt 6 si vos revenus sont irréguliers (indépendant, intérim, primes variables).</p><div class="pills">${[3, 4, 5, 6].map(n => `<button class="pill" data-act="moisset" data-v="${n}" aria-pressed="${(F.reglages.moisCoussin || 3) === n}">${n} mois</button>`).join('')}</div><p class="soft small">Soit ${eu(besoin() * (F.reglages.moisCoussin || 3), true)} avec ${F.reglages.moisCoussin || 3} mois.</p>`, `<div class="row"><button class="btn gr" data-act="moisok">Valider</button></div>`);
-  else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>`, `<div class="row"><button class="btn ghost sm" data-act="occskip">Pas ce mois-ci</button><button class="btn gr sm" data-act="occsave">Confirmer</button></div>`);
+  else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>${B.estEpargne(sheet.r) ? '' : `<p class="soft small">Prévu : ${eu(sheet.r.montant)}. Si vous payez moins, la différence revient à votre quotidien du mois ; si vous payez plus, elle en est retirée. Le montant prévu dans votre plan ne change pas.</p>`}`, `<div class="row"><button class="btn ghost sm" data-act="occskip">Pas ce mois-ci</button><button class="btn gr sm" data-act="occsave">Confirmer</button></div>`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
   else if (t === 'pin') h = simpleSheet(pinHash ? 'Retirer le code' : 'Choisir un code', pinHash ? '<p>Le code d\'accès sera retiré de ce téléphone.</p>' : `<p>4 chiffres, demandés à chaque ouverture sur ce téléphone.</p><input class="pinin" inputmode="numeric" maxlength="4" data-f="sheet.v" value="${esc(sheet.v || '')}" autocomplete="off">`, `<div class="row"><button class="btn" data-act="pinsave">${pinHash ? 'Retirer' : 'Activer'}</button></div>`);
   else if (t === 'guide') h = guideSheet();
