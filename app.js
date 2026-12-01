@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.27.1';
+const VERSION = 'v2.28.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -472,7 +472,8 @@ function syncEscalier() {
 function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (F && pendingImp && unlocked && opsOk && recsOk) { pendingImp = false; history.replaceState(null, '', location.pathname + location.hash); importPartage(); }
-  if (F && F.profil && ('texte' in F.profil || 'vus' in F.profil || 'refus' in F.profil)) updateDoc(fRef(), { 'profil.texte': deleteField(), 'profil.vus': deleteField(), 'profil.refus': deleteField() }).catch(() => {});
+  // Les objectifs du profil ne servent plus : on efface ce qui avait été enregistré.
+  if (F && F.profil) updateDoc(fRef(), { profil: deleteField() }).catch(() => {});
   if (F && !calcInit) { calcInit = true;  }
   if (F && opsOk && recsOk) { migrerEpargne(); migrerDefis(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
   render();
@@ -499,12 +500,12 @@ const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne'
 const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
 const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
 function newOb() {
-  return { pf: pfVide(), step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], pl: [], kids: false, vc: {}, ep: '', rep: null, vir: null, ok: false, err: '' };
+  return { obv: 2, step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], pl: [], kids: false, vc: {}, ep: '', rep: null, vir: null, ok: false, err: '' };
 }
 // Le brouillon du premier lancement est gardé sur le téléphone : une mise à jour ou un rechargement ne l'efface pas.
 const obKey = () => 'pb-ob-' + (user ? fid() : '');
 function saveOb() { if (ob && user) ls.set(obKey(), JSON.stringify({ ...ob, err: '' })); }
-function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [], rin: o.rin || [], pl: o.pl || [], vc: o.vc || {} } : null; } catch (e) { return null; } }
+function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ...(o.obv ? {} : { obv: 2, step: o.step >= 5 ? o.step - 1 : o.step }), ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [], rin: o.rin || [], pl: o.pl || [], vc: o.vc || {} } : null; } catch (e) { return null; } }
 // Argent de poche repris de l'appli enfants : paie hebdomadaire de chaque enfant, ramenée au mois.
 // Enfants exclus du calcul : par défaut ceux en mode test dans l'appli enfants ; modifiable dans le budget.
 const pocheExclus = () => (F ? F.reglages.pocheExclus : ob?.pocheExclus) ?? (KIDS || []).filter(k => k.test).map(k => k.id);
@@ -540,8 +541,7 @@ async function finishOb() {
     consentement: { date: now, version: PRIVACY_VERSION },
     reglages: { jourPaie: jour, cycle: 'paie', repartition: rep, moisCoussin: 3, virement: 0, epV2: true, vieCourante: vcTotal(ob.vc), budgetsCat: vcToCents(ob.vc), envMap: {}, pocheExclus: pocheExclus(), ...(ob.lg ? { logement: ob.lg } : {}) },
     ancrage: { solde: 0, ts: now },
-    epargne: parseEuro(ob.ep) || 0, escalier: {}, statsOff: false,
-    ...(B.profilVide(ob.pf) ? {} : { profil: pfPropre(ob.pf, now) })
+    epargne: parseEuro(ob.ep) || 0, escalier: {}, statsOff: false
   });
   const add = r => b.set(doc(col('recurrences')), { actif: true, frequence: 'mensuelle', creeLe: now, ...r });
   if (parseEuro(ob.paie)) add({ libelle: 'Salaire', sens: 'entree', montant: parseEuro(ob.paie), categorie: 'salaire', jour, estPaie: true });
@@ -812,11 +812,11 @@ function cmp5030(d) {
 }
 // Carte compacte dans Mon plan.
 function diagCard(d) {
-  const x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d.x, 1, prioBoost())[0];
+  const x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d.x, 1)[0];
   return `<button class="card stepc santec" data-act="diag"><span class="feux">${x.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span><small>${v} indicateur${v > 1 ? 's' : ''} au vert sur ${x.length}</small><b>${top ? `À corriger d'abord : ${prioTxt(top)}` : 'Tout est au vert'}</b></span>${I.chev}</button>`;
 }
 function diagView() {
-  const d = avisData(), x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, pr = B.priorites(d.x, 3, prioBoost()), rouges = x.filter(i => i.niv === 'rouge').length;
+  const d = avisData(), x = d.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, pr = B.priorites(d.x, 3), rouges = x.filter(i => i.niv === 'rouge').length;
   const lg = F.reglages.logement;
   return `${topbar()}<main class="view"><button class="backlink" data-act="go" data-v="plan">‹ Mon plan</button><h2>Mon diagnostic</h2>
 <section class="hero"><div class="say">${MASCOT(rouges ? 'inquiete' : v === x.length ? 'fiere' : 'clin-doeil', 'hm', rouges ? 'bite' : 'point')}<p><b>${v} indicateur${v > 1 ? 's' : ''} au vert sur ${x.length}.</b> ${pr.length ? `Voici ${pr.length > 1 ? `les ${pr.length} points` : 'le point'} à travailler en priorité.` : 'Rien à corriger : continuez comme ça.'}</p></div></section>
@@ -830,7 +830,7 @@ ${d.epTot ? `<section class="card"><h3>Où va votre épargne</h3>${pieEpargne(d)
 }
 // À l'inscription : la répartition et les priorités, sans rien à choisir.
 function obDiagHTML(d) {
-  const pr = B.priorites(d.x, 3, prioBoost());
+  const pr = B.priorites(d.x, 3);
   return `<div class="card"><h3>Où vont vos revenus</h3>${pieRevenus(d)}${cmp5030(d)}</div>
 ${pr.length ? `<div class="card"><h3>Vos priorités</h3>${pr.map((i, n) => `<div class="prio ${i.niv}"><span class="num">${n + 1}</span><div><b>${AV[i.id].t}</b><small>${avTxt('v', i, d)}</small><p>${avTxt('reco', i, d) || AV[i.id][i.niv]}</p></div></div>`).join('')}</div>` : '<div class="card"><p>Rien à corriger : votre budget respecte les repères courants.</p></div>'}
 <p class="soft small">Le diagnostic complet, indicateur par indicateur, vous attend dans Mon plan.</p>`;
@@ -922,7 +922,7 @@ function defiCard() {
     if (ls.get('pb-defioff-' + k, '')) return '';
     const pr = propDefis()[0];
     return `<section class="card defic"><h3>🎯 Votre défi pour ${nomMois(k)}</h3>${pr ? `<p>${(B.CATS[pr.cat] || B.CATS.divers).ic} <b>${defiLbl(pr.cat)}</b> : ${pr.mesure ? 'vous dépensez en moyenne' : 'votre budget est de'} ${eu(pr.base, true)} par mois. Défi : <b>${eu(pr.cible, true)}</b>, soit ${eu(pr.gain, true)} de gagnés.</p>` : '<p>Choisissez un poste que vous savez trop haut, et fixez-vous un objectif.</p>'}
-<p class="soft small">${pr && B.catsProfil(pfActif()).includes(pr.cat) ? 'Choisi d\'après ce que vous m\'avez dit. ' : ''}Une petite marche à chaque fois : c'est comme ça que les habitudes changent.</p>
+<p class="soft small">Une petite marche à chaque fois : c'est comme ça que les habitudes changent.</p>
 <div class="row">${pr ? `<button class="btn gr sm" data-act="defigo" data-c="${pr.cat}">Relever le défi</button>` : ''}<button class="btn ghost sm" data-act="defis">${pr ? 'Un autre défi' : 'Choisir un défi'}</button></div><button class="link" data-act="defioff" data-k="${k}">Pas ce mois-ci</button></section>`;
   }
   return `<section class="card defic"><h3>🎯 ${L.length > 1 ? 'Mes défis' : 'Mon défi'} ${deMois(k)}</h3>${L.map(D => defiBloc(D, k)).join('')}
@@ -935,7 +935,7 @@ function defisSheet() {
   const pr = propDefis().filter(x => !pris.includes(x.cat));
   const plein = defisDe(k).length >= B.MAX_DEFIS;
   return simpleSheet('Choisir un défi', plein ? '<p>Trois défis à la fois au plus : au-delà, on s\'éparpille. Arrêtez-en un pour en lancer un autre.</p>' : `<button class="pl" data-act="mondefi"><span><b>✏️ Créer mon défi</b><small>Un poste que vous savez trop haut : les habits des enfants, le tabac, les jeux…</small></span>${I.chev}</button>
-${(F.profil?.traits || []).map(k => B.PROFIL_TRAITS[k]).filter(T => T?.defi && !defisDe(k).some(D => (D.nom || '').toLowerCase() === T.defi.toLowerCase())).map(T => `<button class="pl" data-act="mondefi" data-nom="${esc(T.defi)}" data-tc="${T.tc}"><span><b>🎯 ${T.defi}</b><small>D'après ce que vous m'avez dit</small></span>${I.chev}</button>`).join('')}<h4>Proposés par l'appli</h4><p class="soft small">En haut, le poste où l'effort rapporte le plus.</p>${pr.map(x => `<button class="pl" data-act="defigo" data-c="${x.cat}"><span><b>${(B.CATS[x.cat] || B.CATS.divers).ic} ${defiLbl(x.cat)}</b><small>${eu(x.base, true)} → ${eu(x.cible, true)} par mois${x.mesure ? '' : ' (d\'après votre budget)'}</small></span><span class="iv g">−${eu(x.gain, true)}</span>${I.chev}</button>`).join('') || '<p class="soft small">Indiquez vos budgets du quotidien dans Mon plan pour avoir des propositions.</p>'}`);
+<h4>Proposés par l'appli</h4><p class="soft small">En haut, le poste où l'effort rapporte le plus.</p>${pr.map(x => `<button class="pl" data-act="defigo" data-c="${x.cat}"><span><b>${(B.CATS[x.cat] || B.CATS.divers).ic} ${defiLbl(x.cat)}</b><small>${eu(x.base, true)} → ${eu(x.cible, true)} par mois${x.mesure ? '' : ' (d\'après votre budget)'}</small></span><span class="iv g">−${eu(x.gain, true)}</span>${I.chev}</button>`).join('') || '<p class="soft small">Indiquez vos budgets du quotidien dans Mon plan pour avoir des propositions.</p>'}`);
 }
 // Créer son défi : une catégorie entière, ou des dépenses qu'on marque soi-même.
 const CATS_DEFI = () => [...new Set([...B.DEFI_CATS, ...VIECATS.filter(k => k !== 'sante')])];
@@ -994,7 +994,7 @@ function pointCard() {
 <dl class="calc"><div><dt>Quotidien prévu</dt><dd>${money(prevu, '', true)}</dd></div><div><dt>Noté dans l'appli</dt><dd>${money(dep, '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${eu(e.fait, true)} sur ${eu(e.prevu, true)}` : 'rien de prévu'}</dd></div></dl>
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 ${DEFIS ? defiPoint(m) : ''}
-${B.profilVide(F.profil) ? '' : '<p class="soft small">Ce que vous m\'avez dit de vous a changé ? <button class="link" data-act="profil">Revoir mon profil</button></p>'}${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
+${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
 ${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
 <p class="soft small">Garder un budget dépassé, c'est se fixer de faire mieux le mois qui vient. Le caler sur la réalité, c'est accepter de dépenser autant.</p>
@@ -1097,7 +1097,7 @@ function heroState(c) {
   if (ry.prevu > 0 && ry.ecart > 0) return { e: 'etonnee', p: 'mouth', txt: `Un peu en avance sur le prévu (${eu(ry.ecart, true)}). Rien d'inquiétant si c'était une grosse course : elle vous couvre pour plusieurs jours.` };
   const sr = B.serieActuelle(OPS, today(), F.jours0 || []);
   if (sr >= 3) return { e: 'fiere', p: 'rest', txt: `${sr} jours d'affilée à noter vos dépenses. Continuez !` };
-  const top = B.priorites(avisData().x, 1, prioBoost())[0];
+  const top = B.priorites(avisData().x, 1)[0];
   if (top) return { e: 'clin-doeil', p: 'point', txt: `${ry.ecart < 0 ? 'Dans le rythme ce mois-ci.' : 'Pile dans le rythme ce mois-ci.'} À travailler en priorité : ${prioTxt(top)}.` };
   return { e: 'contente', p: ls.get('pb-wave', '') === today() ? 'rest' : 'wave', txt: ry.ecart < -ry.prevu * 0.05 ? `Dans le rythme, avec ${eu(-ry.ecart, true)} d'avance sur le prévu.` : 'Pile dans le rythme de votre plan.' };
 }
@@ -1181,12 +1181,12 @@ function rodageView() {
   const notees = OPS.filter(o => o.via !== 'auto' && B.estNotee(o));
   const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), libre = quot - bud;
   return `${topbar()}<main class="view">
-<section class="hero"><h3 class="htitle">Ma santé financière</h3>${(() => { const d0 = avisData(), x = d0.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d0.x, 1, prioBoost())[0];
+<section class="hero"><h3 class="htitle">Ma santé financière</h3>${(() => { const d0 = avisData(), x = d0.x.filter(i => i.niv), v = x.filter(i => i.niv === 'vert').length, top = B.priorites(d0.x, 1)[0];
   return `<div class="say">${MASCOT(top ? (top.niv === 'rouge' ? 'inquiete' : 'clin-doeil') : 'fiere', 'hm', top ? 'point' : 'wave')}<p>${top ? `À travailler d'abord : <b>${prioTxt(top)}</b>. ${avTxt('v', top, d0)}.` : 'Tout est au vert : votre budget respecte les repères courants.'}</p></div>
 <button class="sfeux" data-act="diag" aria-label="Voir mon diagnostic">${x.map(i => `<span class="sf ${i.niv}"><i></i><small>${AVC[i.id]}</small></span>`).join('')}</button><button class="link sfl" data-act="diag">${v} au vert sur ${x.length} · voir mon diagnostic et quoi faire</button>`; })()}
 <div class="cd"><span>📅 En <b>${nomMois(d)}</b>, vous aurez <b>${eu(quot, true)}</b> pour vivre${libre > 0 ? ` : votre quotidien (${eu(bud, true)}) et ${eu(libre, true)} encore libres` : ''}.</span><span>Le suivi démarre le 1er${j > 1 ? `, dans ${j} jours` : ', demain'}.</span></div></section>
 <section class="card"><h3>Vos prochaines semaines</h3>${calendrierHTML(d, true)}</section>
-${defiCard()}${accompCard()}
+${defiCard()}
 ${installCard()}${todoCard()}
 ${notees.length ? `<section class="card"><h3>Vos essais</h3>${notees.slice(0, 5).map(opRow).join('')}<p class="soft small">Ils ne comptent pas encore dans votre budget.</p></section>` : ''}
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
@@ -1205,7 +1205,7 @@ ${santeJour(c, ry)}
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(ry.dep, true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
 ${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${(() => { const { delta, ecart } = chargesDuMois(c); return delta || ecart ? `<small>${eu(prelMois(), true)} un mois habituel${delta ? `, ${delta > 0 ? '+' : '−'}${eu(Math.abs(delta), true)} de charges trimestrielles ou annuelles` : ''}${ecart ? `, ${ecart > 0 ? '−' : '+'}${eu(Math.abs(ecart), true)} d'écart sur les montants réels` : ''}</small>` : ''; })()}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
 </section>
-${(() => { const F2 = [pointCard(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard(), accompCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
+${(() => { const F2 = [pointCard(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 ${defiCard()}
 ${quotCard(c)}
 <section class="card"><h3>Dernières dépenses notées</h3>${OPS.filter(o => o.via !== 'auto').length ? OPS.filter(o => o.via !== 'auto').slice(0, 3).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
@@ -1316,7 +1316,6 @@ function reglagesView() {
   return `${topbar()}<main class="view"><h2>Réglages</h2>
 <p class="soft small">Vos revenus, prélèvements, budgets et objectif d'épargne se règlent dans <button class="link" data-act="go" data-v="plan">Mon plan</button>.</p>
 <h4>Mon budget</h4>
-${it('profil', 'Mes objectifs', (F.profil?.buts || []).length ? F.profil.buts.map(pfLbl).join(', ') : 'Ce que vous aimeriez')}
 ${it('foyer', 'Foyer commun', enCommun() ? F.membres.map(u => esc(nomDe(u))).join(', ') : 'À deux, chacun son compte : partager un foyer')}
 ${it('paie', 'Jour de paie', `Le ${R.jourPaie} du mois`)}
 ${it('mois', 'Taille de mon coussin', `${R.moisCoussin || 3} mois de dépenses essentielles`)}
@@ -1355,7 +1354,7 @@ ${up ? '' : '<button class="link" type="button" data-act="reset">Mot de passe ou
 
 function obView() {
   const s = ob.step, { rev, fixes } = obNums();
-  const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>${s < 3 ? (commun() ? 'Mon espace perso' : 'Mon foyer') : s === 3 ? 'Mon épargne' : s === 4 ? 'Mes objectifs' : 'Mon plan'} · étape ${s + 1} sur 7</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
+  const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>${s < 3 ? (commun() ? 'Mon espace perso' : 'Mon foyer') : s === 3 ? 'Mon épargne' : 'Mon plan'} · étape ${s + 1} sur 6</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
   if (KIDS?.length && !ob.pocheAuto) { ob.pocheAuto = true; ob.kids = true; ob.ch.poche.on = true; ob.ch.poche.j = ob.jour; }
   const chLine = c => { const v = ob.ch[c.k];
     if (c.k === 'poche' && KIDS?.length) return `<div class="ch on"><label class="chk"><input type="checkbox" data-f="ob.ch.poche.on" ${v.on ? 'checked' : ''}><span>Argent de poche : <b>${eu(pocheMois())}</b> par mois</span></label>${v.on ? `<p class="soft small lien">Repris de C'est Pépite. Le montant se mettra à jour tout seul si vous changez une paie. Décochez un enfant pour l'exclure du calcul.</p><div class="lien">${kidsChecks('obpx')}</div><div class="chr"><label class="sm">Versé le<select data-f="ob.ch.poche.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`;
@@ -1376,7 +1375,7 @@ ${ob.ch.logement?.on ? `<div class="card"><h3>Votre logement</h3><p class="soft 
 <div class="card chlist"><label class="chk kidsq"><input type="checkbox" data-f="ob.kids" ${ob.kids ? 'checked' : ''}><span><b>J'ai des enfants à charge</b></span></label>${ob.kids ? CHARGES.filter(c => c.kid).map(chLine).join('') + '<p class="soft small">L\'argent de poche apparaîtra dans « À cocher » : vous le cocherez une fois donné.</p>' : ''}
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
   const dep0 = departDe(today());
-  if (s === 6) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. Voici vos prochaines semaines.` : `Votre suivi commence au 1er ${nomMois(dep0)}. Voici vos prochaines semaines.`) + `<div class="card">${calendrierHTML(dep0)}</div>` +
+  if (s === 5) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. Voici vos prochaines semaines.` : `Votre suivi commence au 1er ${nomMois(dep0)}. Voici vos prochaines semaines.`) + `<div class="card">${calendrierHTML(dep0)}</div>` +
     `<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Épargne.</span></label>`;
   if (s === 2) {
     const vieO = vcTotal(ob.vc);
@@ -1393,13 +1392,12 @@ ${ob.ch.logement?.on ? `<div class="card"><h3>Votre logement</h3><p class="soft 
 <p class="soft small">Mis de côté : ${eu(tot, true)} par mois · encore libre : ${eu(resteO - tot, true)}. Rien pour l'instant ? Passez cette étape : le diagnostic vous dira par où commencer.</p></div>
 <div class="card"><label>Épargne de précaution déjà disponible${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient.</p></div>`;
   }
-  if (s === 4) body = head('Ce que vous aimeriez', 'Un ou deux objectifs, en un geste. Rien n\'est obligatoire.') + profilForm(ob.pf);
-  if (s === 5) {
+  if (s === 4) {
     body = head('Votre diagnostic', 'Voici comment se répartit votre budget, comparé aux repères qu\'utilisent banques et conseillers, et ce qu\'il faudrait travailler en premier.') + obDiagHTML(obAvisData());
   }
   const can = s === 0 ? !!parseEuro(ob.paie) : true;
   return `<main class="view ob">${s === 0 ? installCard() : ''}${body}${ob.err ? `<p class="err">${esc(ob.err)}</p>` : ''}
-<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 6 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 6 ? 'Démarrer' : s === 4 ? 'Voir mon diagnostic' : 'Continuer'}</button></div>
+<div class="row">${s ? '<button class="btn ghost" data-act="obback">Retour</button>' : ''}<button class="btn ${s === 5 ? 'gr' : ''}" data-act="obnext" ${can ? '' : 'disabled'}>${s === 5 ? 'Démarrer' : s === 3 ? 'Voir mon diagnostic' : 'Continuer'}</button></div>
 ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Changer de compte</button></div>` : ''}</main>`;
 }
 
@@ -1410,7 +1408,7 @@ function objCalc() {
   const bc = F.reglages.budgetsCat || {}, moy = moyennes();
   const quot = VIECATS.reduce((x, k) => x + (bc[k] || 0), 0);
   const b0 = F.reglages.base0 || {}, postes = B.DEFI_CATS.filter(cat => bc[cat]).map(cat => ({ cat, base: bc[cat], base0: b0[cat] }));
-  const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois(), quot, postes, prefere: B.catsProfil(pfActif()) });
+  const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois(), quot, postes });
   return { ...r, O, quot, moy, prov: lignesProv().reduce((x, l) => x + B.mensuel(l), 0) };
 }
 // Mis de côté un mois donné : lignes d'épargne faites, plus l'épargne notée à la main.
@@ -1429,7 +1427,7 @@ function objView() {
   return `${topbar()}<main class="view">${back}<h2>Y arriver</h2>
 <section class="hero"><div class="say">${MASCOT(c.ecart ? (c.manque ? 'inquiete' : 'clin-doeil') : 'fiere', 'hm', c.ecart ? 'point' : 'wave')}<p>${msg}</p></div></section>
 <section class="card"><h3>Le calcul</h3><dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(B.revenusMensuels(RECS), '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(prelMois(), '', true)}</dd></div><div><dt>Votre quotidien<small>vos budgets, poste par poste</small></dt><dd>−${money(c.quot, '', true)}</dd></div><div class="tot"><dt>Ce qu'il reste</dt><dd class="${libre < 0 ? 'neg' : ''}">${money(libre, '', true)}</dd></div><div><dt>Ce que vous voulez mettre de côté<small>${c.prov ? `dont ${eu(c.prov, true)} de provisions` : 'placements et épargne de précaution'}</small></dt><dd>${money(c.O, '', true)}</dd></div>${c.ecart ? `<div class="tot"><dt>À trouver chaque mois</dt><dd class="neg">${money(c.ecart, '', true)}</dd></div>` : ''}</dl></section>
-${c.ecart ? `<section class="card"><h3>Où trouver ${eu(c.ecart, true)}</h3>${c.pistes.length ? `<p class="soft small">En baissant vos budgets poste par poste${B.catsProfil(pfActif()).length ? ', en commençant par ce que vous m\'avez désigné' : ''}${DEFIS ? '. Chaque baisse devient un défi du mois : c\'est lui qui vous aide à la tenir.' : '.'}</p>
+${c.ecart ? `<section class="card"><h3>Où trouver ${eu(c.ecart, true)}</h3>${c.pistes.length ? `<p class="soft small">En baissant vos budgets poste par poste${DEFIS ? '. Chaque baisse devient un défi du mois : c\'est lui qui vous aide à la tenir.' : '.'}</p>
 ${c.pistes.map(p => { const C = B.CATS[p.cat], mo = c.moy?.[p.cat]; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${defiLbl(p.cat)}</b><small>budget ${eu(p.base, true)} → ${eu(p.cible, true)}${mo != null ? ` · vous dépensez en moyenne ${eu(mo, true)}` : ''}${D.some(x => x.type === 'cat' && x.cat === p.cat) ? ' · défi en cours' : ''}</small></span><b class="g">+${eu(p.gain, true)}</b></div>`; }).join('')}
 <div class="pl total"><span><b>Trouvé dans le quotidien</b></span><span class="iv">${money(c.trouve, '', true)}</span></div>
 <div class="row"><button class="btn gr sm" data-act="objdefis">${DEFIS ? 'Baisser ces budgets et lancer les défis' : 'Baisser ces budgets'}</button></div>${DEFIS && c.pistes.filter(p => !D.some(x => x.type === 'cat' && x.cat === p.cat)).length > place ? '<p class="soft small">Trois défis au plus à la fois : les budgets baissent tous, les défis suivants attendront le mois prochain.</p>' : ''}` : (c.quot ? '<p class="soft small">Vos budgets du quotidien sont déjà baissés autant que raisonnable : tenez vos défis, et cherchez le reste ci-dessous.</p>' : '<p class="soft small">Renseignez vos budgets du quotidien dans Mon plan : Pépite pourra chercher poste par poste.</p>')}
@@ -1477,73 +1475,9 @@ ${sheet.code ? invitBloc(sheet.code) : `<div class="row"><button class="btn sm" 
 }
 const invitBloc = c => `<div class="invit"><p class="small">Code à donner à votre conjoint, valable 48 heures :</p><p class="code">${c}</p><div class="row"><button class="btn sm" data-act="partager" data-v="${c}">Envoyer le lien</button></div><p class="soft small">Il ou elle crée son compte avec son propre e-mail, puis ouvre le lien ou entre le code dans Réglages, « Foyer commun ».</p></div>`;
 
-/* ---------- mon profil : ce que la personne dit d'elle, et l'accompagnement qui en découle ---------- */
-// Seuls les objectifs comptent désormais ; les anciennes cases « ce qui vous ressemble » sont ignorées.
-const pfActif = () => ({ buts: F?.profil?.buts || [] });
-const pfVide = () => ({ traits: [], buts: [], rythme: '' });
-const pfDe = p => ({ traits: [...(p?.traits || [])], buts: [...(p?.buts || [])], rythme: p?.rythme || '' });
-const pfPropre = (P, now) => ({ buts: P.buts.filter(k => B.PROFIL_BUTS[k]).slice(0, 2), maj: now });
-const pfCur = () => ob ? ob.pf : sheet?.t === 'profil' ? sheet.pf : null;
-const prioBoost = () => B.prioProfil(F ? pfActif() : { buts: ob?.pf?.buts || [] });
-const propDefis = () => B.trierDefis(B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3)), pfActif());
-const pfLbl = k => (B.PROFIL_TRAITS[k] || B.PROFIL_BUTS[k] || {}).l || k;
-function profilForm(P) {
-  const pill = (act, k, on, l) => `<button class="pill" data-act="${act}" data-k="${k}" aria-pressed="${on}">${l}</button>`;
-  return `<div class="card pf"><h3>Ce que vous aimeriez</h3><p class="soft small">Un ou deux objectifs : ils font passer devant les priorités qui comptent pour vous.</p><div class="pills">${Object.entries(B.PROFIL_BUTS).map(([k, t]) => pill('pfbut', k, P.buts.includes(k), t.l)).join('')}</div></div>
-<p class="soft small">Vos réponses restent dans votre compte et servent seulement à adapter votre accompagnement et vos priorités. Vous pouvez les modifier ou les effacer dans Réglages.</p>`;
-}
-function profilSheet() {
-  return simpleSheet('Mes objectifs', `<p class="soft">Ce que vous aimeriez : Pépite s'en sert pour l'ordre de vos priorités et votre accompagnement.</p>${profilForm(sheet.pf)}`,
-    `<div class="row">${F.profil ? `<button class="btn ghost sm" data-act="pfclear">${arm === 'pfclear' ? 'Confirmer l\'effacement' : 'Tout effacer'}</button>` : ''}<button class="btn sm" data-act="pfsave">Enregistrer</button></div>`);
-}
-// Astuces propres au profil, en tête de liste du poste concerné (« * » : tous les postes).
-const AST_PROFIL = {
-  impulsif: { shopping: [['panier', 'Laisser un panier en ligne 48 heures avant de valider'], ['carte', 'Retirer sa carte bancaire enregistrée des sites marchands']], divers: [['panier', 'Laisser un panier en ligne 48 heures avant de valider']] },
-  flou: { '*': [['capture', 'Importer une capture de sa banque chaque dimanche']] },
-  habitude: { divers: [['an', 'Calculer ce que cette habitude coûte sur un an'], ['espacer', 'Ajouter un jour sans chaque semaine']] },
-  enfants: { shopping: [['occasion', 'Acheter d\'occasion, surtout pour les enfants'], ['liste', 'Faire la liste des vrais besoins avant chaque saison']] },
-  vetements: { shopping: [['saison', 'Un seul achat de vêtements par saison, liste à l\'appui'], ['vendre', 'Vendre ce qui ne sert plus avant d\'acheter']] },
-  couple: { '*': [['deux', 'Faire le point du défi à deux chaque dimanche']] }
-};
-function astucesPour(cat) {
-  const tr = F?.profil?.traits || [], vu = new Set();
-  return [...tr.flatMap(k => AST_PROFIL[k]?.[cat] || AST_PROFIL[k]?.['*'] || []), ...(ASTUCES[cat] || ASTUCES.divers)].filter(([id]) => !vu.has(id) && vu.add(id));
-}
-// Ce que Pépite propose de faire ce mois-ci, d'après le profil. Trois actions au plus, dans l'ordre où la personne les a données.
-function actionsProfil(P) {
-  const k = moisDefi(), L = defisDe(k), out = [], vu = new Set(), add = (id, a) => { if (!vu.has(id)) { vu.add(id); out.push(a); } };
-  const prop = propDefis(), oc = objCalc();
-  if (oc?.ecart) add('obj', { t: `Objectif ${eu(oc.O, true)} : il manque ${eu(oc.ecart, true)}`, s: oc.pistes.length ? `${eu(oc.trouve, true)} sont à trouver dans votre quotidien.` : 'Voyez où trouver la différence.', b: '<button class="btn sm" data-act="go" data-v="objectif">Y arriver</button>' });
-  else if (!oc && (P.buts || []).some(b => ['coussin', 'projet', 'investir', 'transmettre'].includes(b))) add('obj', { t: 'Décider ce que vous mettez de côté', s: 'Dans Mon plan, chaque mois : c\'est votre objectif, Pépite vous aide à le tenir.', b: '<button class="btn sm" data-act="go" data-v="plan">Mon plan</button>' });
-  for (const t of P.traits || []) {
-    const T = B.PROFIL_TRAITS[t]; if (!T) continue;
-    for (const c of DEFIS ? T.cats || [] : []) {
-      const D = L.find(x => x.type === 'cat' && x.cat === c), x = prop.find(y => y.cat === c);
-      if (D) add('d' + c, { t: `Votre défi ${defiLbl(c).toLowerCase()} est lancé`, s: `Objectif ${eu(D.cible, true)} ce mois-ci, contre ${eu(D.base, true)} avant.` });
-      else if (!L.length && x && x.cat === (propDefis()[0] || {}).cat) continue; // déjà proposé par la carte défi
-      else if (x && L.length < B.MAX_DEFIS) add('d' + c, { t: `Défi ${defiLbl(c).toLowerCase()}`, s: `${eu(x.base, true)} → ${eu(x.cible, true)} par mois : ${eu(x.gain, true)} de gagnés.`, b: `<button class="btn gr sm" data-act="defigo" data-c="${c}">Relever</button>` });
-      else if (L.length < B.MAX_DEFIS) add('d' + c, { t: `Défi ${defiLbl(c).toLowerCase()}`, s: 'Indiquez ce que vous y dépensez aujourd\'hui et votre objectif.', b: `<button class="btn gr sm" data-act="mondefi" data-cat="${c}">Créer</button>` });
-    }
-    if (DEFIS && T.defi) { const D = L.find(x => x.type === 'tag' && (x.nom || '').toLowerCase() === T.defi.toLowerCase());
-      if (D) add('t' + t, { t: `Votre défi « ${esc(D.nom)} » est lancé`, s: 'Touchez 🎯 en notant ces dépenses.' });
-      else if (L.length < B.MAX_DEFIS) add('t' + t, { t: `Défi « ${T.defi} »`, s: 'Vous fixez votre objectif ; vous marquez ces dépenses avec 🎯.', b: `<button class="btn gr sm" data-act="mondefi" data-nom="${esc(T.defi)}" data-tc="${T.tc}">Créer</button>` }); }
-    if (t === 'abonnements') add('abos', { t: 'Faire le tri dans vos abonnements', s: 'Listez-les un par un : on garde ceux qu\'on utilise vraiment.', b: '<button class="btn ghost sm" data-act="abos">Voir</button>' });
-    if (t === 'flou') add('capt', { t: 'Tout noter pendant un mois', s: 'Le plus rapide : une capture de votre banque chaque dimanche.', b: impInput('Importer', 'btn ghost sm') });
-    if (t === 'couple') add('deux', { t: 'Le point du mois à deux', s: 'Le 1er, dix minutes ensemble devant le point du mois : le plan devient commun.' });
-  }
-  if ((P.buts || []).includes('projet') && !lignesProv().length) add('proj', { t: 'Une provision pour votre projet', s: 'Un montant chaque mois, mis de côté à part : le projet se finance sans crédit.', b: '<button class="btn ghost sm" data-act="go" data-v="plan">Créer</button>' });
-  if ((P.buts || []).includes('investir')) add('inv', { t: 'Investir, dans le bon ordre', s: 'D\'abord le coussin de précaution, puis un montant fixe chaque mois. Pour choisir un placement, un conseiller (CIF) enregistré à l\'Orias.' });
-  return out.slice(0, 3);
-}
-const RDV = { jour: 'Votre rendez-vous : 30 secondes le soir pour noter la journée.', semaine: 'Votre rendez-vous : le dimanche, une capture de votre banque et le tour de vos défis.', detail: 'Votre rendez-vous : le détail poste par poste, plus bas, chaque semaine.' };
-function accompCard() {
-  const P = pfActif();
-  if (B.profilVide(P)) return ls.get('pb-pfoff', '') > today() ? '' : `<section class="card accomp"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p><b>Vos objectifs</b><br>En un geste : ce que vous aimeriez. Vos priorités partiront de là.</p></div><div class="row"><button class="btn sm" data-act="profil">C'est parti</button><button class="btn ghost sm" data-act="pfoff">Plus tard</button></div></section>`;
-  const A = actionsProfil(P), tags = (P.buts || []).slice(0, 2);
-  return `<section class="card accomp"><h3>Mon accompagnement</h3>${tags.length ? `<p class="soft small">Vous m'avez dit : ${tags.map(k => `<span class="tag">${pfLbl(k)}</span>`).join(' ')}</p>` : ''}
-${A.map((a, i) => `<div class="ppl"><span class="ppc">${i + 1}</span><span><b>${a.t}</b><small>${a.s}</small></span>${a.b || ''}</div>`).join('') || '<p class="soft">Rien d\'urgent : continuez à noter, le point du mois vous dira où en sont vos efforts.</p>'}
-${P.rythme ? `<p class="soft small">${RDV[P.rythme]}</p>` : ''}<button class="link" data-act="profil">Modifier mon profil</button></section>`;
-}
+/* ---------- défis et astuces ---------- */
+const propDefis = () => B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3));
+const astucesPour = cat => ASTUCES[cat] || ASTUCES.divers;
 
 /* ---------- feuilles ---------- */
 function padSheet() {
@@ -1675,7 +1609,6 @@ function sheetView() {
   else if (t === 'defis') h = defisSheet();
   else if (t === 'astuces') h = astucesSheet();
   else if (t === 'imp') h = impSheet();
-  else if (t === 'profil') h = profilSheet();
   else if (t === 'solde') h = soldeSheet();
   else if (t === 'geste') h = gesteSheet();
   else if (t === 'foyer') h = foyerSheet();
@@ -1771,7 +1704,7 @@ const ACT = {
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
   // premier lancement
-  obnext: () => { ob.err = ''; if (ob.step === 6) return finishOb(); ob.step++; saveOb(); scrollTo(0, 0); },
+  obnext: () => { ob.err = ''; if (ob.step === 5) return finishOb(); ob.step++; saveOb(); scrollTo(0, 0); },
   obpadd: el => { ob.pl.push({ l: el.dataset.l || '', m: '', j: ob.jour, cat: el.dataset.c, auto: false }); saveOb(); },
   obpdel: el => { ob.pl.splice(Number(el.dataset.i), 1); saveOb(); },
   obback: () => { ob.step = Math.max(0, ob.step - 1); },
@@ -1901,13 +1834,6 @@ const ACT = {
     flash(`${eu(c.trouve, true)} trouvés par mois`, `${c.pistes.length > 1 ? 'Budgets baissés' : 'Budget baissé'}${L.length ? `, ${L.length > 1 ? `${L.length} défis lancés` : 'défi lancé'}` : ''}.`);
   },
 
-  profil: () => { sheet = { t: 'profil', pf: pfDe(F.profil) }; },
-  pfoff: () => { ls.set('pb-pfoff', B.addDays(today(), 14)); },
-  pftrait: el => { const P = pfCur(), k = el.dataset.k; if (!P) return; const i = P.traits.indexOf(k); if (i >= 0) P.traits.splice(i, 1); else P.traits.push(k); },
-  pfbut: el => { const P = pfCur(), k = el.dataset.k; if (!P) return; const i = P.buts.indexOf(k); if (i >= 0) P.buts.splice(i, 1); else { P.buts.push(k); if (P.buts.length > 2) P.buts.shift(); } },
-  pfryt: el => { const P = pfCur(); if (P) P.rythme = P.rythme === el.dataset.k ? '' : el.dataset.k; },
-  pfsave: async () => { const P = sheet.pf; await updateDoc(fRef(), { profil: B.profilVide(P) ? deleteField() : pfPropre(P, Date.now()) }); sheet = null; flash('Profil enregistré', 'Vos défis et vos priorités en tiennent compte.'); },
-  pfclear: async () => { if (arm !== 'pfclear') { arm = 'pfclear'; return; } arm = null; await updateDoc(fRef(), { profil: deleteField() }); sheet = null; flash('Profil effacé'); },
   impok: el => { const o = sheet?.L?.[+el.dataset.i]; if (o) o.ok = !o.ok; },
   impgo: () => impEnregistre(),
   astplie: el => { const d = el.dataset.d; astOuvert.has(d) ? astOuvert.delete(d) : astOuvert.add(d); },
