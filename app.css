@@ -387,3 +387,7 @@ details.card summary{font-weight:700;cursor:pointer}
 .pills.col{flex-direction:column;align-items:stretch}.pills.col .pill{text-align:left;white-space:normal}
 .pl.total.manque{align-items:center;gap:10px}.pl.total.manque b{color:var(--red,#d64545)}.pl.total.manque .btn{flex:none}.pl.obj.manque small{color:var(--red,#d64545)}
 .cdjb .lbl.cn{display:block;margin-top:6px;font-size:13px;line-height:1.35;color:var(--ink);background:light-dark(#fff6e0,#2c2840);border-radius:10px;padding:6px 8px;text-align:left}
+.card.charge .opt-c{display:block;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff);font:inherit;color:var(--ink);cursor:pointer}.card.charge .opt-c b{display:block}.card.charge .opt-c small{display:block;color:var(--soft);margin-top:2px}.card.charge .opt-c .tag{font-size:11px;vertical-align:middle}
+.aj{background:light-dark(#fff6e0,#2c2840);border-radius:10px;padding:6px 8px;margin:0 0 6px}
+.sfmini{display:flex;align-items:center;gap:8px;margin:2px auto 8px;padding:6px 10px;border-radius:999px;border:0;background:light-dark(#fff,#2a2745);font:inherit;font-size:13px;color:var(--soft);cursor:pointer}.sfmini .dots{display:inline-flex;gap:3px}.sfmini .dots i{width:9px;height:9px;border-radius:50%;background:var(--grow)}.sfmini .dots i.orange{background:#F5A623}.sfmini .dots i.rouge{background:var(--red,#d64545)}.sfmini svg{width:14px;height:14px}
+.link.more{display:block;margin:0 auto 12px}.link.dmore{display:block;margin:6px 0 0;font-size:14px}
