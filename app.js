@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.30.1';
+const VERSION = 'v2.31.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -887,9 +887,16 @@ function pointCard() {
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 ${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
-${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
+${baissesHTML()}${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
 <p class="soft small">Garder un budget dépassé, c'est se fixer de faire mieux le mois qui vient. Le caler sur la réalité, c'est accepter de dépenser autant.</p>
 <div class="row"><button class="btn gr sm" data-act="ptfin" data-m="${m.start}">Garder mes budgets</button><button class="btn ghost sm" data-act="ptfin" data-m="${m.start}" data-aj="1">Caler sur la réalité</button></div>` : `<div class="row"><button class="btn gr full" data-act="ptfin" data-m="${m.start}">Terminer le point</button></div>`}</section>`;
+}
+
+// Budgets baissés dans « Y arriver » : au point du mois, on les garde bas ou on revient au budget habituel.
+const baisses = () => { const bc = F.reglages.budgetsCat || {}, b0 = F.reglages.base0 || {}; return Object.keys(b0).filter(k => (bc[k] || 0) < b0[k]).map(k => ({ k, v: bc[k] || 0, hab: b0[k] })); };
+function baissesHTML() {
+  const L = baisses(); if (!L.length) return '';
+  return `<h4>Vos budgets baissés</h4><p class="soft small">Gardez-les bas, ou revenez au budget habituel : votre objectif d'épargne en tiendra compte.</p>${L.map(x => { const C = B.CATS[x.k] || B.CATS.divers; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${posteLbl(x.k)}</b><small>${eu(x.v, true)} au lieu de ${eu(x.hab, true)} habituellement</small></span><button class="btn ghost sm" data-act="bhab" data-k="${x.k}">Remettre ${eu(x.hab, true)}</button></div>`; }).join('')}`;
 }
 
 /* ---------- mois ---------- */
@@ -1028,7 +1035,7 @@ function quotCard(c) {
   if (!rows.length && !imp) return '';
   return `<section class="card"><h3>Mon quotidien ${deMois(c.start)}</h3><p class="soft small">Dépensé face au budget ; le trait, c'est aujourd'hui.</p>${rows.map(([k, v]) => { const cat = B.CATS[k] || B.CATS.divers, bud = bc[k] ? k1(bc[k]) : 0, ov = bud && v > bud;
     const vite = bud && v > bud * tps / 100 + bud * 0.1;
-    return `<div class="poste"><div class="envh"><b>${cat.ic} ${VIELBL[k] || cat.label}</b><span>${money(v, '', true)}${bud ? ` <small>/ ${eu(bud, true)}</small>` : ''}</span></div>${bud ? `<div class="gauge trait${ov ? ' over' : vite ? ' vite' : ''}" style="--c:var(--blue)"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i><em style="left:${tps}%"></em></div><small class="moy">${ov ? `dépassé de ${eu(v - bud, true)}` : `reste ${eu(bud - v, true)}`}${vite && !ov ? ' · en avance sur le mois' : ''}${moy[k] != null ? ` · moyenne ${eu(moy[k], true)}` : ''}</small>` : moy[k] != null ? `<small class="moy">moyenne ${eu(moy[k], true)} par mois</small>` : ''}</div>`; }).join('')}
+    return `<div class="poste"><div class="envh"><b>${cat.ic} ${VIELBL[k] || cat.label}</b><span>${money(v, '', true)}${bud ? ` <small>/ ${eu(bud, true)}</small>` : ''}</span></div>${bud ? `<div class="gauge trait${ov ? ' over' : vite ? ' vite' : ''}" style="--c:var(--blue)"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i><em style="left:${tps}%"></em></div><small class="moy">${ov ? `dépassé de ${eu(v - bud, true)}` : `reste ${eu(bud - v, true)}`}${vite && !ov ? ' · en avance sur le mois' : ''}${moy[k] != null ? ` · moyenne ${eu(moy[k], true)}` : ''}${(F.reglages.base0 || {})[k] > (bc[k] || 0) ? ` · habituellement ${eu(F.reglages.base0[k], true)}` : ''}</small>` : moy[k] != null ? `<small class="moy">moyenne ${eu(moy[k], true)} par mois</small>` : ''}</div>`; }).join('')}
 ${rows0.length > rows.length ? `<button class="link more" data-act="quotall">Voir les ${rows0.length - rows.length} autres postes</button>` : quotAll && rows0.length > 4 ? '<button class="link more" data-act="quotall">Replier</button>' : ''}${imp ? `<div class="poste"><div class="envh"><b>⚡ Imprévus</b><span>${money(imp, '', true)}</span></div><small class="moy">Hors budgets : ils pèsent sur le mois, pas sur un poste.</small></div>` : ''}${quiLigne(c)}<p class="soft small">Total noté : ${eu(c.depenses, true)}. <button class="link" data-act="quot">Modifier mes budgets</button></p></section>`;
 }
 // Jours sans saisie : on propose de les déclarer « sans dépense » pour garder la série.
@@ -1320,9 +1327,9 @@ function objTrouver(c) {
   return `<section class="card objt"><h3>Où trouver ${eu(c.ecart, true)}</h3>
 <p class="soft small">Baissez les postes de votre choix, jusqu'à zéro pour vous passer d'une dépense un temps (cadeaux, sorties…). Rien ne change tant que vous n'avez pas enregistré.</p>
 ${c.pistes.length ? `<div class="row"><button class="btn ghost sm" data-act="objprop">Partir de la proposition de Pépite (${eu(c.trouve, true)} par mois)</button></div>` : ''}
-${L.map(x => { const C = B.CATS[x.k], mo = moy[x.k], g = x.base - x.v; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${posteLbl(x.k)}</b><small>aujourd'hui ${eu(x.base, true)}${mo != null ? ` · dépensé en moyenne ${eu(mo, true)}` : ''}</small>${!x.ok ? '<small class="warn">Montant non reconnu</small>' : mo != null && x.v < mo * 0.7 ? '<small class="warn">Nettement sous vos dépenses habituelles : à tenir de près.</small>' : ''}${g ? `<small class="${g > 0 ? 'g' : ''}">${g > 0 ? '+' : '−'}${eu(Math.abs(g), true)} par mois</small>` : ''}</span><span class="amt"><input inputmode="decimal" data-f="objd.${x.k}" value="${esc(objD.v[x.k])}" aria-label="Nouveau budget ${esc(posteLbl(x.k))}"><b>€</b></span><button class="iconbtn" data-act="objzero" data-k="${x.k}" aria-label="Mettre ${esc(posteLbl(x.k))} à zéro">0</button></div>`; }).join('')}
+${L.map(x => { const C = B.CATS[x.k], mo = moy[x.k], g = x.base - x.v; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${posteLbl(x.k)}</b><small>aujourd'hui ${eu(x.base, true)}${(F.reglages.base0 || {})[x.k] > x.base ? ` (habituellement ${eu(F.reglages.base0[x.k], true)})` : ''}${mo != null ? ` · dépensé en moyenne ${eu(mo, true)}` : ''}</small>${!x.ok ? '<small class="warn">Montant non reconnu</small>' : mo != null && x.v < mo * 0.7 ? '<small class="warn">Nettement sous vos dépenses habituelles : à tenir de près.</small>' : ''}${g ? `<small class="${g > 0 ? 'g' : ''}">${g > 0 ? '+' : '−'}${eu(Math.abs(g), true)} par mois</small>` : ''}</span><span class="amt"><input inputmode="decimal" data-f="objd.${x.k}" value="${esc(objD.v[x.k])}" aria-label="Nouveau budget ${esc(posteLbl(x.k))}"><b>€</b></span><button class="iconbtn" data-act="objzero" data-k="${x.k}" aria-label="Mettre ${esc(posteLbl(x.k))} à zéro">0</button></div>`; }).join('')}
 <div class="pl total"><span><b>Trouvé dans le quotidien</b></span><span class="iv">${money(trouve, '', true)}</span></div>
-${manque ? `<p class="warn small">Il manque encore <b>${eu(manque, true)}</b> par mois. Baissez d'autres postes, revoyez ce qui part tout seul (abonnements, assurances, énergie, téléphone : à comparer et renégocier), ou visez un peu moins pour commencer et montez ensuite.</p>` : '<p class="small"><b>C\'est bouclé :</b> avec ces budgets, votre objectif tient.</p>'}
+${manque ? `<p class="warn small">Il manque encore <b>${eu(manque, true)}</b> par mois. Baissez d'autres postes, revoyez ce qui part tout seul (abonnements, assurances, énergie, téléphone : à comparer et renégocier), ou visez un peu moins pour commencer et montez ensuite.</p>` : `<p class="small"><b>C'est bouclé :</b> avec ces budgets, votre objectif tient${trouve > c.ecart ? `, avec ${eu(trouve - c.ecart, true)} de marge. Ils restent libres dans votre quotidien` : ''}.</p>`}
 <div class="row"><button class="btn gr sm" data-act="objsave" ${change ? '' : 'disabled'}>Enregistrer ces budgets</button>${change ? '<button class="btn ghost sm" data-act="objreset">Annuler</button>' : ''}</div>
 ${manque ? '<div class="row"><button class="btn ghost sm" data-act="recs" data-v="sortie">Revoir ce qui part tout seul</button><button class="btn ghost sm" data-act="go" data-v="plan">Ajuster mon objectif</button></div>' : ''}</section>`;
 }
@@ -1708,6 +1715,12 @@ const ACT = {
     const a = c === 'serrer' ? 0 : x.a, par = c === 'serrer' ? 0 : x.par;
     await updateDoc(fRef(), { [`lissages.${k}`]: { choix: c, montant: a, par, rattrapage: c === 'serrer' ? [] : x.suite, d: today() }, ...(c === 'precaution' && a ? { epargne: increment(-a) } : {}) });
     flash(c === 'serrer' ? 'C\'est noté' : 'Trou lissé', c === 'serrer' ? `Votre quotidien ${deMois(k)} en tient compte.` : `${eu(a, true)} ${c === 'precaution' ? 'pris sur votre coussin' : 'mis de côté en moins'} en ${nomMois(k)}, rattrapés ensuite.`);
+  },
+  bhab: async el => {
+    const k = el.dataset.k, x = baisses().find(y => y.k === k); if (!x) return;
+    const c = objCalc(), manque = c ? Math.max(0, c.O - (c.capacite - (x.hab - x.v))) : 0;
+    await updateDoc(fRef(), { [`reglages.budgetsCat.${k}`]: x.hab, [`reglages.base0.${k}`]: deleteField() });
+    flash(`${posteLbl(k)} : ${eu(x.hab, true)}`, manque ? `Pour votre objectif d'épargne, il manque maintenant ${eu(manque, true)} par mois.` : 'Votre objectif d\'épargne tient toujours.');
   },
   objzero: el => { if (objD) objD.v[el.dataset.k] = '0'; },
   objreset: () => { objD = null; },
