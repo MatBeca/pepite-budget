@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.30.0';
+const VERSION = 'v2.30.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -193,17 +193,26 @@ function blocMois(m) {
 const quandLibres = L => !L.length ? '' : L.length <= 3 ? `en ${listeMois(L)}` : 'les mois suivants';
 const nomsTombe = T => et(T.map(t => `« ${esc(t.r.libelle)} »`));
 // Bandeau de l'accueil : ce qui tombe ce mois-ci, ce que ça change, et ce qui se passe ensuite selon le choix fait.
+// Ce qu'il reste pour le quotidien sur un mois entier (revenus − prélèvements du mois − épargne du mois).
+const quotMois = k => { const m = moisDe(k); return calcDe(m, B.addDays(m.next, -1)).budget; };
+// Prochain mois où tombe une charge trimestrielle ou annuelle, et lesquelles.
+function prochainBloc(m) {
+  for (let k = B.moisSuivant(m.start), i = 0; i < 12; i++, k = B.moisSuivant(k)) { const T = blocMois(moisDe(k)).tombe; if (T.length) return { k, T }; }
+  return null;
+}
+// Bandeau de l'accueil, en montants réels : ce qui tombe, ce qu'il reste pour le quotidien ce mois-ci et les mois suivants.
 function chargesNote(m) {
   const X = blocMois(m), L = [], Ls = lissages()[m.start], ratt = Object.entries(lissages()).find(([, x]) => x.choix !== 'serrer' && (x.rattrapage || []).includes(m.start));
   if (!X.bloc.length) return L;
-  const trou = X.total - X.moy, apres = quandLibres(X.libres);
-  if (X.tombe.length && trou > 0 && Ls) {
-    const tx = `📅 Mois chargé : ${nomsTombe(X.tombe)} ${X.tombe.length > 1 ? 'tombent' : 'tombe'} (${eu(X.total, true)}). Votre plan en prévoit ${eu(X.moy, true)} par mois : il manque ${eu(trou, true)}.`;
-    if (Ls.choix === 'serrer' || !Ls.montant) L.push(`${tx.slice(0, -1)}, pris sur votre quotidien.${apres ? ` ${cap(apres)}, sans ces charges, il aura ${eu(X.moy, true)} de plus.` : ''}`);
-    else L.push(`${tx} ${Ls.choix === 'precaution' ? `${eu(Ls.montant, true)} sont pris sur votre épargne de précaution` : `Vous mettez ${eu(Ls.montant, true)} de moins de côté`}${Ls.montant < trou ? `, votre quotidien absorbe le reste (${eu(trou - Ls.montant, true)})` : ''}. En ${listeMois(Ls.rattrapage)}, sans ces charges, ${Ls.choix === 'precaution' ? 'vous la reconstituez' : 'vous rattrapez'} : ${eu(Ls.par, true)} de plus à mettre de côté chaque mois.`);
+  const k1 = X.libres[0], apres = quandLibres(X.libres), q = quotMois(m.start), q1 = k1 ? quotMois(k1) : null;
+  if (X.tombe.length && Ls) {
+    const tx = `📅 Mois chargé : ${et(X.tombe.map(t => `« ${esc(t.r.libelle)} » (${eu(t.paye ?? t.prevu, true)})`))} ${X.tombe.length > 1 ? 'tombent' : 'tombe'} ce mois-ci.`;
+    const ensuite = k1 ? ` ${cap(apres)}, sans ces charges, il vous restera ${eu(q1, true)} par mois pour le quotidien.` : '';
+    if (Ls.choix === 'serrer' || !Ls.montant) L.push(`${tx} Il vous reste ${eu(q, true)} pour le quotidien.${ensuite}`);
+    else L.push(`${tx} ${Ls.choix === 'precaution' ? `${eu(Ls.montant, true)} pris sur votre épargne de précaution` : `${eu(Ls.montant, true)} de moins mis de côté`} : il vous reste ${eu(q, true)} pour le quotidien. En ${listeMois(Ls.rattrapage)}, ${eu(Ls.par, true)} de plus à mettre de côté chaque mois${Ls.choix === 'precaution' ? ' pour la reconstituer' : ''}.`);
   } else if (!X.tombe.length) {
-    L.push(ratt ? `📅 Pas de charge trimestrielle ce mois-ci : ${eu(X.moy, true)} de libres. ${eu(ratt[1].par, true)} vont à votre épargne pour rattraper ${nomMois(ratt[0])}, votre quotidien garde le reste.`
-      : `📅 Pas de charge trimestrielle ou annuelle ce mois-ci : les ${eu(X.moy, true)} que votre plan leur réserve chaque mois restent dans votre quotidien.`);
+    const P = prochainBloc(m);
+    L.push(`📅 Pas de charge trimestrielle ce mois-ci${P ? ` : prochaine${P.T.length > 1 ? 's' : ''} en ${nomMois(P.k)} (${et(P.T.map(t => `« ${esc(t.r.libelle)} »`))})` : ''}.${ratt ? ` ${eu(ratt[1].par, true)} de plus à mettre de côté pour rattraper ${nomMois(ratt[0])}.` : ''}`);
   }
   return L;
 }
@@ -245,12 +254,12 @@ function moisChargeCard() {
   const t = today(), cur = B.debutMois(t), nx = B.moisSuivant(cur);
   const cand = [cur, ...(B.parse(t).getDate() >= 20 ? [nx] : [])].filter(k => k >= debutSuivi() && !lissages()[k]).map(k => moisCharge(moisDe(k))).find(Boolean);
   if (!cand) return '';
-  const { m, delta, suite, choix, a, par } = cand, X = blocMois(m), nm = nomMois(m.start), q = calcDe(m, B.addDays(m.next, -1)).budget, apres = quandLibres(X.libres);
+  const { m, delta, suite, choix, a, par } = cand, X = blocMois(m), nm = nomMois(m.start), q = quotMois(m.start), apres = quandLibres(X.libres), q1 = X.libres[0] ? quotMois(X.libres[0]) : null;
   const opt = (c, titre, sous, conseil) => `<button class="opt-c" data-act="lisse" data-k="${m.start}" data-c="${c}"><b>${titre}${conseil ? ' <span class="tag">conseillé</span>' : ''}</b><small>${sous}</small></button>`;
-  return `<section class="card charge"><h3>📅 ${m.start === cur ? 'Mois chargé' : `${cap(nm)} sera chargé`}</h3><p>En ${nm}, ${X.tombe.length > 1 ? 'tombent' : 'tombe'} ${et(X.tombe.map(t => `« ${esc(t.r.libelle)} » (${eu(t.paye ?? t.prevu, true)}, le ${jo(t.d)})`))}${X.tombe.length > 1 ? `, soit ${eu(X.total, true)}` : ''}. Votre plan en prévoit ${eu(X.moy, true)} par mois : il manque <b>${eu(delta, true)}</b> en ${nm}.${apres ? ` ${cap(apres)}, sans ces charges, vous aurez ${eu(X.moy, true)} de plus chaque mois.` : ''}</p><p class="small"><b>Comment absorber ce trou ?</b></p>
-${choix === 'epargne' ? opt('epargne', 'Lisser avec mon épargne', `${eu(a, true)} de moins mis de côté en ${nm}, puis ${eu(par, true)} de plus par mois en ${listeMois(suite)}. ${a < delta ? `Votre quotidien ne baisse plus que de ${eu(delta - a, true)}.` : 'Votre quotidien reste normal.'}`, true) : ''}
-${choix === 'precaution' ? opt('precaution', 'Prendre sur mon épargne de précaution', `${eu(a, true)} pris sur votre coussin, puis ${eu(par, true)} par mois pour le reconstituer en ${listeMois(suite)}.`, true) : ''}
-${q < 0 ? '' : opt('serrer', 'Serrer mon quotidien', `${cap(nm)} : ${eu(q, true)} pour le quotidien au lieu de ${eu(q + delta, true)}.${apres ? ` ${cap(apres)} : ${eu(X.moy, true)} de plus chaque mois.` : ''}`, !choix)}${q < 0 && !choix ? '<p class="warn small">Ce mois-ci, votre quotidien ne suffit pas : revoyez ce que vous mettez de côté dans Mon plan.</p>' : ''}</section>`;
+  return `<section class="card charge"><h3>📅 ${m.start === cur ? 'Mois chargé' : `${cap(nm)} sera chargé`}</h3><p>En ${nm}, ${X.tombe.length > 1 ? 'tombent' : 'tombe'} ${et(X.tombe.map(t => `« ${esc(t.r.libelle)} » (${eu(t.paye ?? t.prevu, true)}, le ${jo(t.d)})`))}${X.tombe.length > 1 ? `, soit ${eu(X.total, true)}` : ''}. Sans rien changer, il vous reste <b>${eu(q, true)}</b> pour le quotidien en ${nm}${q1 != null ? `, puis ${eu(q1, true)} par mois ${apres}` : ''}.</p><p class="small"><b>Comment voulez-vous faire ?</b></p>
+${choix === 'epargne' ? opt('epargne', 'Lisser avec mon épargne', `${eu(a, true)} de moins mis de côté en ${nm} : ${eu(q + a, true)} pour le quotidien. Puis ${eu(par, true)} de plus par mois en ${listeMois(suite)}.`, true) : ''}
+${choix === 'precaution' ? opt('precaution', 'Prendre sur mon épargne de précaution', `${eu(a, true)} pris sur votre coussin : ${eu(q + a, true)} pour le quotidien en ${nm}. Puis ${eu(par, true)} par mois pour le reconstituer en ${listeMois(suite)}.`, true) : ''}
+${q < 0 ? '' : opt('serrer', 'Serrer mon quotidien', `${eu(q, true)} pour le quotidien en ${nm}${q1 != null ? `, ${eu(q1, true)} par mois ${apres}` : ''}.`, !choix)}${q < 0 && !choix ? '<p class="warn small">Ce mois-ci, votre quotidien ne suffit pas : revoyez ce que vous mettez de côté dans Mon plan.</p>' : ''}</section>`;
 }
 // Prélèvements réellement passés sur le compte un mois donné (une charge trimestrielle tombe d'un coup) : pour la vérification avec le compte.
 const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.occurrences(r, m.start, m.next).length * r.montant, 0);
@@ -900,7 +909,7 @@ const GUIDE = [
   { e: 'clin-doeil', p: 'point', t: 'Ce que Pépite va faire pour vous', b: `<ol class="steps"><li><b>Vous dire chaque jour où vous en êtes</b> : ce qui vous reste pour le mois, et si vous allez trop vite.</li><li><b>Mettre de côté d'abord</b> : vous décidez ce que vous épargnez, l'appli vous dit si c'est tenable et où trouver ce qui manque.</li><li><b>Voir venir les mois chargés</b> : charges trimestrielles, imprévus, rien ne vous prend par surprise.</li></ol><p class="soft small">Sans connexion à votre banque : vous gardez la main sur tout.</p>` },
   { e: 'contente', p: 'rest', t: '1. Votre plan, une fois', b: `<p>Dans <b>Mon plan</b>, de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul<br><span>−</span> votre quotidien<br><span>=</span> ce qui reste à mettre de côté</div><p>Vous décidez ensuite ce que vous mettez de côté : placements, épargne de précaution, provisions pour les vacances ou Noël. C'est votre objectif. S'il dépasse ce qui reste, <b>« Y arriver »</b> vous montre où baisser, poste par poste, jusqu'à zéro si vous le décidez.</p>` },
   { e: 'fiere', p: 'wave', t: '2. Chaque jour, dix secondes', b: `<p>Vous notez ce que vous payez vous-même avec le bouton <b>+</b>. Les prélèvements, eux, ne se notent pas : ils sont déjà dans le plan.</p><p>En retour, l'accueil vous dit <b>ce qui vous reste</b> jusqu'à la fin du mois. La barre montre ce que vous avez dépensé, le trait où vous en êtes du mois : <b>restez derrière le trait</b>.</p><p class="soft small">Pressé ? Une fois par semaine, une capture d'écran de votre banque suffit : l'appli lit les opérations pour vous.</p>` },
-  { e: 'etonnee', p: 'mouth', t: '3. Les mois chargés', b: `<p>Une charge trimestrielle de 900 € compte <b>300 € chaque mois</b> dans votre plan. Le mois où elle tombe, il manque 600 € : l'accueil vous prévient et vous choisissez comment absorber le trou.</p><div class="formula">mois de la charge : 600 € à trouver<br><span>+</span> deux mois sans : 300 € de plus chacun</div><p class="soft small">Une échéance que vous réglez vous-même apparaît dans « À cocher » le jour venu. Payée à un autre montant ? Touchez « modifier » : le calcul suit.</p>` },
+  { e: 'etonnee', p: 'mouth', t: '3. Les mois chargés', b: `<p>Une charge trimestrielle tombe un mois sur trois. Ce mois-là, il vous reste moins pour le quotidien ; les deux mois suivants, plus.</p><div class="formula">mois de la charge : quotidien − 900 €<br><span>+</span> deux mois sans : quotidien normal</div><p>L'accueil vous prévient et vous propose de lisser avec votre épargne : moins de côté ce mois-là, un peu plus les mois suivants.</p><p class="soft small">Une échéance que vous réglez vous-même apparaît dans « À cocher » le jour venu. Payée à un autre montant ? Touchez « modifier » : le calcul suit.</p>` },
   { e: 'fiere', p: 'wave', t: '4. Le 1er, le point du mois', b: `<p>En deux minutes, l'appli compare ce que vous avez dépensé à votre plan.</p><ol class="steps"><li><b>De l'argent non dépensé ?</b> Il part sur votre épargne en un geste.</li><li><b>Un budget a débordé ?</b> On le garde pour faire mieux, ou on le cale sur la réalité : c'est vous qui choisissez.</li><li><b>Votre santé financière</b> se met à jour : les feux passent au vert, un à un.</li></ol>` },
   { e: 'contente', p: 'rest', t: 'Au bout d\'un an', b: `<div class="formula">150 € trouvés dans votre quotidien<br><span>×</span> 12 mois<br><span>=</span> 1 800 € de plus mis de côté</div><p>Votre épargne de précaution se remplit et vous savez exactement où va votre argent. <b>Mes progrès</b> vous montre l'escalier et vos pépites en chemin.</p><p class="soft small">À deux ? Dans Réglages, « Foyer commun » : chacun son compte, un plan partagé, et un espace perso que l'autre ne voit pas.</p>` }
 ];
@@ -1135,7 +1144,7 @@ function planView() {
   return `${topbar()}<main class="view"><h2>Mon plan</h2>
 <section class="card plan"><h3>1. Chaque mois</h3>
 ${row('recs', 'data-v="entree"', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', `<span class="g">+${money(rev, '', true)}</span>`)}
-${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}${(() => { const t = today(), cm = { start: B.debutMois(t), next: B.moisSuivant(t) }, v = prelDuMois(cm); return v !== prel ? `<p class="soft small">Montant d'un mois moyen. En ${nomMois(t)} : ${eu(v, true)}, ${v > prel ? 'vos charges trimestrielles ou annuelles tombent' : 'sans charge trimestrielle ou annuelle'}.</p>` : ''; })()}
+${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}${(() => { const t = today(), cm = { start: B.debutMois(t), next: B.moisSuivant(t) }, v = prelDuMois(cm); return v !== prel ? `<p class="soft small">Moyenne par mois : une charge trimestrielle y compte pour un tiers, une annuelle pour un douzième. En ${nomMois(t)}, réellement : ${eu(v, true)}.</p>` : ''; })()}
 ${row('quot', '', 'Ce qui va partir au cours du mois', 'Votre quotidien : courses, carburant, sorties…', `−${money(bud, '', true)}`)}
 <div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
 ${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
