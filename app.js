@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.22.1';
+const VERSION = 'v2.22.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1770,6 +1770,8 @@ document.addEventListener('click', async e => {
   const m = e.target.closest('.mask');
   if (m && discret && !reveal) { reveal = true; clearTimeout(revealT); revealT = setTimeout(() => { reveal = false; render(); }, 8000); render(); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
+  // Un clic dans une feuille remonte jusqu'au fond : ne rien faire (sinon le rendu écrase une case à cocher avant son « change »).
+  if (el.dataset.act === 'scrim' && e.target !== el) return;
   const f = ACT[el.dataset.act]; if (!f) return;
   if (el.tagName === 'BUTTON') e.preventDefault();
   try { await f(el, e); } catch (err) { console.error(err); flash('Oups, une erreur est survenue.'); }
