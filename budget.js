@@ -517,7 +517,7 @@ export const PROFIL_BUTS = {
   transmettre: { l: 'Préparer l\'avenir de mes enfants', prio: ['epargne'] }
 };
 export const PROFIL_RYTHMES = { jour: '30 secondes par jour', semaine: 'Une fois par semaine', detail: 'J\'aime les chiffres détaillés' };
-export const profilVide = p => !p || !((p.traits || []).length || (p.buts || []).length || p.rythme);
+export const profilVide = p => !p || !(p.buts || []).length;
 export const catsProfil = p => [...new Set((p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.cats || []))];
 export const prioProfil = p => [...new Set([...(p?.buts || []).flatMap(k => PROFIL_BUTS[k]?.prio || []), ...(p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.prio || [])])];
 // Défis proposés : d'abord les postes que la personne a désignés, puis ceux où l'effort rapporte le plus.

@@ -2,7 +2,7 @@
 import { Idiomorph } from './vendor/idiomorph.esm.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, deleteDoc, getDocs, writeBatch, increment, arrayUnion, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, deleteDoc, getDocs, getDoc, writeBatch, increment, arrayUnion, arrayRemove, deleteField, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig, CONTACT } from './config.js';
 import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.26.0';
+const VERSION = 'v2.27.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -74,7 +74,26 @@ const params = new URLSearchParams(location.search);
 let pendingAdd = params.has('add'), pendingImp = params.has('partage');
 document.documentElement.dataset.theme = theme;
 
-const fid = () => user.uid;
+// Espaces : chaque compte a son espace perso (privé) et peut appartenir à un foyer commun, rejoint sur invitation.
+let espace = null, ESPACES = [], subE = null, subF = null, invitCode = params.get('invit') || ls.get('pb-invit', ''), INVIT = null;
+if (params.get('invit')) ls.set('pb-invit', params.get('invit'));
+const fid = () => espace || user.uid;
+const commun = () => ESPACES.find(e => e.membres.length > 1) || null;
+const persoId = () => ESPACES.some(e => e.id === user.uid && e.membres.length > 1) ? user.uid + '_perso' : user.uid;
+const enCommun = () => !!F && (F.membres || []).length > 1;
+const nomDe = uid => (F?.noms || {})[uid] || (uid === user?.uid ? 'Vous' : 'Votre conjoint');
+function ecouterFoyer() {
+  if (subF) subF(); subsF.forEach(f => f()); subsF = [];
+  F = null; fLoaded = false; OPS = []; RECS = []; opsOk = false; recsOk = false; ob = null;
+  subF = onSnapshot(fRef(), s => {
+    F = s.exists() ? { id: s.id, ...s.data() } : null; fLoaded = true;
+    if (F?.reglages) F.reglages.cycle = 'paie'; // champ hérité de la v1, plus utilisé
+    if (F && !subsF.length) listenFoyer();
+    if (!F) ob = ob || loadOb() || newOb();
+    afterData();
+  }, e => { console.error(e); fLoaded = true; render(); });
+}
+function changerEspace(id) { espace = id; ls.set('pb-espace-' + user.uid, id); view = 'home'; sheet = null; calcInit = false; ecouterFoyer(); render(); }
 const fRef = () => doc(db, 'foyers', fid());
 const col = n => collection(db, 'foyers', fid(), n);
 
@@ -85,20 +104,20 @@ try {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   onAuthStateChanged(auth, u => {
     user = u; authReady = true;
-    subs.forEach(f => f()); subsF.forEach(f => f()); subs = []; subsF = [];
+    subs.forEach(f => f()); subsF.forEach(f => f()); subs = []; subsF = []; if (subF) { subF(); subF = null; } ESPACES = []; espace = null;
     F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null; opsOk = false; recsOk = false;
     if (u) {
       subs.push(onSnapshot(doc(db, 'familles', u.uid), s => {
         KIDS = s.exists() ? (s.data().kids || []).map(k => ({ id: k.id, name: k.name || 'Enfant', weekly: Number(k.weekly) || 0, test: !!k.test })).filter(k => k.weekly > 0) : [];
         syncPoche(); render();
       }, () => { KIDS = []; }));
-      subs.push(onSnapshot(fRef(), s => {
-        F = s.exists() ? { id: s.id, ...s.data() } : null; fLoaded = true;
-        if (F?.reglages) F.reglages.cycle = 'paie'; // champ hérité de la v1, plus utilisé
-        if (F && !subsF.length) listenFoyer();
-        if (!F) ob = ob || loadOb() || newOb();
-        afterData();
-      }, e => { console.error(e); fLoaded = true; render(); }));
+      espace = ls.get('pb-espace-' + u.uid, '') || u.uid;
+      subs.push(onSnapshot(query(collection(db, 'foyers'), where('membres', 'array-contains', u.uid)), s => {
+        ESPACES = s.docs.map(d => ({ id: d.id, membres: d.data().membres || [], noms: d.data().noms || {} }));
+        if (espace !== u.uid && espace !== u.uid + '_perso' && !ESPACES.some(e => e.id === espace)) changerEspace(persoId()); else render();
+      }, e => console.error(e)));
+      ecouterFoyer();
+      if (invitCode) lireInvit();
     }
     render();
   });
@@ -449,8 +468,7 @@ function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (F && pendingImp && unlocked && opsOk && recsOk) { pendingImp = false; history.replaceState(null, '', location.pathname + location.hash); importPartage(); }
   if (F && F.profil && ('texte' in F.profil || 'vus' in F.profil || 'refus' in F.profil)) updateDoc(fRef(), { 'profil.texte': deleteField(), 'profil.vus': deleteField(), 'profil.refus': deleteField() }).catch(() => {});
-  if (F && avecQui() && !quiId() && !sheet && !quiDemande) { quiDemande = true; sheet = { t: 'qui', nom: '' }; }
-  if (F && !calcInit) { calcInit = true; if (F.profil?.rythme === 'detail') showCalc = true; }
+  if (F && !calcInit) { calcInit = true;  }
   if (F && opsOk && recsOk) { migrerEpargne(); migrerDefis(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
   render();
 }
@@ -479,7 +497,7 @@ function newOb() {
   return { pf: pfVide(), step: 0, paie: '', jour: '5', paie2: '', jour2: '5', ch: Object.fromEntries(CHARGES.map(c => [c.k, { on: false, m: '', j: String(c.j) }])), extra: [], rin: [], pl: [], kids: false, vc: {}, ep: '', rep: null, vir: null, ok: false, err: '' };
 }
 // Le brouillon du premier lancement est gardé sur le téléphone : une mise à jour ou un rechargement ne l'efface pas.
-const obKey = () => 'pb-ob-' + (user?.uid || '');
+const obKey = () => 'pb-ob-' + (user ? fid() : '');
 function saveOb() { if (ob && user) ls.set(obKey(), JSON.stringify({ ...ob, err: '' })); }
 function loadOb() { try { const o = JSON.parse(ls.get(obKey(), '') || 'null'); return o && o.ch ? { ...newOb(), ...o, ch: { ...newOb().ch, ...o.ch }, extra: o.extra || [], rin: o.rin || [], pl: o.pl || [], vc: o.vc || {} } : null; } catch (e) { return null; } }
 // Argent de poche repris de l'appli enfants : paie hebdomadaire de chaque enfant, ramenée au mois.
@@ -562,7 +580,7 @@ async function savePad(cat) {
       else if (old && sens === 'epargne') updateDoc(fRef(), { epargne: increment(m - (old.sens === 'epargne' ? old.montant : 0)) });
       sheet = null; flash('Modifié');
     } else {
-      const ref = await addDoc(col('operations'), { ...data, ...quiChamp(), auteur: user.uid, creeLe: Date.now(), via: padS.via });
+      const ref = await addDoc(col('operations'), { ...data, auteur: user.uid, creeLe: Date.now(), via: padS.via });
       if (sens === 'epargne') updateDoc(fRef(), { epargne: increment(m) });
       if (prov) updateDoc(fRef(), { [fondsPath(prov)]: increment(-m) });
       usage('saisies', padS.via === 'raccourci' ? { raccourci: increment(1) } : {});
@@ -628,7 +646,7 @@ ${L.map((o, i) => `<div class="impl${o.ok ? ' on' : ''}"><button class="ppc" dat
 async function impEnregistre() {
   const L = (sheet?.L || []).filter(o => o.ok); if (!L.length) return;
   const b = writeBatch(db), now = Date.now(), appris = {};
-  L.forEach((o, i) => b.set(doc(col('operations')), { ...quiChamp(), sens: o.sens, montant: o.montant, categorie: o.cat, date: o.date, note: o.libelle.slice(0, 140), provision: null, defi: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
+  L.forEach((o, i) => b.set(doc(col('operations')), { sens: o.sens, montant: o.montant, categorie: o.cat, date: o.date, note: o.libelle.slice(0, 140), provision: null, defi: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
   sheet.L.forEach(o => { const k = B.cleLibelle(o.libelle); if (k && o.cat !== o.cat0) appris[`importCats.${k}`] = o.cat; });
   if (Object.keys(appris).length) b.update(fRef(), appris);
   try { await b.commit(); sheet = null; flash(`${L.length} opération${L.length > 1 ? 's' : ''} ajoutée${L.length > 1 ? 's' : ''}`, 'Depuis votre capture'); usage('saisies', { capture: increment(L.length) }); }
@@ -649,7 +667,7 @@ async function importPartage() {
 async function confirmOcc(rid, d, montant) {
   const r = RECS.find(x => x.id === rid); if (!r) return;
   const m = montant ?? r.montant;
-  await addDoc(col('operations'), { ...quiChamp(), sens: r.sens, montant: m, categorie: r.categorie, date: d <= today() ? d : today(), note: r.libelle, recurrenceId: rid, occ: d, auteur: user.uid, creeLe: Date.now(), via: 'echeance' });
+  await addDoc(col('operations'), { sens: r.sens, montant: m, categorie: r.categorie, date: d <= today() ? d : today(), note: r.libelle, recurrenceId: rid, occ: d, auteur: user.uid, creeLe: Date.now(), via: 'echeance' });
   if (m > 0 && (B.FAMILLES[r.categorie] || {}).precaution) await updateDoc(fRef(), { epargne: increment(m) });
   if (m > 0 && r.categorie === 'provision') await updateDoc(fRef(), { [`provisions.${rid}`]: increment(m) });
   if (B.estEpargne(r)) flash(m ? `${eu(m, true)} mis de côté` : 'Noté : pas ce mois-ci', m ? 'Vous vous êtes payé en premier. Bravo.' : '');
@@ -899,7 +917,7 @@ function defiCard() {
     if (ls.get('pb-defioff-' + k, '')) return '';
     const pr = propDefis()[0];
     return `<section class="card defic"><h3>🎯 Votre défi pour ${nomMois(k)}</h3>${pr ? `<p>${(B.CATS[pr.cat] || B.CATS.divers).ic} <b>${defiLbl(pr.cat)}</b> : ${pr.mesure ? 'vous dépensez en moyenne' : 'votre budget est de'} ${eu(pr.base, true)} par mois. Défi : <b>${eu(pr.cible, true)}</b>, soit ${eu(pr.gain, true)} de gagnés.</p>` : '<p>Choisissez un poste que vous savez trop haut, et fixez-vous un objectif.</p>'}
-<p class="soft small">${pr && B.catsProfil(F.profil).includes(pr.cat) ? 'Choisi d\'après ce que vous m\'avez dit. ' : ''}Une petite marche à chaque fois : c'est comme ça que les habitudes changent.</p>
+<p class="soft small">${pr && B.catsProfil(pfActif()).includes(pr.cat) ? 'Choisi d\'après ce que vous m\'avez dit. ' : ''}Une petite marche à chaque fois : c'est comme ça que les habitudes changent.</p>
 <div class="row">${pr ? `<button class="btn gr sm" data-act="defigo" data-c="${pr.cat}">Relever le défi</button>` : ''}<button class="btn ghost sm" data-act="defis">${pr ? 'Un autre défi' : 'Choisir un défi'}</button></div><button class="link" data-act="defioff" data-k="${k}">Pas ce mois-ci</button></section>`;
   }
   return `<section class="card defic"><h3>🎯 ${L.length > 1 ? 'Mes défis' : 'Mon défi'} ${deMois(k)}</h3>${L.map(D => defiBloc(D, k)).join('')}
@@ -1032,8 +1050,9 @@ const I = {
 };
 
 function topbar() {
+  const C = commun();
   return `<header class="topbar"><div class="brand">${LOGO}</div>
-<button class="iconbtn" data-act="discret" aria-label="${discret ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${discret}">${discret ? I.eyeoff : I.eye}</button></header>`;
+<button class="iconbtn" data-act="discret" aria-label="${discret ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${discret}">${discret ? I.eyeoff : I.eye}</button></header>${C ? `<div class="espaces" role="tablist"><button data-act="espace" data-v="${C.id}" aria-pressed="${fid() === C.id}">👥 Commun</button><button data-act="espace" data-v="${persoId()}" aria-pressed="${fid() === persoId()}">🔒 Perso</button></div>` : ''}`;
 }
 function tabbar() {
   const t = (v, ic, l) => `<button data-act="go" data-v="${v}" aria-current="${view === v || (v === 'escalier' && view === 'pepites') || (v === 'home' && view === 'hist') || (v === 'plan' && (view === 'diag' || view === 'objectif')) ? 'page' : 'false'}">${ic}<span>${l}</span></button>`;
@@ -1042,7 +1061,7 @@ function tabbar() {
 const catLbl = o => o.categorie === 'ajustement' ? B.CAT_AJUST : o.sens === 'epargne' ? B.CAT_EPARGNE : o.sens === 'entree' ? (B.CATS_IN[o.categorie] || B.CATS_IN.autre) : (B.CATS[o.categorie] || B.CATS.divers);
 function opRow(o) {
   const c = catLbl(o), sign = o.sens === 'entree' ? '+' : '−';
-  return `<button class="op" data-act="editop" data-id="${o.id}"><span class="cic">${c.ic}</span><span class="opt"><b>${esc(o.note && o.recurrenceId ? o.note : c.label)}</b><small>${o.note && !o.recurrenceId ? esc(o.note) : dShort(o.date)}${o.via === 'auto' ? ' · automatique' : o.recurrenceId ? ' · régulier' : ''}${avecQui() && o.qui ? ` · ${esc(quiNom(o.qui))}` : ''}${o.defi ? ' · 🎯' : ''}${o.provision ? ` · payé avec ${o.provision === 'precaution' ? 'l\'épargne de précaution' : esc(RECS.find(r => r.id === o.provision)?.libelle || 'une provision')}` : ''}</small></span><span class="opm ${o.sens === 'entree' ? 'g' : ''}">${sign}${money(o.montant)}</span></button>`;
+  return `<button class="op" data-act="editop" data-id="${o.id}"><span class="cic">${c.ic}</span><span class="opt"><b>${esc(o.note && o.recurrenceId ? o.note : c.label)}</b><small>${o.note && !o.recurrenceId ? esc(o.note) : dShort(o.date)}${o.via === 'auto' ? ' · automatique' : o.recurrenceId ? ' · régulier' : ''}${enCommun() && o.auteur ? ` · ${esc(nomDe(o.auteur))}` : ''}${o.defi ? ' · 🎯' : ''}${o.provision ? ` · payé avec ${o.provision === 'precaution' ? 'l\'épargne de précaution' : esc(RECS.find(r => r.id === o.provision)?.libelle || 'une provision')}` : ''}</small></span><span class="opm ${o.sens === 'entree' ? 'g' : ''}">${sign}${money(o.montant)}</span></button>`;
 }
 
 function rythme(c) {
@@ -1251,12 +1270,12 @@ function histView() {
 <dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : '—'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
   }
   const q = filt.q.trim().toLowerCase();
-  const list = OPS.filter(o => o.via !== 'auto' && (!filt.qui || o.qui === filt.qui) && (filt.env === 'tout' || o.sens === filt.env || (filt.env === 'epargne' && o.categorie === 'placement')) && (!q || (o.note || '').toLowerCase().includes(q) || catLbl(o).label.toLowerCase().includes(q)));
+  const list = OPS.filter(o => o.via !== 'auto' && (!filt.qui || o.auteur === filt.qui) && (filt.env === 'tout' || o.sens === filt.env || (filt.env === 'epargne' && o.categorie === 'placement')) && (!q || (o.note || '').toLowerCase().includes(q) || catLbl(o).label.toLowerCase().includes(q)));
   const byDay = {};
   list.slice(0, 400).forEach(o => (byDay[o.date] = byDay[o.date] || []).push(o));
   const pills = [['tout', 'Tout'], ['sortie', 'Dépenses'], ['entree', 'Rentrées'], ['epargne', 'Épargne']].map(([k, l]) => `<button class="pill" data-act="fenv" data-v="${k}" aria-pressed="${filt.env === k}">${l}</button>`).join('');
   return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}
-${impInput('📷 Importer une capture de ma banque', 'impbtn')}<input class="search" type="search" placeholder="Rechercher une note ou une catégorie" data-f="q" value="${esc(filt.q)}"><div class="pills">${pills}</div>${avecQui() ? `<div class="pills">${[['', 'Tout le monde'], ...personnes().map(p => [p.id, p.nom])].map(([k, l]) => `<button class="pill" data-act="fqui" data-v="${k}" aria-pressed="${filt.qui === k}">${esc(l)}</button>`).join('')}</div>` : ''}
+${impInput('📷 Importer une capture de ma banque', 'impbtn')}<input class="search" type="search" placeholder="Rechercher une note ou une catégorie" data-f="q" value="${esc(filt.q)}"><div class="pills">${pills}</div>${enCommun() ? `<div class="pills">${[['', 'Tout le monde'], ...F.membres.map(u => [u, nomDe(u)])].map(([k, l]) => `<button class="pill" data-act="fqui" data-v="${k}" aria-pressed="${filt.qui === k}">${esc(l)}</button>`).join('')}</div>` : ''}
 ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, ops]) => { const tot = ops.reduce((x, o) => x + (o.sens === 'entree' ? o.montant : -o.montant), 0); return `<section class="day"><header><b>${dLong(d)}</b><span>${tot >= 0 ? '+' : '−'}${money(Math.abs(tot))}</span></header>${ops.map(opRow).join('')}</section>`; }).join('') : '<p class="soft nothing">Aucune opération.</p>'}
 </main>${tabbar()}`;
 }
@@ -1292,8 +1311,8 @@ function reglagesView() {
   return `${topbar()}<main class="view"><h2>Réglages</h2>
 <p class="soft small">Vos revenus, prélèvements, budgets et objectif d'épargne se règlent dans <button class="link" data-act="go" data-v="plan">Mon plan</button>.</p>
 <h4>Mon budget</h4>
-${it('profil', 'Mon profil', B.profilVide(F.profil) ? 'Ce qui vous ressemble, ce que vous aimeriez' : [...(F.profil.traits || []), ...(F.profil.buts || [])].slice(0, 2).map(pfLbl).join(', ') || 'Renseigné')}
-${it('qui', 'Qui utilise l\'appli', avecQui() ? `${personnes().map(p => esc(p.nom)).join(', ')}${quiId() ? ` · ce téléphone : ${esc(quiNom(quiId()))}` : ''}` : 'À deux sur le même compte ? Voyez qui a noté quoi')}
+${it('profil', 'Mes objectifs', (F.profil?.buts || []).length ? F.profil.buts.map(pfLbl).join(', ') : 'Ce que vous aimeriez')}
+${it('foyer', 'Foyer commun', enCommun() ? F.membres.map(u => esc(nomDe(u))).join(', ') : 'À deux, chacun son compte : partager un foyer')}
 ${it('paie', 'Jour de paie', `Le ${R.jourPaie} du mois`)}
 ${it('mois', 'Taille de mon coussin', `${R.moisCoussin || 3} mois de dépenses essentielles`)}
 <h4>Sur ce téléphone</h4>
@@ -1331,7 +1350,7 @@ ${up ? '' : '<button class="link" type="button" data-act="reset">Mot de passe ou
 
 function obView() {
   const s = ob.step, { rev, fixes } = obNums();
-  const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>${s < 3 ? 'Mon foyer' : s === 3 ? 'Mon épargne' : s === 4 ? 'Mon profil' : 'Mon plan'} · étape ${s + 1} sur 7</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
+  const head = (t, p) => `<div class="obh">${MASCOT('clin-doeil', 'ob', 'point', 'wide')}<div><small>${s < 3 ? (commun() ? 'Mon espace perso' : 'Mon foyer') : s === 3 ? 'Mon épargne' : s === 4 ? 'Mes objectifs' : 'Mon plan'} · étape ${s + 1} sur 7</small><h2>${t}</h2><p class="soft">${p}</p></div></div><div class="dots">${[0, 1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div>`;
   if (KIDS?.length && !ob.pocheAuto) { ob.pocheAuto = true; ob.kids = true; ob.ch.poche.on = true; ob.ch.poche.j = ob.jour; }
   const chLine = c => { const v = ob.ch[c.k];
     if (c.k === 'poche' && KIDS?.length) return `<div class="ch on"><label class="chk"><input type="checkbox" data-f="ob.ch.poche.on" ${v.on ? 'checked' : ''}><span>Argent de poche : <b>${eu(pocheMois())}</b> par mois</span></label>${v.on ? `<p class="soft small lien">Repris de C'est Pépite. Le montant se mettra à jour tout seul si vous changez une paie. Décochez un enfant pour l'exclure du calcul.</p><div class="lien">${kidsChecks('obpx')}</div><div class="chr"><label class="sm">Versé le<select data-f="ob.ch.poche.j">${Array.from({ length: 31 }, (_, i) => `<option ${String(i + 1) === v.j ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>` : ''}</div>`;
@@ -1369,7 +1388,7 @@ ${ob.ch.logement?.on ? `<div class="card"><h3>Votre logement</h3><p class="soft 
 <p class="soft small">Mis de côté : ${eu(tot, true)} par mois · encore libre : ${eu(resteO - tot, true)}. Rien pour l'instant ? Passez cette étape : le diagnostic vous dira par où commencer.</p></div>
 <div class="card"><label>Épargne de précaution déjà disponible${amt('ep', ob.ep)}</label><p class="soft small">Livrets et comptes que vous pourriez utiliser en cas d'imprévu. Un montant global suffit. Sans l'épargne de vos enfants : elle leur appartient.</p></div>`;
   }
-  if (s === 4) body = head('Parlez-moi de vous', 'Une minute pour que Pépite vous accompagne vraiment : votre accompagnement et vos priorités partiront de là. Rien n\'est obligatoire.') + profilForm(ob.pf);
+  if (s === 4) body = head('Ce que vous aimeriez', 'Un ou deux objectifs, en un geste. Rien n\'est obligatoire.') + profilForm(ob.pf);
   if (s === 5) {
     body = head('Votre diagnostic', 'Voici comment se répartit votre budget, comparé aux repères qu\'utilisent banques et conseillers, et ce qu\'il faudrait travailler en premier.') + obDiagHTML(obAvisData());
   }
@@ -1386,7 +1405,7 @@ function objCalc() {
   const bc = F.reglages.budgetsCat || {}, moy = moyennes();
   const quot = VIECATS.reduce((x, k) => x + (bc[k] || 0), 0);
   const b0 = F.reglages.base0 || {}, postes = B.DEFI_CATS.filter(cat => bc[cat]).map(cat => ({ cat, base: bc[cat], base0: b0[cat] }));
-  const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois(), quot, postes, prefere: B.catsProfil(F.profil) });
+  const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois(), quot, postes, prefere: B.catsProfil(pfActif()) });
   return { ...r, O, quot, moy, prov: lignesProv().reduce((x, l) => x + B.mensuel(l), 0) };
 }
 // Mis de côté un mois donné : lignes d'épargne faites, plus l'épargne notée à la main.
@@ -1405,7 +1424,7 @@ function objView() {
   return `${topbar()}<main class="view">${back}<h2>Y arriver</h2>
 <section class="hero"><div class="say">${MASCOT(c.ecart ? (c.manque ? 'inquiete' : 'clin-doeil') : 'fiere', 'hm', c.ecart ? 'point' : 'wave')}<p>${msg}</p></div></section>
 <section class="card"><h3>Le calcul</h3><dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(B.revenusMensuels(RECS), '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(prelMois(), '', true)}</dd></div><div><dt>Votre quotidien<small>vos budgets, poste par poste</small></dt><dd>−${money(c.quot, '', true)}</dd></div><div class="tot"><dt>Ce qu'il reste</dt><dd class="${libre < 0 ? 'neg' : ''}">${money(libre, '', true)}</dd></div><div><dt>Ce que vous voulez mettre de côté<small>${c.prov ? `dont ${eu(c.prov, true)} de provisions` : 'placements et épargne de précaution'}</small></dt><dd>${money(c.O, '', true)}</dd></div>${c.ecart ? `<div class="tot"><dt>À trouver chaque mois</dt><dd class="neg">${money(c.ecart, '', true)}</dd></div>` : ''}</dl></section>
-${c.ecart ? `<section class="card"><h3>Où trouver ${eu(c.ecart, true)}</h3>${c.pistes.length ? `<p class="soft small">En baissant vos budgets poste par poste${B.catsProfil(F.profil).length ? ', en commençant par ce que vous m\'avez désigné' : ''}${DEFIS ? '. Chaque baisse devient un défi du mois : c\'est lui qui vous aide à la tenir.' : '.'}</p>
+${c.ecart ? `<section class="card"><h3>Où trouver ${eu(c.ecart, true)}</h3>${c.pistes.length ? `<p class="soft small">En baissant vos budgets poste par poste${B.catsProfil(pfActif()).length ? ', en commençant par ce que vous m\'avez désigné' : ''}${DEFIS ? '. Chaque baisse devient un défi du mois : c\'est lui qui vous aide à la tenir.' : '.'}</p>
 ${c.pistes.map(p => { const C = B.CATS[p.cat], mo = c.moy?.[p.cat]; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${defiLbl(p.cat)}</b><small>budget ${eu(p.base, true)} → ${eu(p.cible, true)}${mo != null ? ` · vous dépensez en moyenne ${eu(mo, true)}` : ''}${D.some(x => x.type === 'cat' && x.cat === p.cat) ? ' · défi en cours' : ''}</small></span><b class="g">+${eu(p.gain, true)}</b></div>`; }).join('')}
 <div class="pl total"><span><b>Trouvé dans le quotidien</b></span><span class="iv">${money(c.trouve, '', true)}</span></div>
 <div class="row"><button class="btn gr sm" data-act="objdefis">${DEFIS ? 'Baisser ces budgets et lancer les défis' : 'Baisser ces budgets'}</button></div>${DEFIS && c.pistes.filter(p => !D.some(x => x.type === 'cat' && x.cat === p.cat)).length > place ? '<p class="soft small">Trois défis au plus à la fois : les budgets baissent tous, les défis suivants attendront le mois prochain.</p>' : ''}` : (c.quot ? '<p class="soft small">Vos budgets du quotidien sont déjà baissés autant que raisonnable : tenez vos défis, et cherchez le reste ci-dessous.</p>' : '<p class="soft small">Renseignez vos budgets du quotidien dans Mon plan : Pépite pourra chercher poste par poste.</p>')}
@@ -1414,45 +1433,62 @@ ${c.manque ? `<p class="warn small">Même ainsi, il manque <b>${eu(c.manque, tru
 </main>${tabbar()}`;
 }
 
-/* ---------- qui a noté quoi : un même compte (même e-mail), plusieurs personnes, chaque téléphone sait qui l'utilise ---------- */
-const personnes = () => F?.personnes || [];
-const quiKey = () => 'pb-qui-' + (user?.uid || '');
-const quiId = () => { const v = ls.get(quiKey(), ''); return personnes().some(p => p.id === v) ? v : null; };
-const quiNom = id => personnes().find(p => p.id === id)?.nom || '';
-const avecQui = () => personnes().length > 1;
-const quiChamp = () => avecQui() && quiId() ? { qui: quiId() } : {};
-function quiSheet() {
-  const P = personnes(), moi = quiId();
-  return simpleSheet('Qui utilise l\'appli ?', `<p class="soft">Avec le même e-mail sur deux téléphones, vous partagez le même foyer : même plan, mêmes dépenses. Indiquez qui vous êtes sur ce téléphone : chaque dépense portera le prénom de qui l'a notée.</p>
-${P.map(p => `<div class="ppl"><button class="pill" data-act="quimoi" data-v="${p.id}" aria-pressed="${moi === p.id}">${moi === p.id ? '📱 ' : ''}${esc(p.nom)}</button><span></span><button class="link" data-act="quidel" data-v="${p.id}">${arm === 'quidel' + p.id ? 'Confirmer' : 'Retirer'}</button></div>`).join('')}
-<label>Ajouter une personne<input data-f="sheet.nom" maxlength="20" placeholder="Prénom" value="${esc(sheet.nom || '')}"></label><div class="row"><button class="btn ghost sm" data-act="quiadd">Ajouter</button></div>
-${P.length ? `<p class="soft small">${moi ? `Sur ce téléphone : <b>${esc(quiNom(moi))}</b>. Touchez un prénom pour changer.` : 'Touchez votre prénom.'}</p>` : ''}`,
-    '<div class="row"><button class="btn sm" data-act="close">Terminé</button></div>');
-}
-// Ce que chacun a dépensé ce mois-ci (dépenses notées seulement).
+/* ---------- foyer commun : chacun son compte, un foyer partagé sur invitation, l'espace perso reste privé ---------- */
+// Ce que chacun a dépensé ce mois-ci dans le foyer commun (dépenses notées seulement).
 function quiLigne(c) {
-  if (!avecQui()) return '';
-  const t = {}; for (const o of OPS) if (o.qui && o.sens === 'sortie' && B.estNotee(o) && o.date >= c.start && o.date < c.next) t[o.qui] = (t[o.qui] || 0) + o.montant;
-  const L = personnes().filter(p => t[p.id]); return L.length ? `<p class="small qui">👥 ${L.map(p => `${esc(p.nom)} : <b>${eu(t[p.id], true)}</b>`).join(' · ')}</p>` : '';
+  if (!enCommun()) return '';
+  const t = {}; for (const o of OPS) if (o.auteur && o.sens === 'sortie' && B.estNotee(o) && o.date >= c.start && o.date < c.next) t[o.auteur] = (t[o.auteur] || 0) + o.montant;
+  const L = F.membres.filter(u => t[u]); return L.length ? `<p class="small qui">👥 ${L.map(u => `${esc(nomDe(u))} : <b>${eu(t[u], true)}</b>`).join(' · ')}</p>` : '';
 }
+const codeInvit = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(8)); return [...r].map(x => A[x % A.length]).join(''); };
+const lienInvit = c => `${location.origin}${location.pathname}?invit=${c}`;
+async function lireInvit() {
+  try {
+    const s = await getDoc(doc(db, 'invitations', invitCode.toUpperCase()));
+    const v = s.exists() ? s.data() : null;
+    INVIT = v && v.exp > Date.now() ? { ...v, code: invitCode.toUpperCase() } : { invalide: true };
+    if (INVIT.foyer && ESPACES.some(e => e.id === INVIT.foyer)) { INVIT = null; ls.set('pb-invit', ''); invitCode = ''; }
+  } catch (e) { console.error(e); INVIT = { invalide: true }; }
+  if (INVIT) sheet = { t: 'rejoindre', nom: '' };
+  render();
+}
+function rejoindreSheet() {
+  const I2 = INVIT || {};
+  if (I2.invalide) return simpleSheet('Invitation', '<p>Ce code n\'est plus valable : une invitation dure 48 heures. Demandez-en une nouvelle.</p>', '<div class="row"><button class="btn sm" data-act="invitoff">Fermer</button></div>');
+  return simpleSheet(`Rejoindre le foyer de ${esc(I2.nom || 'votre conjoint')}`, `<p>Vous partagerez le plan du foyer et ses dépenses communes. Votre espace perso reste privé : personne d'autre ne le voit.</p><label>Votre prénom<input data-f="sheet.nom" maxlength="20" value="${esc(sheet.nom || '')}" placeholder="Prénom"></label>${sheet.err ? `<p class="err">${sheet.err}</p>` : ''}`,
+    '<div class="row"><button class="btn ghost sm" data-act="invitoff">Pas maintenant</button><button class="btn sm" data-act="rejoindre">Rejoindre</button></div>');
+}
+function foyerSheet() {
+  const moi = user.uid, C = enCommun(), proprio = F && F.id === moi;
+  if (C) return simpleSheet('Foyer commun', `<p class="soft">Le plan et les dépenses de cet espace sont partagés. Chacun garde son espace perso, que personne d'autre ne voit.</p>
+${F.membres.map(u => `<div class="ppl"><span class="ppc">${u === F.id ? '★' : ''}</span><span><b>${esc(nomDe(u))}${u === moi ? ' (vous)' : ''}</b>${u === F.id ? '<small>a créé le foyer</small>' : ''}</span>${proprio && u !== moi ? `<button class="link" data-act="retirer" data-v="${u}">${arm === 'retirer' + u ? 'Confirmer' : 'Retirer'}</button>` : ''}</div>`).join('')}
+<label>Votre prénom<input data-f="sheet.nom" maxlength="20" value="${esc(sheet.nom ?? (F.noms || {})[moi] ?? '')}"></label><div class="row"><button class="btn ghost sm" data-act="monnom">Enregistrer mon prénom</button></div>
+${sheet.code ? invitBloc(sheet.code) : F.membres.length < 6 ? '<div class="row"><button class="btn ghost sm" data-act="inviter">Inviter une autre personne</button></div>' : ''}
+${!proprio ? `<div class="row"><button class="btn ghost sm danger" data-act="quitter">${arm === 'quitter' ? 'Confirmer : quitter le foyer commun' : 'Quitter le foyer commun'}</button></div>` : ''}`);
+  return simpleSheet('Foyer commun', `<p>À deux, chacun son compte : partagez un foyer commun (le plan du ménage et ses dépenses), et gardez chacun un espace perso que l'autre ne voit pas.</p>
+<label>Votre prénom<input data-f="sheet.nom" maxlength="20" value="${esc(sheet.nom ?? (F?.noms || {})[moi] ?? '')}" placeholder="Prénom"></label>
+${sheet.code ? invitBloc(sheet.code) : `<div class="row"><button class="btn sm" data-act="inviter">Créer une invitation</button></div><p class="soft small">Cet espace deviendra le foyer commun, avec ce qu'il contient déjà. Votre conjoint crée son propre compte, puis entre le code.</p>`}
+<h4>Vous avez reçu un code ?</h4><label>Code d'invitation<input data-f="sheet.code2" maxlength="8" style="text-transform:uppercase" value="${esc(sheet.code2 || '')}" placeholder="ABCD2345"></label><div class="row"><button class="btn ghost sm" data-act="saisircode">Rejoindre</button></div>${sheet.err ? `<p class="err">${sheet.err}</p>` : ''}`);
+}
+const invitBloc = c => `<div class="invit"><p class="small">Code à donner à votre conjoint, valable 48 heures :</p><p class="code">${c}</p><div class="row"><button class="btn sm" data-act="partager" data-v="${c}">Envoyer le lien</button></div><p class="soft small">Il ou elle crée son compte avec son propre e-mail, puis ouvre le lien ou entre le code dans Réglages, « Foyer commun ».</p></div>`;
 
 /* ---------- mon profil : ce que la personne dit d'elle, et l'accompagnement qui en découle ---------- */
+// Seuls les objectifs comptent désormais ; les anciennes cases « ce qui vous ressemble » sont ignorées.
+const pfActif = () => ({ buts: F?.profil?.buts || [] });
 const pfVide = () => ({ traits: [], buts: [], rythme: '' });
 const pfDe = p => ({ traits: [...(p?.traits || [])], buts: [...(p?.buts || [])], rythme: p?.rythme || '' });
-const pfPropre = (P, now) => ({ traits: P.traits.filter(k => B.PROFIL_TRAITS[k]), buts: P.buts.filter(k => B.PROFIL_BUTS[k]).slice(0, 2), rythme: B.PROFIL_RYTHMES[P.rythme] ? P.rythme : '', maj: now });
+const pfPropre = (P, now) => ({ buts: P.buts.filter(k => B.PROFIL_BUTS[k]).slice(0, 2), maj: now });
 const pfCur = () => ob ? ob.pf : sheet?.t === 'profil' ? sheet.pf : null;
-const prioBoost = () => B.prioProfil(F ? F.profil : ob?.pf);
-const propDefis = () => B.trierDefis(B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3)), F.profil);
+const prioBoost = () => B.prioProfil(F ? pfActif() : { buts: ob?.pf?.buts || [] });
+const propDefis = () => B.trierDefis(B.proposeDefis(OPS, F.reglages.budgetsCat || {}, moisComplets(3)), pfActif());
 const pfLbl = k => (B.PROFIL_TRAITS[k] || B.PROFIL_BUTS[k] || {}).l || k;
 function profilForm(P) {
   const pill = (act, k, on, l) => `<button class="pill" data-act="${act}" data-k="${k}" aria-pressed="${on}">${l}</button>`;
-  return `<div class="card pf"><h3>Ce qui vous ressemble</h3><p class="soft small">Cochez tout ce qui vous parle.</p><div class="pills">${Object.entries(B.PROFIL_TRAITS).map(([k, t]) => pill('pftrait', k, P.traits.includes(k), t.l)).join('')}</div></div>
-<div class="card pf"><h3>Ce que vous aimeriez</h3><p class="soft small">Un ou deux objectifs : au-delà, on s'éparpille.</p><div class="pills">${Object.entries(B.PROFIL_BUTS).map(([k, t]) => pill('pfbut', k, P.buts.includes(k), t.l)).join('')}</div></div>
-<div class="card pf"><h3>Votre rythme</h3><div class="pills">${Object.entries(B.PROFIL_RYTHMES).map(([k, l]) => pill('pfryt', k, P.rythme === k, l)).join('')}</div></div>
+  return `<div class="card pf"><h3>Ce que vous aimeriez</h3><p class="soft small">Un ou deux objectifs : ils font passer devant les priorités qui comptent pour vous.</p><div class="pills">${Object.entries(B.PROFIL_BUTS).map(([k, t]) => pill('pfbut', k, P.buts.includes(k), t.l)).join('')}</div></div>
 <p class="soft small">Vos réponses restent dans votre compte et servent seulement à adapter votre accompagnement et vos priorités. Vous pouvez les modifier ou les effacer dans Réglages.</p>`;
 }
 function profilSheet() {
-  return simpleSheet('Mon profil', `<p class="soft">Ce qui vous ressemble et ce que vous aimeriez : Pépite s'en sert pour votre accompagnement et l'ordre de vos priorités.</p>${profilForm(sheet.pf)}`,
+  return simpleSheet('Mes objectifs', `<p class="soft">Ce que vous aimeriez : Pépite s'en sert pour l'ordre de vos priorités et votre accompagnement.</p>${profilForm(sheet.pf)}`,
     `<div class="row">${F.profil ? `<button class="btn ghost sm" data-act="pfclear">${arm === 'pfclear' ? 'Confirmer l\'effacement' : 'Tout effacer'}</button>` : ''}<button class="btn sm" data-act="pfsave">Enregistrer</button></div>`);
 }
 // Astuces propres au profil, en tête de liste du poste concerné (« * » : tous les postes).
@@ -1496,9 +1532,9 @@ function actionsProfil(P) {
 }
 const RDV = { jour: 'Votre rendez-vous : 30 secondes le soir pour noter la journée.', semaine: 'Votre rendez-vous : le dimanche, une capture de votre banque et le tour de vos défis.', detail: 'Votre rendez-vous : le détail poste par poste, plus bas, chaque semaine.' };
 function accompCard() {
-  const P = F.profil;
-  if (B.profilVide(P)) return ls.get('pb-pfoff', '') > today() ? '' : `<section class="card accomp"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p><b>Parlez-moi de vous</b><br>Une minute : ce qui vous ressemble, ce que vous aimeriez. Vos défis, vos astuces et vos priorités partiront de là.</p></div><div class="row"><button class="btn sm" data-act="profil">C'est parti</button><button class="btn ghost sm" data-act="pfoff">Plus tard</button></div></section>`;
-  const A = actionsProfil(P), tags = [...(P.traits || []), ...(P.buts || [])].slice(0, 4);
+  const P = pfActif();
+  if (B.profilVide(P)) return ls.get('pb-pfoff', '') > today() ? '' : `<section class="card accomp"><div class="say">${MASCOT('clin-doeil', 'hm', 'point')}<p><b>Vos objectifs</b><br>En un geste : ce que vous aimeriez. Vos priorités partiront de là.</p></div><div class="row"><button class="btn sm" data-act="profil">C'est parti</button><button class="btn ghost sm" data-act="pfoff">Plus tard</button></div></section>`;
+  const A = actionsProfil(P), tags = (P.buts || []).slice(0, 2);
   return `<section class="card accomp"><h3>Mon accompagnement</h3>${tags.length ? `<p class="soft small">Vous m'avez dit : ${tags.map(k => `<span class="tag">${pfLbl(k)}</span>`).join(' ')}</p>` : ''}
 ${A.map((a, i) => `<div class="ppl"><span class="ppc">${i + 1}</span><span><b>${a.t}</b><small>${a.s}</small></span>${a.b || ''}</div>`).join('') || '<p class="soft">Rien d\'urgent : continuez à noter, le point du mois vous dira où en sont vos efforts.</p>'}
 ${P.rythme ? `<p class="soft small">${RDV[P.rythme]}</p>` : ''}<button class="link" data-act="profil">Modifier mon profil</button></section>`;
@@ -1637,7 +1673,8 @@ function sheetView() {
   else if (t === 'profil') h = profilSheet();
   else if (t === 'solde') h = soldeSheet();
   else if (t === 'geste') h = gesteSheet();
-  else if (t === 'qui') h = quiSheet();
+  else if (t === 'foyer') h = foyerSheet();
+  else if (t === 'rejoindre') h = rejoindreSheet();
   else if (t === 'bravo') h = bravoSheet();
   else if (t === 'mondefi') h = monDefiSheet();
   else if (t === 'fiche') h = ficheSheet();
@@ -1671,7 +1708,7 @@ function render() {
   else if (!user) h = loginView() + sheetView();
   else if (!unlocked) h = lockView();
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
-  else if (!F) h = ob ? obView() + sheetView() : `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
+  else if (!F) h = ob ? obView() + (commun() ? `<button class="link backc" data-act="espace" data-v="${commun().id}">‹ Revenir au foyer commun</button>` : '') + sheetView() : `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
   else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView }[view] || homeView)() + sheetView();
   if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
@@ -1812,10 +1849,29 @@ const ACT = {
   defis: () => { sheet = { t: 'defis' }; },
   astuces: el => { sheet = { t: 'astuces', d: el.dataset.d }; },
   fqui: el => { filt.qui = el.dataset.v; },
-  qui: () => { sheet = { t: 'qui', nom: '' }; },
-  quimoi: el => { ls.set(quiKey(), el.dataset.v); },
-  quiadd: async () => { const nom = (sheet.nom || '').trim().slice(0, 20); if (!nom) return; const id = 'p' + Date.now().toString(36); const L = [...personnes(), { id, nom }]; await updateDoc(fRef(), { personnes: L }); if (!quiId()) ls.set(quiKey(), id); sheet.nom = ''; },
-  quidel: async el => { const id = el.dataset.v; if (arm !== 'quidel' + id) { arm = 'quidel' + id; return; } arm = null; await updateDoc(fRef(), { personnes: personnes().filter(p => p.id !== id) }); },
+  espace: el => { if (el.dataset.v !== fid()) changerEspace(el.dataset.v); },
+  foyer: () => { sheet = { t: 'foyer', nom: null }; },
+  inviter: async () => {
+    const nom = (sheet.nom ?? (F.noms || {})[user.uid] ?? '').trim().slice(0, 20); if (!nom) { sheet.err = 'Indiquez votre prénom : votre conjoint saura que l\'invitation vient de vous.'; return; }
+    const c = codeInvit(); sheet.err = '';
+    await setDoc(doc(db, 'invitations', c), { foyer: fid(), par: user.uid, nom, exp: Date.now() + 48 * 3600000 });
+    await updateDoc(fRef(), { [`noms.${user.uid}`]: nom }); sheet.code = c;
+  },
+  partager: async el => { const c = el.dataset.v, txt = `Rejoignez notre foyer sur C'est Pépite Épargne. Créez votre compte, puis utilisez ce code : ${c} (valable 48 heures).`; try { if (navigator.share) await navigator.share({ title: 'C\'est Pépite Épargne', text: txt, url: lienInvit(c) }); else { await navigator.clipboard.writeText(`${txt} ${lienInvit(c)}`); flash('Lien copié'); } } catch (e) { /* partage annulé */ } },
+  saisircode: () => { const c = (sheet.code2 || '').trim().toUpperCase(); if (c.length < 6) { sheet.err = 'Le code fait 8 caractères.'; return; } invitCode = c; ls.set('pb-invit', c); sheet = null; lireInvit(); },
+  rejoindre: async () => {
+    const nom = (sheet.nom || '').trim().slice(0, 20); if (!nom) { sheet.err = 'Indiquez votre prénom.'; return; }
+    const v = INVIT; if (!v?.foyer) return;
+    try {
+      await updateDoc(doc(db, 'foyers', v.foyer), { membres: arrayUnion(user.uid), invit: v.code, [`noms.${user.uid}`]: nom });
+      deleteDoc(doc(db, 'invitations', v.code)).catch(() => {});
+      INVIT = null; invitCode = ''; ls.set('pb-invit', ''); sheet = null; changerEspace(v.foyer); flash('Bienvenue dans le foyer commun', 'Votre espace perso reste privé.');
+    } catch (e) { console.error(e); sheet.err = 'Impossible de rejoindre : le code a peut-être expiré.'; }
+  },
+  invitoff: () => { INVIT = null; invitCode = ''; ls.set('pb-invit', ''); sheet = null; },
+  monnom: async () => { const nom = (sheet.nom || '').trim().slice(0, 20); if (!nom) return; await updateDoc(fRef(), { [`noms.${user.uid}`]: nom }); flash('Prénom enregistré'); },
+  retirer: async el => { const u = el.dataset.v; if (arm !== 'retirer' + u) { arm = 'retirer' + u; return; } arm = null; await updateDoc(fRef(), { membres: arrayRemove(u), [`noms.${u}`]: deleteField() }); flash('Retiré du foyer commun'); },
+  quitter: async () => { if (arm !== 'quitter') { arm = 'quitter'; return; } arm = null; await updateDoc(fRef(), { membres: arrayRemove(user.uid), [`noms.${user.uid}`]: deleteField() }); sheet = null; changerEspace(persoId()); flash('Vous avez quitté le foyer commun', 'Votre espace perso est intact.'); },
   focusall: () => { focusAll = !focusAll; },
   quotall: () => { quotAll = !quotAll; },
   dplie: el => { const d = el.dataset.d; dOuv.has(d) ? dOuv.delete(d) : dOuv.add(d); },
@@ -1886,7 +1942,7 @@ const ACT = {
   avis: () => { sheet = { t: 'avis', v: '' }; },
   avissend: async () => { const t = (sheet.v || '').trim(); if (!t) return; try { await addDoc(collection(db, 'avis'), { uid: user.uid, text: t.slice(0, 2000), app: 'budget', v: VERSION, date: Date.now() }); sheet = null; flash('Merci !', 'Votre avis a bien été envoyé.'); } catch (e) { flash('Envoi impossible'); } },
   csv: () => exportCSV(),
-  wipe: async () => { if (arm !== 'wipe') { arm = 'wipe'; return; } arm = null; try { await wipe(); flash('Données budget supprimées'); } catch (e) { console.error(e); flash('Suppression impossible'); } },
+  wipe: async () => { if (enCommun()) return flash('Foyer commun', F.id === user.uid ? 'Retirez d\'abord les autres membres (Réglages, « Foyer commun »).' : 'Quittez d\'abord le foyer commun.'); if (arm !== 'wipe') { arm = 'wipe'; return; } arm = null; try { await wipe(); flash('Données budget supprimées'); } catch (e) { console.error(e); flash('Suppression impossible'); } },
   pin: () => { sheet = { t: 'pin', v: '' }; },
   pinsave: async () => { if (pinHash) { pinHash = ''; ls.set('pb-pin', ''); sheet = null; return flash('Code retiré'); } if (!/^\d{4}$/.test(sheet.v || '')) return flash('4 chiffres, s\'il vous plaît'); pinHash = await sha(sheet.v); ls.set('pb-pin', pinHash); sheet = null; flash('Code activé'); },
   pinkey: async el => { const k = el.dataset.k; pinErr = false; pinBuf = k === 'del' ? pinBuf.slice(0, -1) : (pinBuf + k).slice(0, 4); if (pinBuf.length === 4) { if (await sha(pinBuf) === pinHash) { unlocked = true; afterData(); } else { pinErr = true; } pinBuf = ''; } }

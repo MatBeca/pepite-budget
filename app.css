@@ -391,3 +391,8 @@ details.card summary{font-weight:700;cursor:pointer}
 .aj{background:light-dark(#fff6e0,#2c2840);border-radius:10px;padding:6px 8px;margin:0 0 6px}
 .sfmini{display:flex;align-items:center;gap:8px;margin:2px auto 8px;padding:6px 10px;border-radius:999px;border:0;background:light-dark(#fff,#2a2745);font:inherit;font-size:13px;color:var(--soft);cursor:pointer}.sfmini .dots{display:inline-flex;gap:3px}.sfmini .dots i{width:9px;height:9px;border-radius:50%;background:var(--grow)}.sfmini .dots i.orange{background:#F5A623}.sfmini .dots i.rouge{background:var(--red,#d64545)}.sfmini svg{width:14px;height:14px}
 .link.more{display:block;margin:0 auto 12px}.link.dmore{display:block;margin:6px 0 0;font-size:14px}
+/* espaces commun / perso */
+.espaces{display:flex;gap:6px;justify-content:center;margin:-4px auto 8px;padding:4px;border-radius:999px;background:light-dark(#fff,#2a2745);width:fit-content;box-shadow:0 1px 0 var(--line)}
+.espaces button{border:0;background:none;font:inherit;font-weight:800;font-size:14px;padding:6px 14px;border-radius:999px;color:var(--soft);cursor:pointer}.espaces button[aria-pressed="true"]{background:var(--blue);color:#fff}
+.invit{background:light-dark(#eef3ff,#262a48);border-radius:14px;padding:10px 12px;margin:8px 0}.invit .code{font:700 26px Fredoka,sans-serif;letter-spacing:.18em;text-align:center;margin:4px 0}
+.link.backc{display:block;margin:0 auto 16px}.btn.danger{color:var(--red,#d64545)}

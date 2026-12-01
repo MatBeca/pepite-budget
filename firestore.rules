@@ -1,4 +1,4 @@
-// Règles communes aux deux applis (C'est Pépite et C'est Pépite Budget), qui partagent le projet Firebase tresor-famille.
+// Règles communes aux deux applis (C'est Pépite et C'est Pépite Épargne, ex-Budget), qui partagent le projet Firebase tresor-famille.
 // À coller en entier dans la console Firebase > Firestore Database > Règles. Ne jamais coller seulement une partie.
 rules_version = '2';
 service cloud.firestore {
@@ -47,20 +47,51 @@ service cloud.firestore {
     match /config/pushPrivate {
       allow read, write: if isAdmin();
     }
-    // ---------- C'est Pépite Budget (appli parents) ----------
-    // Un foyer appartient à ses membres. En V1, l'identifiant du foyer est celui de son créateur.
+    // ---------- C'est Pépite Épargne (appli adultes, ex-Budget) ----------
+    // Un foyer appartient à ses membres. Chaque compte a son espace perso (identifiant = uid, ou uid_perso
+    // si son foyer d'origine est devenu commun) et peut rejoindre un foyer commun avec une invitation.
+    // Le créateur de Pépite ne lit pas le contenu des foyers (espaces perso privés), seulement les mesures d'usage.
     function membreFoyer(f) {
       return request.auth != null && (request.auth.uid == f
         || request.auth.uid in get(/databases/$(database)/documents/foyers/$(f)).data.membres);
     }
+    function invitValide(f, code) {
+      let inv = get(/databases/$(database)/documents/invitations/$(code)).data;
+      return inv.foyer == f && inv.exp > request.time.toMillis();
+    }
     match /foyers/{f} {
-      allow read: if isAdmin() || (request.auth != null && (request.auth.uid == f || request.auth.uid in resource.data.membres));
-      allow create: if request.auth != null && request.auth.uid == f && request.resource.data.membres == [request.auth.uid];
+      allow read: if request.auth != null && (request.auth.uid == f || request.auth.uid in resource.data.membres);
+      allow create: if request.auth != null && (f == request.auth.uid || f == request.auth.uid + '_perso')
+        && request.resource.data.membres == [request.auth.uid];
+      // Modifier le foyer sans toucher à la liste des membres.
       allow update: if membreFoyer(f) && request.resource.data.membres == resource.data.membres;
-      allow delete: if membreFoyer(f);
+      // Rejoindre un foyer avec une invitation valide (48 heures) : on s'ajoute soi-même, rien d'autre.
+      allow update: if request.auth != null && !(request.auth.uid in resource.data.membres)
+        && request.resource.data.membres == resource.data.membres.concat([request.auth.uid])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['membres', 'invit', 'noms'])
+        && invitValide(f, request.resource.data.invit);
+      // Quitter le foyer (soi-même), ou en retirer quelqu'un (le créateur du foyer, qui ne peut pas se retirer).
+      allow update: if request.auth != null && request.auth.uid in resource.data.membres
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['membres', 'noms'])
+        && request.resource.data.membres.size() == resource.data.membres.size() - 1
+        && resource.data.membres.hasAll(request.resource.data.membres)
+        && f in request.resource.data.membres
+        && (request.auth.uid == f || !(request.auth.uid in request.resource.data.membres));
+      // Supprimer un foyer : seulement quand on en est le seul membre.
+      allow delete: if request.auth != null && resource.data.membres == [request.auth.uid];
       match /operations/{id} { allow read, write: if membreFoyer(f); }
       match /recurrences/{id} { allow read, write: if membreFoyer(f); }
       match /usage/{semaine} { allow read: if isAdmin() || membreFoyer(f); allow write: if membreFoyer(f); }
+    }
+    // Invitations à rejoindre un foyer commun : lisibles par qui connaît le code, jamais listées.
+    match /invitations/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && membreFoyer(request.resource.data.foyer)
+        && request.resource.data.par == request.auth.uid
+        && request.resource.data.keys().hasOnly(['foyer', 'par', 'nom', 'exp'])
+        && request.resource.data.exp is int
+        && request.resource.data.exp <= request.time.toMillis() + 172860000;
+      allow delete: if request.auth != null && (resource.data.par == request.auth.uid || membreFoyer(resource.data.foyer));
     }
     // Lecture groupée des mesures d'usage du budget, pour le tableau de bord du créateur.
     match /{chemin=**}/usage/{semaine} {
