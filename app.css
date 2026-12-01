@@ -103,7 +103,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--blue);outline:none}
 .hero .warn{text-align:center;color:var(--red);font-weight:800;margin:6px 0 0}
 dl.calc{margin:10px 0 0;display:grid;gap:6px;font-size:15px}
 dl.calc div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line);padding-bottom:5px}
-dl.calc dt{color:var(--soft)}dl.calc dd{margin:0;font-weight:800;text-align:right}
+dl.calc dt{color:var(--soft);flex:1;min-width:0}dl.calc dd{margin:0;font-weight:800;text-align:right;flex:none;white-space:nowrap}
 .card.recal{border-color:var(--gold);background:light-dark(#fffaf0,#29251a)}
 .due{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .due .btn{grid-column:1/-1}
@@ -259,7 +259,7 @@ svg.masc .mstar{transform-box:fill-box;transform-origin:center;animation:mspark 
 .kidsq{margin-top:0}.kidsq b{font:600 17px Fredoka,sans-serif}
 .lien{margin:4px 0 0 32px}
 .kidc{margin-top:6px;font-size:14px}
-dl.calc dt small{display:block;font-size:12px}
+dl.calc dt small{display:block;font-size:12px}dl.calc dt small+small{margin-top:3px}
 
 /* pépites */
 svg.pep{width:56px;height:49px;flex:none}
