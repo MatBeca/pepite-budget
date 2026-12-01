@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.31.0';
+const VERSION = 'v2.31.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -894,6 +894,20 @@ ${baissesHTML()}${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">$
 
 // Budgets baissés dans « Y arriver » : au point du mois, on les garde bas ou on revient au budget habituel.
 const baisses = () => { const bc = F.reglages.budgetsCat || {}, b0 = F.reglages.base0 || {}; return Object.keys(b0).filter(k => (bc[k] || 0) < b0[k]).map(k => ({ k, v: bc[k] || 0, hab: b0[k] })); };
+const serre = () => baisses().reduce((t, x) => t + x.hab - x.v, 0);
+// Bandeau « serrage en cours », partout où le quotidien s'affiche.
+const serreLigne = (act = 'quot') => { const s = serre(); return s ? `<button class="serre" data-act="${act}">✂️ <span>Budgets serrés : <b>${eu(s, true)} de moins par mois</b> que d'habitude. Voir</span></button>` : ''; };
+// Quand des budgets changent : un budget qui baisse garde la mémoire de son montant habituel ; remonté au moins à ce montant, il redevient normal.
+function majHabituels(nv) {
+  const bc = F.reglages.budgetsCat || {}, b0 = F.reglages.base0 || {}, up = {};
+  for (const k of VIECATS) {
+    const avant = bc[k] || 0, apres = nv[k] || 0;
+    if (apres < avant && !b0[k]) up[`reglages.base0.${k}`] = avant;
+    else if (b0[k] && apres >= b0[k]) up[`reglages.base0.${k}`] = deleteField();
+  }
+  if (VIECATS.some(k => (nv[k] || 0) < (bc[k] || 0)) && !F.reglages.baisseD) up['reglages.baisseD'] = today();
+  return up;
+}
 function baissesHTML() {
   const L = baisses(); if (!L.length) return '';
   return `<h4>Vos budgets baissés</h4><p class="soft small">Gardez-les bas, ou revenez au budget habituel : votre objectif d'épargne en tiendra compte.</p>${L.map(x => { const C = B.CATS[x.k] || B.CATS.divers; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${posteLbl(x.k)}</b><small>${eu(x.v, true)} au lieu de ${eu(x.hab, true)} habituellement</small></span><button class="btn ghost sm" data-act="bhab" data-k="${x.k}">Remettre ${eu(x.hab, true)}</button></div>`; }).join('')}`;
@@ -1033,7 +1047,7 @@ function quotCard(c) {
   const alerte = ([k, v]) => { const b = bc[k] ? Math.round(bc[k] * c.part / 100) * 100 : 0; return b && v > b ? 2 : b && v > b * tps / 100 + b * 0.1 ? 1 : 0; };
   const rows0 = Object.entries(by).sort((a, b) => alerte(b) - alerte(a) || (bc[b[0]] || b[1]) - (bc[a[0]] || a[1])), nAl = Math.max(4, rows0.filter(r => alerte(r)).length), rows = quotAll ? rows0 : rows0.slice(0, nAl);
   if (!rows.length && !imp) return '';
-  return `<section class="card"><h3>Mon quotidien ${deMois(c.start)}</h3><p class="soft small">Dépensé face au budget ; le trait, c'est aujourd'hui.</p>${rows.map(([k, v]) => { const cat = B.CATS[k] || B.CATS.divers, bud = bc[k] ? k1(bc[k]) : 0, ov = bud && v > bud;
+  return `<section class="card"><h3>Mon quotidien ${deMois(c.start)}</h3>${serreLigne()}<p class="soft small">Dépensé face au budget ; le trait, c'est aujourd'hui.</p>${rows.map(([k, v]) => { const cat = B.CATS[k] || B.CATS.divers, bud = bc[k] ? k1(bc[k]) : 0, ov = bud && v > bud;
     const vite = bud && v > bud * tps / 100 + bud * 0.1;
     return `<div class="poste"><div class="envh"><b>${cat.ic} ${VIELBL[k] || cat.label}</b><span>${money(v, '', true)}${bud ? ` <small>/ ${eu(bud, true)}</small>` : ''}</span></div>${bud ? `<div class="gauge trait${ov ? ' over' : vite ? ' vite' : ''}" style="--c:var(--blue)"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i><em style="left:${tps}%"></em></div><small class="moy">${ov ? `dépassé de ${eu(v - bud, true)}` : `reste ${eu(bud - v, true)}`}${vite && !ov ? ' · en avance sur le mois' : ''}${moy[k] != null ? ` · moyenne ${eu(moy[k], true)}` : ''}${(F.reglages.base0 || {})[k] > (bc[k] || 0) ? ` · habituellement ${eu(F.reglages.base0[k], true)}` : ''}</small>` : moy[k] != null ? `<small class="moy">moyenne ${eu(moy[k], true)} par mois</small>` : ''}</div>`; }).join('')}
 ${rows0.length > rows.length ? `<button class="link more" data-act="quotall">Voir les ${rows0.length - rows.length} autres postes</button>` : quotAll && rows0.length > 4 ? '<button class="link more" data-act="quotall">Replier</button>' : ''}${imp ? `<div class="poste"><div class="envh"><b>⚡ Imprévus</b><span>${money(imp, '', true)}</span></div><small class="moy">Hors budgets : ils pèsent sur le mois, pas sur un poste.</small></div>` : ''}${quiLigne(c)}<p class="soft small">Total noté : ${eu(c.depenses, true)}. <button class="link" data-act="quot">Modifier mes budgets</button></p></section>`;
@@ -1152,7 +1166,7 @@ function planView() {
 <section class="card plan"><h3>1. Chaque mois</h3>
 ${row('recs', 'data-v="entree"', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', `<span class="g">+${money(rev, '', true)}</span>`)}
 ${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}${(() => { const t = today(), cm = { start: B.debutMois(t), next: B.moisSuivant(t) }, v = prelDuMois(cm); return v !== prel ? `<p class="soft small">Moyenne par mois : une charge trimestrielle y compte pour un tiers, une annuelle pour un douzième. En ${nomMois(t)}, réellement : ${eu(v, true)}.</p>` : ''; })()}
-${row('quot', '', 'Ce qui va partir au cours du mois', 'Votre quotidien : courses, carburant, sorties…', `−${money(bud, '', true)}`)}
+${row('quot', '', 'Ce qui va partir au cours du mois', serre() ? `Votre quotidien, serré de ${eu(serre(), true)} par mois` : 'Votre quotidien : courses, carburant, sorties…', `−${money(bud, '', true)}`)}
 <div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
 ${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
 ${epSection(reste)}
@@ -1447,7 +1461,7 @@ const fixeCat = k => F ? RECS.filter(r => r.sens === 'sortie' && r.categorie ===
 const vcInputs = (prefix, vc) => `<div class="vc">${VIECATS.map(k => `<label class="vcl"><span>${B.CATS[k].ic} ${VIELBL[k] || B.CATS[k].label}<small>${VIEHELP[k]}${fixeCat(k) ? `<em>déjà prélevé : ${eu(fixeCat(k), true)} par mois, n'indiquez que le reste</em>` : ''}</small></span><span class="amt"><input inputmode="decimal" data-f="${prefix}.${k}" value="${esc(vc[k] || '')}" placeholder="0"><b>€</b></span></label>`).join('')}<div class="vct"><span>Total dépenses du quotidien</span><b>${eu(vcTotal(vc) || 0, true)} par mois</b></div></div>`;
 function quotSheet() {
   const vc = sheet.q, vie = vcTotal(vc), mes = vieMesuree(), moy = moyennes();
-  return `<div class="sheet"><header><h3>Mon quotidien</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>${RULE}
+  return `<div class="sheet"><header><h3>Mon quotidien</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>${baisses().length ? `<div class="card">${baissesHTML()}</div>` : ''}${RULE}
 <p class="soft small">Votre budget par mois pour chaque poste. ${moy ? 'Sous chaque poste, la moyenne réellement dépensée sur vos derniers mois complets.' : 'Une estimation suffit : après votre premier mois complet, l\'appli affichera vos dépenses réelles en face.'}</p>
 ${vcInputs('quot', vc)}${moy ? `<dl class="calc">${VIECATS.filter(k => moy[k]).map(k => `<div><dt>${B.CATS[k].ic} ${VIELBL[k] || B.CATS[k].label}<small>moyenne réellement notée</small></dt><dd>${money(moy[k], '', true)}</dd></div>`).join('')}</dl>` : ''}
 ${mes != null ? `<p class="soft small">Mesuré sur vos derniers mois, hors prélèvements : <b>${eu(mes, true)}</b> par mois, pour ${eu(vie || 0, true)} estimés.</p>` : ''}
@@ -1680,7 +1694,7 @@ const ACT = {
     if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(isAuto); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
     if (el.dataset.aj) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
-  quotsave: async () => { const vc = sheet.q; await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': vcToCents(vc) }); F.reglages.budgetsCat = vcToCents(vc); sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
+  quotsave: async () => { const vc = sheet.q, nv = vcToCents(vc); await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': nv, ...majHabituels(nv) }); F.reglages.budgetsCat = nv; sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
   sante: () => { view = 'diag'; sheet = null; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
   diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
   fqui: el => { filt.qui = el.dataset.v; },
@@ -1720,6 +1734,7 @@ const ACT = {
     const k = el.dataset.k, x = baisses().find(y => y.k === k); if (!x) return;
     const c = objCalc(), manque = c ? Math.max(0, c.O - (c.capacite - (x.hab - x.v))) : 0;
     await updateDoc(fRef(), { [`reglages.budgetsCat.${k}`]: x.hab, [`reglages.base0.${k}`]: deleteField() });
+    if (sheet?.t === 'quot') sheet.q[k] = inEuro(x.hab);
     flash(`${posteLbl(k)} : ${eu(x.hab, true)}`, manque ? `Pour votre objectif d'épargne, il manque maintenant ${eu(manque, true)} par mois.` : 'Votre objectif d\'épargne tient toujours.');
   },
   objzero: el => { if (objD) objD.v[el.dataset.k] = '0'; },
@@ -1729,7 +1744,7 @@ const ACT = {
     const c = objCalc(); if (!c || !objD) return;
     const { L, trouve } = objBrouillon(c), b0 = F.reglages.base0 || {}, ch = L.filter(x => x.ok && x.v !== x.base);
     if (!ch.length) return;
-    await updateDoc(fRef(), { ...Object.fromEntries(ch.map(x => [`reglages.budgetsCat.${x.k}`, x.v])), ...Object.fromEntries(ch.filter(x => x.v < x.base && !b0[x.k]).map(x => [`reglages.base0.${x.k}`, x.base])), ...(F.reglages.baisseD ? {} : { 'reglages.baisseD': today() }) });
+    await updateDoc(fRef(), { ...Object.fromEntries(ch.map(x => [`reglages.budgetsCat.${x.k}`, x.v])), ...majHabituels({ ...(F.reglages.budgetsCat || {}), ...Object.fromEntries(ch.map(x => [x.k, x.v])) }) });
     objD = null;
     flash(trouve > 0 ? `${eu(trouve, true)} trouvés par mois` : 'Budgets enregistrés', ch.some(x => !x.v) ? 'Un poste à zéro : au point du mois, vous pourrez le remettre.' : 'Votre plan et votre diagnostic sont à jour.');
   },

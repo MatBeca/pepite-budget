@@ -370,3 +370,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .objt .ppl .iconbtn{width:40px;height:40px;font-size:16px}.objt .ppl small.g{color:var(--grow);font-weight:800}.objt .ppl small.warn{color:var(--red);font-weight:700}
 .provp{align-items:center;margin:8px 0 0}
 .provp .small{font-weight:800;margin-right:2px}
+.serre{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:var(--glass);border:0;border-radius:12px;padding:8px 10px;margin:6px 0;font:inherit;font-size:14px;color:inherit;cursor:pointer}.serre span{flex:1}
