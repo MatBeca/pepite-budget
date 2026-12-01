@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.24.0';
+const VERSION = 'v2.24.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -148,6 +148,19 @@ const enBloc = r => r.lisse === false && ['trimestrielle', 'annuelle'].includes(
 const prelDuMois = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + (enBloc(r) ? B.occurrences(r, m.start, m.next).length * r.montant : B.mensuel(r)), 0);
 // Charges payées à un autre montant que prévu (« modifier » dans À cocher) : la différence revient au quotidien du mois.
 const ecartsPrel = m => OPS.reduce((x, o) => { if (!o.recurrenceId || o.sens !== 'sortie' || o.date < m.start || o.date >= m.next) return x; const r = RECS.find(y => y.id === o.recurrenceId); return r && !B.estEpargne(r) ? x + r.montant - o.montant : x; }, 0);
+// Ce qui change ce mois-ci par rapport à un mois habituel : charges trimestrielles ou annuelles qui tombent (ou pas), montants réels différents.
+function chargesDuMois(m) {
+  const bloc = RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r) && enBloc(r));
+  const tombe = bloc.filter(r => B.occurrences(r, m.start, m.next).length);
+  return { delta: prelDuMois(m) - prelMois(), tombe, bloc, ecart: ecartsPrel(m) };
+}
+function chargesNote(m) {
+  const { delta, tombe, bloc, ecart } = chargesDuMois(m), L = [];
+  if (delta > 0) L.push(`📅 Ce mois-ci tombent ${tombe.map(r => `${esc(r.libelle)} (${eu(r.montant, true)})`).join(', ')} : ${eu(delta, true)} de plus qu'un mois habituel, déjà déduits.`);
+  else if (delta < 0 && bloc.length) L.push(`📅 Pas de ${bloc.length > 1 ? 'charges trimestrielles ou annuelles' : esc(bloc[0].libelle)} ce mois-ci : ${eu(-delta, true)} de plus qu'un mois habituel.`);
+  if (ecart) L.push(`🧾 Charges payées ${ecart > 0 ? 'moins' : 'plus'} cher que prévu : ${ecart > 0 ? '+' : '−'}${eu(Math.abs(ecart), true)}.`);
+  return L;
+}
 // Prélèvements réellement passés sur le compte un mois donné (une charge trimestrielle tombe d'un coup) : pour la vérification avec le compte.
 const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.occurrences(r, m.start, m.next).length * r.montant, 0);
 // Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
@@ -1119,9 +1132,9 @@ function homeView() {
   return `${topbar()}<main class="view">
 <section class="hero${c.reste < 0 ? ' neg' : ''}"><h3 class="htitle">Ma santé financière</h3><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
 ${santeJour(c, ry)}
-<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste ce mois-ci</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}${(() => { const hb = ry.prevu - VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0); return hb > 0 ? `, dont ${eu(hb, true)} encore libres` : hb < 0 ? `, soit ${eu(-hb, true)} de moins que vos budgets pour tenir votre objectif` : ''; })()}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
+<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste ce mois-ci</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}${(() => { const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), hb = ry.prevu - bud, obj = B.revenusMensuels(RECS) - prelMois() - epPlan() - bud; return hb > 0 ? `, dont ${eu(hb, true)} encore libres` : hb < 0 ? `, soit ${eu(-hb, true)} de moins que vos budgets${obj < 0 ? ' pour tenir votre objectif' : ' ce mois-ci'}` : ''; })()}${chargesNote(c).map(t => `<span class="lbl cn">${t}</span>`).join('')}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(ry.dep, true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
-${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
+${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${(() => { const { delta, ecart } = chargesDuMois(c); return delta || ecart ? `<small>${eu(prelMois(), true)} un mois habituel${delta ? `, ${delta > 0 ? '+' : '−'}${eu(Math.abs(delta), true)} de charges trimestrielles ou annuelles` : ''}${ecart ? `, ${ecart > 0 ? '−' : '+'}${eu(Math.abs(ecart), true)} d'écart sur les montants réels` : ''}</small>` : ''; })()}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
 </section>
 ${departCard()}${installCard()}${premiersPas(c)}${pointCard()}${todoCard()}${defiCard()}${accompCard()}${zeroCard()}
 ${quotCard(c)}
@@ -1448,7 +1461,8 @@ ${list.map(r => `<button class="op" data-act="recedit" data-id="${r.id}"><span c
 <div class="row"><button class="btn sm" data-act="recnew" data-v="${f || 'sortie'}">${f === 'entree' ? 'Ajouter un revenu' : 'Ajouter un prélèvement'}</button>${f === 'sortie' ? '<button class="btn ghost sm" data-act="abos">Détailler mes abonnements</button>' : ''}</div></div>`;
 }
 const jr = j => j === 1 ? '1er' : j;
-const freqTxt = r => ({ mensuelle: `Chaque mois, le ${jr(r.jour)}`, hebdomadaire: `Chaque ${JOURS[(r.jour || 0) % 7]}`, trimestrielle: `Chaque trimestre, le ${jr(r.jour)} (à partir de ${MOIS[(r.mois || 1) - 1]})`, annuelle: `Chaque année, le ${jr(r.jour)} ${MOIS[(r.mois || 1) - 1]}` }[r.frequence || 'mensuelle']);
+const freqTxt = r => { const t = freqTxt0(r); if (!['trimestrielle', 'annuelle'].includes(r.frequence) || r.sens !== 'sortie' || B.estEpargne(r)) return t; const nx = B.occurrences(r, today(), B.addDays(today(), 400))[0]; return `${t} · ${enBloc(r) ? 'comptée le mois où elle tombe' : 'lissée chaque mois'}${nx ? ` · prochaine : ${dShort(nx)}` : ''}`; };
+const freqTxt0 = r => ({ mensuelle: `Chaque mois, le ${jr(r.jour)}`, hebdomadaire: `Chaque ${JOURS[(r.jour || 0) % 7]}`, trimestrielle: `Chaque trimestre, le ${jr(r.jour)} (à partir de ${MOIS[(r.mois || 1) - 1]})`, annuelle: `Chaque année, le ${jr(r.jour)} ${MOIS[(r.mois || 1) - 1]}` }[r.frequence || 'mensuelle']);
 
 function recEditSheet() {
   const r = sheet.r, ep = B.estEpargne(r), cats = r.sens === 'entree' ? B.CATS_IN : ep ? Object.fromEntries(B.EPARGNE_CATS.map(k => [k, B.CATS[k]])) : Object.fromEntries(Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k)));
