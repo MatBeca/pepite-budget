@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.31.1';
+const VERSION = 'v2.31.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -303,7 +303,7 @@ const epargne = () => F.epargne || 0;
 function marches() {
   const E = F.escalier || {}, bm = besoin(), ep = epargne(), nMois = F.reglages.moisCoussin || 3;
   const objM2 = bm, objM3 = bm * nMois;
-  const serie = B.serieMax(OPS, F.jours0 || []);
+  const serie = B.serieMax(OPS, joursSerie());
   const M = [
     { n: 1, titre: 'Y voir clair', but: 'Savoir où passe votre argent.', actions: [
       { id: 'revenus', t: 'Renseigner ce qui rentre', auto: RECS.some(r => r.sens === 'entree') },
@@ -427,7 +427,7 @@ const mystPep = (cls = 'pep') => `<svg class="${cls}" viewBox="2 8 60 52" aria-h
 function pepCheck() {
   const E = F.escalier || {}, M = marches(), bm = besoin(), ep = epargne();
   const manual = OPS.filter(o => o.sens === 'sortie' && B.estNotee(o));
-  const serie = B.serieMax(OPS, F.jours0 || []), es = epSerie(), faits = epCoches();
+  const serie = B.serieMax(OPS, joursSerie()), es = epSerie(), faits = epCoches();
   const done = moisComplets(12).map(m => ({ m, b: bilanMois(m) }));
   const PL = VIECATS.filter(k => B.CATS[k].env === 'plaisir'), budPl = PL.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0);
   const depPl = m => manual.filter(o => o.date >= m.start && o.date < m.next && PL.includes(o.categorie)).reduce((x, o) => x + o.montant, 0);
@@ -1006,7 +1006,7 @@ function heroState(c) {
   const ry = rythme(c);
   if (ry.prevu > 0 && ry.ecart > ry.prevu * 0.1) return { e: 'inquiete', txt: `Vous dépensez plus vite que prévu : ${eu(ry.ecart, true)} de plus qu'à ce stade du mois. Levez le pied sur les sorties et les achats.` };
   if (ry.prevu > 0 && ry.ecart > 0) return { e: 'etonnee', p: 'mouth', txt: `Un peu en avance sur le prévu (${eu(ry.ecart, true)}). Rien d'inquiétant si c'était une grosse course : elle vous couvre pour plusieurs jours.` };
-  const sr = B.serieActuelle(OPS, today(), F.jours0 || []);
+  const sr = B.serieActuelle(OPS, today(), joursSerie());
   if (sr >= 3) return { e: 'fiere', p: 'rest', txt: `${sr} jours d'affilée à noter vos dépenses. Continuez !` };
   const top = B.priorites(avisData().x, 1)[0];
   if (top) return { e: 'clin-doeil', p: 'point', txt: `${ry.ecart < 0 ? 'Dans le rythme ce mois-ci.' : 'Pile dans le rythme ce mois-ci.'} À travailler en priorité : ${prioTxt(top)}.` };
@@ -1022,7 +1022,7 @@ function premiersPas(c) {
     ...(enRodage() ? [] : [['Comprenez ce qu\'il vous reste', 'Touchez le montant en haut : l\'appli vous montre le calcul, ligne par ligne.', !!ls.get('pb-calcvu', ''), 'calc']]),
     ['Notez votre première dépense', 'Avec le bouton +. Courses, plein, resto : tout ce que vous payez vous-même. Les prélèvements, eux, ne se notent pas.', dep, 'add'],
     ...(lignesEp().length ? [[aCocher.length ? 'Cochez votre épargne quand elle est faite' : 'Votre épargne part toute seule', aCocher.length ? 'Elle apparaît dans « À cocher » le jour prévu. Un geste, et elle est comptée.' : 'Vos placements sont automatiques : rien à faire chaque mois.', !aCocher.length || epCoches().length > 0, null]] : []),
-    ['Notez 3 jours de suite', 'Même les jours sans dépense : un geste suffit. C\'est l\'habitude qui fait tout.', B.serieMax(OPS, F.jours0 || []) >= 3, null]
+    ['Notez 3 jours de suite', 'Même les jours sans dépense : un geste suffit. C\'est l\'habitude qui fait tout.', B.serieMax(OPS, joursSerie()) >= 3, null]
   ];
   const n = st.filter(x => x[2]).length;
   if (n === st.length) return '';
@@ -1054,6 +1054,8 @@ ${rows0.length > rows.length ? `<button class="link more" data-act="quotall">Voi
 }
 // Jours sans saisie : on propose de les déclarer « sans dépense » pour garder la série.
 // Premiers jours du suivi : ce qui commence, et ce qui ne compte pas (les essais du rodage).
+// Jours qui comptent pour la série : journées sans dépense déclarées, et jours notés dont les essais ont été effacés.
+const joursSerie = () => [...(F.jours0 || []), ...(F.joursVus || [])];
 const essais = () => OPS.filter(o => o.date < debutSuivi() && !o.recurrenceId && !o.provision && B.estNotee(o));
 function departCard() {
   const d = debutSuivi(), n = B.diffDays(d, today());
@@ -1609,7 +1611,8 @@ const ACT = {
   depok: () => { ls.set('pb-dep-' + debutSuivi(), '1'); },
   essaisdel: async () => {
     if (arm !== 'essaisdel') { arm = 'essaisdel'; return; } arm = null;
-    const E = essais(), b = writeBatch(db); E.forEach(o => b.delete(doc(col('operations'), o.id)));
+    // Les jours où l'on a noté restent acquis pour la série, même si les essais sont effacés.
+    const E = essais(), b = writeBatch(db); E.forEach(o => b.delete(doc(col('operations'), o.id))); b.update(fRef(), { joursVus: arrayUnion(...new Set(E.map(o => o.date))) });
     await b.commit(); ls.set('pb-dep-' + debutSuivi(), '1'); flash(`${E.length > 1 ? `${E.length} essais effacés` : 'Essai effacé'}`, 'Votre historique démarre au 1er.');
   },
   zero: async el => { await updateDoc(fRef(), { jours0: arrayUnion(el.dataset.d) }); usage('zero'); flash('Journée sans dépense notée', 'Bravo, ça compte dans votre série.'); },
