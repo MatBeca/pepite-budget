@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.21.0';
+const VERSION = 'v2.21.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -142,6 +142,8 @@ function vieMesuree() {
 }
 /* Le plan : revenus − ce qui part tout seul − épargne = quotidien. */
 const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.mensuel(r), 0);
+// Prélèvements réellement passés sur le compte un mois donné (une charge trimestrielle tombe d'un coup) : pour la vérification avec le compte.
+const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.occurrences(r, m.start, m.next).length * r.montant, 0);
 // Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
 const lignesEp = () => RECS.filter(r => B.estEpargne(r) && r.actif !== false);
 const lignesProv = () => lignesEp().filter(r => r.categorie === 'provision');
@@ -857,7 +859,7 @@ function verifHTML(m, b, e) {
   const btn = (d, l) => `<button class="btn ghost sm" data-act="solde" data-d="${d}">${l}</button>`;
   if (s1 == null) return `<h4>Vérifier avec mon compte</h4><p class="soft small">Facultatif. Indiquez le solde de votre compte courant au 1er ${nm} (l'historique de votre banque le donne)${s0 == null ? ` : la vérification commencera au point ${deMois(m.next)}` : ''}.</p><div class="row">${btn(m.next, `Mon solde au 1er ${nm}`)}</div>`;
   if (s0 == null) return `<p class="soft small">Solde au 1er ${nm} noté : ${money(s1, '', true)}. La vérification commencera au point ${deMois(m.next)}. ${btn(m.next, 'Modifier')}</p>`;
-  const v = B.verifCompte({ sDebut: s0, sFin: s1, rev: b.rev, entrees: b.entrees, prel: b.prel, epargne: e.fait, depenses: b.depenses + b.epExtra });
+  const v = B.verifCompte({ sDebut: s0, sFin: s1, rev: b.rev, entrees: b.entrees, prel: prelReels(m), epargne: e.fait, depenses: b.depenses + b.epExtra });
   const sg = x => `${x >= 0 ? '+' : '−'}${eu(Math.abs(x), true)}`;
   return `<h4>Vérifier avec mon compte</h4><dl class="calc"><div><dt>Sur votre compte<small>${money(s0, '', true)} le 1er ${nomMois(m.start)}, ${money(s1, '', true)} le 1er ${nm}</small></dt><dd>${sg(v.reel)}</dd></div><div><dt>D'après l'appli<small>rentrées, moins prélèvements, épargne faite et dépenses notées</small></dt><dd>${sg(v.attendu)}</dd></div></dl>
 ${v.colle ? '<p class="small">✓ Ça colle : vos notes reflètent bien votre compte.</p>' : v.ecart < 0 ? `<p class="small"><b>${eu(-v.ecart, true)} sont sortis sans être notés</b>, ou un débit du mois d'avant est passé ce mois-ci. Le plus simple : une capture de votre banque pour retrouver les lignes.</p><div class="row"><button class="btn ghost sm" data-act="ecartadd" data-m="${m.start}" data-v="${-v.ecart}">Ajouter ${eu(-v.ecart, true)} de dépenses non notées</button></div>` : `<p class="small"><b>${eu(v.ecart, true)} de plus que prévu sur le compte</b> : une dépense notée pas encore débitée (chèque, carte à débit différé) ou une rentrée non notée.</p>`}
