@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.27.0';
+const VERSION = 'v2.27.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -91,7 +91,12 @@ function ecouterFoyer() {
     if (F && !subsF.length) listenFoyer();
     if (!F) ob = ob || loadOb() || newOb();
     afterData();
-  }, e => { console.error(e); fLoaded = true; render(); });
+  }, e => {
+    // Espace introuvable ou refusé : on n'affiche jamais un écran vide. Son propre espace perso s'ouvre sur l'inscription, un autre renvoie au perso.
+    console.error(e); fLoaded = true;
+    if (fid() === persoId()) ob = ob || loadOb() || newOb(); else { changerEspace(persoId()); return; }
+    render();
+  });
 }
 function changerEspace(id) { espace = id; ls.set('pb-espace-' + user.uid, id); view = 'home'; sheet = null; calcInit = false; ecouterFoyer(); render(); }
 const fRef = () => doc(db, 'foyers', fid());
@@ -1708,7 +1713,7 @@ function render() {
   else if (!user) h = loginView() + sheetView();
   else if (!unlocked) h = lockView();
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
-  else if (!F) h = ob ? obView() + (commun() ? `<button class="link backc" data-act="espace" data-v="${commun().id}">‹ Revenir au foyer commun</button>` : '') + sheetView() : `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
+  else if (!F) h = ob ? (commun() ? topbar() : '') + obView() + (commun() ? `<button class="link backc" data-act="espace" data-v="${commun().id}">‹ Revenir au foyer commun</button>` : '') + sheetView() : `${commun() ? topbar() : ''}<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
   else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView }[view] || homeView)() + sheetView();
   if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });

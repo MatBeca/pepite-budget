@@ -52,7 +52,7 @@ service cloud.firestore {
     // si son foyer d'origine est devenu commun) et peut rejoindre un foyer commun avec une invitation.
     // Le créateur de Pépite ne lit pas le contenu des foyers (espaces perso privés), seulement les mesures d'usage.
     function membreFoyer(f) {
-      return request.auth != null && (request.auth.uid == f
+      return request.auth != null && (request.auth.uid == f || f == request.auth.uid + '_perso'
         || request.auth.uid in get(/databases/$(database)/documents/foyers/$(f)).data.membres);
     }
     function invitValide(f, code) {
@@ -60,7 +60,9 @@ service cloud.firestore {
       return inv.foyer == f && inv.exp > request.time.toMillis();
     }
     match /foyers/{f} {
-      allow read: if request.auth != null && (request.auth.uid == f || request.auth.uid in resource.data.membres);
+      // Son propre espace se lit même avant d'exister (sinon l'écoute échoue et l'appli reste bloquée).
+      allow read: if request.auth != null && (request.auth.uid == f || f == request.auth.uid + '_perso'
+        || (resource != null && request.auth.uid in resource.data.membres));
       allow create: if request.auth != null && (f == request.auth.uid || f == request.auth.uid + '_perso')
         && request.resource.data.membres == [request.auth.uid];
       // Modifier le foyer sans toucher à la liste des membres.
