@@ -383,3 +383,6 @@ details.card summary{font-weight:700;cursor:pointer}
 .lx{font:700 9.5px Fredoka,sans-serif;letter-spacing:.34em;margin-right:-.34em;color:light-dark(#C98A00,#E8A93A);white-space:nowrap}.logo-h .lx{margin-top:-1px}
 .login h1 .logo-wm{display:flex;justify-content:center;color:var(--ink)}.login h1 .logo-wm .lp{height:auto;width:min(230px,64vw);display:block}.login h1 .logo-wm .lx{font-size:17px;margin-top:-4px}
 .wmc{fill:light-dark(#C98A00,#E8A93A)}
+.geste{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:8px 0 4px;border-radius:14px;background:light-dark(#effaf3,#1f3329)}.geste .btn{flex:none}
+.pills.col{flex-direction:column;align-items:stretch}.pills.col .pill{text-align:left;white-space:normal}
+.pl.total.manque{align-items:center;gap:10px}.pl.total.manque b{color:var(--red,#d64545)}.pl.total.manque .btn{flex:none}.pl.obj.manque small{color:var(--red,#d64545)}

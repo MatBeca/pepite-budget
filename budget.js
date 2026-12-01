@@ -336,7 +336,8 @@ export const PRIORITE = ['plan', 'decouvert', 'endettement', 'coussin', 'ordre',
 export function avis(x) {
   const rev = x.rev || 0, pc = a => rev > 0 ? Math.round(a / rev * 1000) / 10 : null, r10 = c => Math.ceil(c / 1000) * 1000;
   const out = [];
-  out.push({ id: 'plan', niv: x.libre < 0 ? 'rouge' : 'vert', libre: x.libre, manque: Math.max(0, -x.libre) });
+  // Plan qui ne tient qu'à cause de l'épargne prévue : un objectif ambitieux (orange), pas un plan cassé (rouge).
+  out.push({ id: 'plan', niv: x.libre >= 0 ? 'vert' : x.libre + (x.mis || 0) >= 0 ? 'orange' : 'rouge', libre: x.libre, manque: Math.max(0, -x.libre) });
   if (x.decouvert != null) out.push({ id: 'decouvert', v: x.decouvert, niv: x.decouvert === 0 ? 'vert' : x.decouvert === 1 ? 'orange' : 'rouge' });
   const endet = x.credits == null ? null : pc(x.credits);
   out.push({ id: 'endettement', v: endet, niv: niveau(endet, 30, 35, false), exces: endet == null ? 0 : Math.max(0, r10(x.credits - rev * 0.35)) });
@@ -530,7 +531,8 @@ export const EFFORT_MAX = { midi: 0.3, sorties: 0.25, shopping: 0.25, loisirs: 0
 export function planObjectif({ objectif, rev, prel, quot, postes = [], prefere = [] }) {
   const capacite = rev - prel - quot, ecart = Math.max(0, objectif - capacite);
   const rang = c => { const i = prefere.indexOf(c); return i < 0 ? 99 : i; };
-  const L = postes.filter(p => DEFI_CATS.includes(p.cat)).map(p => ({ ...p, max: Math.floor(p.base * (EFFORT_MAX[p.cat] ?? 0.1) / 1000) * 1000 })).filter(p => p.max >= 1000)
+  // base0 : le budget avant une première baisse ; l'effort plafond se compte depuis lui, pour ne pas baisser deux fois.
+  const L = postes.filter(p => DEFI_CATS.includes(p.cat)).map(p => { const b0 = Math.max(p.base0 || 0, p.base); return { ...p, max: Math.floor(b0 * (EFFORT_MAX[p.cat] ?? 0.1) / 1000) * 1000 - (b0 - p.base) }; }).filter(p => p.max >= 1000)
     .sort((a, b) => rang(a.cat) - rang(b.cat) || b.max - a.max);
   const pistes = []; let trouve = 0;
   for (const p of L) {

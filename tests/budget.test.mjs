@@ -141,4 +141,5 @@ assert.deepEqual(yo3.pistes.map(p => [p.cat, p.gain, p.cible]), [['courses', 500
 const vc = B.verifCompte({ sDebut: 120000, sFin: 105000, rev: 600000, entrees: 5000, prel: 270000, epargne: 100000, depenses: 229000 });
 assert.deepEqual([vc.attendu, vc.reel, vc.ecart, vc.colle], [6000, -15000, -21000, false]);
 assert.ok(B.verifCompte({ sDebut: 0, sFin: 6000, rev: 600000, prel: 270000, epargne: 100000, depenses: 225000 }).colle);
+assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, quot: 190000, postes: [{ cat: 'courses', base: 90000, base0: 100000 }] }).pistes, []); // déjà baissé de 10 % : rien de plus
 console.log('ok, tous les tests passent');
