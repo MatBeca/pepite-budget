@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.25.1';
+const VERSION = 'v2.25.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -158,10 +158,11 @@ function chargesDuMois(m) {
 function chargesNote(m) {
   const { delta, tombe, bloc, ecart } = chargesDuMois(m), L = [], Ls = lissages()[m.start];
   const ratt = Object.entries(lissages()).find(([, x]) => x.choix !== 'serrer' && (x.rattrapage || []).includes(m.start));
-  if (delta > 0 && Ls) L.push(Ls.choix === 'serrer' ? `📅 Mois chargé : ${eu(delta, true)} de charges en plus, absorbés par votre quotidien.` : `📅 Mois chargé : ${eu(delta, true)} de charges en plus, compensés par ${eu(Ls.montant, true)} ${Ls.choix === 'precaution' ? 'pris sur votre épargne de précaution' : 'mis de côté en moins'}. Rattrapage : +${eu(Ls.par, true)} en ${listeMois(Ls.rattrapage)}.`);
+  const mc = delta > 0 ? moisCharge(m) : null, dn = mc ? mc.delta : delta;
+  if (delta > 0 && Ls) L.push(Ls.choix === 'serrer' ? `📅 Mois chargé : ${eu(dn, true)} de charges de plus que la moyenne, absorbés par votre quotidien.` : `📅 Mois chargé : ${eu(dn, true)} de charges de plus que la moyenne, compensés par ${eu(Ls.montant, true)} ${Ls.choix === 'precaution' ? 'pris sur votre épargne de précaution' : 'mis de côté en moins'}. Rattrapage : +${eu(Ls.par, true)} en ${listeMois(Ls.rattrapage)}.`);
   else if (ratt) L.push(`📅 Rattrapage ${deMois(ratt[0])} : ${eu(ratt[1].par, true)} de plus à mettre de côté ce mois-ci${delta < 0 ? ', compensés par l\'absence de charges trimestrielles' : ''}.`);
   else if (delta < 0 && bloc.length) L.push(`📅 Pas de ${bloc.length > 1 ? 'charges trimestrielles ou annuelles' : esc(bloc[0].libelle)} ce mois-ci : ${eu(-delta, true)} de plus qu'un mois habituel. Pensez au prochain appel.`);
-  if (ecart) L.push(`🧾 Charges payées ${ecart > 0 ? 'moins' : 'plus'} cher que prévu : ${ecart > 0 ? '+' : '−'}${eu(Math.abs(ecart), true)}.`);
+  if (ecart && !mc) L.push(`🧾 Charges payées ${ecart > 0 ? 'moins' : 'plus'} cher que prévu : ${ecart > 0 ? '+' : '−'}${eu(Math.abs(ecart), true)}.`);
   return L;
 }
 // Mois chargé : des charges trimestrielles ou annuelles tombent d'un coup. La personne choisit comment absorber le trou :
@@ -174,21 +175,26 @@ function ajustEp(m) {
 }
 const moisDe = k => ({ start: k, next: B.moisSuivant(k) });
 function moisCharge(m) {
-  const { delta, tombe } = chargesDuMois(m); if (delta <= 0 || !tombe.length) return null;
-  const n = Math.min(...tombe.map(r => r.frequence === 'annuelle' ? 11 : 2));
+  const cd = chargesDuMois(m); if (cd.delta <= 0 || !cd.tombe.length) return null;
+  // Montant réellement payé quand l'échéance est déjà cochée (« modifier ») : le trou se calcule sur le vrai montant.
+  const paye = r => { const o = OPS.find(x => x.recurrenceId === r.id && x.date >= m.start && x.date < m.next); return o ? o.montant : null; };
+  const tombe = cd.tombe.map(r => ({ r, prevu: r.montant, paye: paye(r), d: B.occurrences(r, m.start, m.next)[0] }));
+  const total = tombe.reduce((x, t) => x + (t.paye ?? t.prevu), 0), moy = cd.tombe.reduce((x, r) => x + B.mensuel(r), 0);
+  const delta = cd.delta - tombe.reduce((x, t) => x + (t.paye != null ? t.prevu - t.paye : 0), 0); if (delta <= 0) return null;
+  const n = Math.min(...cd.tombe.map(r => r.frequence === 'annuelle' ? 11 : 2));
   const suite = []; let k = m.start; for (let i = 0; i < n; i++) { k = B.moisSuivant(k); suite.push(k); }
   const epM = Math.max(0, epBilan(m).compte), prec = epargne();
   const choix = epM > 0 ? 'epargne' : prec > 0 ? 'precaution' : null, a = choix === 'epargne' ? Math.min(delta, epM) : choix === 'precaution' ? Math.min(delta, prec) : 0;
-  return { m, delta, tombe, suite, choix, a, par: suite.length ? Math.ceil(a / suite.length / 100) * 100 : 0 };
+  return { m, delta, tombe, total, moy, suite, choix, a, par: suite.length ? Math.ceil(a / suite.length / 100) * 100 : 0 };
 }
 const listeMois = ks => { const L = ks.map(k => nomMois(k)); return L.length > 1 ? `${L.slice(0, -1).join(', ')} et ${L.at(-1)}` : L[0] || ''; };
 function moisChargeCard() {
   const t = today(), cur = B.debutMois(t), nx = B.moisSuivant(cur);
   const cand = [cur, ...(B.parse(t).getDate() >= 20 ? [nx] : [])].filter(k => k >= debutSuivi() && !lissages()[k]).map(k => moisCharge(moisDe(k))).find(Boolean);
   if (!cand) return '';
-  const { m, delta, tombe, suite, choix, a, par } = cand, nm = nomMois(m.start), q = calcDe(m, B.addDays(m.next, -1)).budget;
+  const { m, delta, tombe, total, moy, suite, choix, a, par } = cand, nm = nomMois(m.start), q = calcDe(m, B.addDays(m.next, -1)).budget;
   const opt = (c, titre, sous, conseil) => `<button class="opt-c" data-act="lisse" data-k="${m.start}" data-c="${c}"><b>${titre}${conseil ? ' <span class="tag">conseillé</span>' : ''}</b><small>${sous}</small></button>`;
-  return `<section class="card charge"><h3>📅 ${m.start === cur ? 'Mois chargé' : `${cap(nm)} sera chargé`}</h3><p>${tombe.map(r => `« ${esc(r.libelle)} » (${eu(r.montant, true)}, le ${B.parse(B.occurrences(r, m.start, m.next)[0]).getDate()})`).join(' et ')} ${tombe.length > 1 ? 'tombent' : 'tombe'} en ${nm} : <b>${eu(delta, true)} de plus</b> qu'un mois habituel. Sans rien changer, votre quotidien ${deMois(m.start)} passe de ${eu(q + delta, true)} à ${q < 0 ? `moins ${eu(-q, true)}` : eu(q, true)}.</p><p class="small"><b>Comment voulez-vous absorber ce trou ?</b></p>
+  return `<section class="card charge"><h3>📅 ${m.start === cur ? 'Mois chargé' : `${cap(nm)} sera chargé`}</h3><p>${tombe.length > 1 ? 'Tombent' : 'Tombe'} en ${nm} : ${tombe.map(t => `« ${esc(t.r.libelle)} » (${t.paye != null ? `${eu(t.paye, true)} payés` : eu(t.prevu, true)}, le ${B.parse(t.d).getDate() === 1 ? '1er' : B.parse(t.d).getDate()})`).join(' et ')}${tombe.length > 1 ? `, soit ${eu(total, true)}` : ''}. Votre plan compte ces charges ${eu(moy, true)} par mois en moyenne : ce mois-ci, il manque donc <b>${eu(delta, true)}</b>. Sans rien changer, votre quotidien ${deMois(m.start)} passe de ${eu(q + delta, true)} à ${q < 0 ? `moins ${eu(-q, true)}` : eu(q, true)}.</p><p class="small"><b>Comment voulez-vous absorber ce trou ?</b></p>
 ${choix === 'epargne' ? opt('epargne', 'Lisser avec mon épargne', `Mettre ${eu(a, true)} de moins de côté en ${nm}, puis les rattraper : +${eu(par, true)} par mois en ${listeMois(suite)}. ${a < delta ? `Votre quotidien ne baisse plus que de ${eu(delta - a, true)}.` : 'Votre quotidien reste normal.'}`, true) : ''}
 ${choix === 'precaution' ? opt('precaution', 'Prendre sur mon épargne de précaution', `${eu(a, true)} pris sur votre coussin, reconstitué ensuite : +${eu(par, true)} par mois en ${listeMois(suite)}.`, true) : ''}
 ${q < 0 ? '' : opt('serrer', 'Serrer mon quotidien', `Votre quotidien ${deMois(m.start)} : ${eu(q, true)} au lieu de ${eu(q + delta, true)}. ${suite.length ? `Les mois suivants seront plus légers.` : ''}`, !choix)}${q < 0 && !choix ? '<p class="warn small">Ce mois-ci, votre quotidien ne suffit pas : revoyez ce que vous mettez de côté dans Mon plan.</p>' : ''}</section>`;
