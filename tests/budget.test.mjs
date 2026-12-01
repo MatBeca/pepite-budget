@@ -137,4 +137,8 @@ const yo2 = B.planObjectif({ objectif: 100000, rev: 600000, prel: 270000, quot: 
 assert.deepEqual([yo2.ecart, yo2.pistes.length], [0, 0]);
 const yo3 = B.planObjectif({ objectif: 135000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }] });
 assert.deepEqual(yo3.pistes.map(p => [p.cat, p.gain, p.cible]), [['courses', 5000, 95000]]);
+// Vérifier avec le compte : 1 200 → 1 050 ; l'appli attendait +60 → 210 € sortis sans être notés
+const vc = B.verifCompte({ sDebut: 120000, sFin: 105000, rev: 600000, entrees: 5000, prel: 270000, epargne: 100000, depenses: 229000 });
+assert.deepEqual([vc.attendu, vc.reel, vc.ecart, vc.colle], [6000, -15000, -21000, false]);
+assert.ok(B.verifCompte({ sDebut: 0, sFin: 6000, rev: 600000, prel: 270000, epargne: 100000, depenses: 225000 }).colle);
 console.log('ok, tous les tests passent');

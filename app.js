@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.20.0';
+const VERSION = 'v2.21.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -850,6 +850,23 @@ ${suiv.includes(D.id) ? '' : `<p class="soft small">${ok ? 'Palier suivant' : 'O
 
 /* ---------- le point du mois ---------- */
 // Une fois par mois terminé : ce qui a été dépensé face au plan, le compte dans le vert, les budgets à recaler.
+// Vérifier avec le compte : le solde du compte courant le 1er de chaque mois, facultatif.
+const solde = d => (F.soldes || {})[d];
+function verifHTML(m, b, e) {
+  const s0 = solde(m.start), s1 = solde(m.next), nm = nomMois(m.next);
+  const btn = (d, l) => `<button class="btn ghost sm" data-act="solde" data-d="${d}">${l}</button>`;
+  if (s1 == null) return `<h4>Vérifier avec mon compte</h4><p class="soft small">Facultatif. Indiquez le solde de votre compte courant au 1er ${nm} (l'historique de votre banque le donne)${s0 == null ? ` : la vérification commencera au point ${deMois(m.next)}` : ''}.</p><div class="row">${btn(m.next, `Mon solde au 1er ${nm}`)}</div>`;
+  if (s0 == null) return `<p class="soft small">Solde au 1er ${nm} noté : ${money(s1, '', true)}. La vérification commencera au point ${deMois(m.next)}. ${btn(m.next, 'Modifier')}</p>`;
+  const v = B.verifCompte({ sDebut: s0, sFin: s1, rev: b.rev, entrees: b.entrees, prel: b.prel, epargne: e.fait, depenses: b.depenses + b.epExtra });
+  const sg = x => `${x >= 0 ? '+' : '−'}${eu(Math.abs(x), true)}`;
+  return `<h4>Vérifier avec mon compte</h4><dl class="calc"><div><dt>Sur votre compte<small>${money(s0, '', true)} le 1er ${nomMois(m.start)}, ${money(s1, '', true)} le 1er ${nm}</small></dt><dd>${sg(v.reel)}</dd></div><div><dt>D'après l'appli<small>rentrées, moins prélèvements, épargne faite et dépenses notées</small></dt><dd>${sg(v.attendu)}</dd></div></dl>
+${v.colle ? '<p class="small">✓ Ça colle : vos notes reflètent bien votre compte.</p>' : v.ecart < 0 ? `<p class="small"><b>${eu(-v.ecart, true)} sont sortis sans être notés</b>, ou un débit du mois d'avant est passé ce mois-ci. Le plus simple : une capture de votre banque pour retrouver les lignes.</p><div class="row"><button class="btn ghost sm" data-act="ecartadd" data-m="${m.start}" data-v="${-v.ecart}">Ajouter ${eu(-v.ecart, true)} de dépenses non notées</button></div>` : `<p class="small"><b>${eu(v.ecart, true)} de plus que prévu sur le compte</b> : une dépense notée pas encore débitée (chèque, carte à débit différé) ou une rentrée non notée.</p>`}
+<p class="soft small">On suppose que votre épargne et vos provisions sont sur d'autres comptes. ${btn(m.next, 'Corriger un solde')}</p>`;
+}
+function soldeSheet() {
+  return simpleSheet(`Solde au 1er ${nomMois(sheet.d)}`, `<p class="soft">Le solde de votre compte courant ce jour-là, tel que l'affiche votre banque.</p><label>Solde<span class="amt"><input inputmode="decimal" data-f="sheet.m" value="${esc(sheet.m || '')}" placeholder="1 250"><b>€</b></span></label><div class="pills"><button class="pill" data-act="soldeneg" aria-pressed="${!!sheet.neg}">À découvert (solde négatif)</button></div>${sheet.err ? `<p class="err">${sheet.err}</p>` : ''}`,
+    '<div class="row"><button class="btn sm" data-act="soldesave">Enregistrer</button></div>');
+}
 function pointCard() {
   const m = moisComplets(1)[0]; if (!m) return '';
   const P = points()[m.start] || {}; if (P.fait) return '';
@@ -861,7 +878,7 @@ function pointCard() {
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 ${defiPoint(m)}
 ${F.objectif?.montant ? (() => { const v = misDeCote(m), o = F.objectif.montant; return `<p class="small">🎯 <b>Mis de côté : ${eu(v, true)}</b> sur ${eu(o, true)} visés${v >= o ? ' : objectif tenu !' : `, il a manqué ${eu(o - v, true)}.`} <button class="link" data-act="go" data-v="objectif">Y arriver</button></p>`; })() : ''}
-${B.profilVide(F.profil) ? '' : '<p class="soft small">Ce que vous m\'avez dit de vous a changé ? <button class="link" data-act="profil">Revoir mon profil</button></p>'}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
+${B.profilVide(F.profil) ? '' : '<p class="soft small">Ce que vous m\'avez dit de vous a changé ? <button class="link" data-act="profil">Revoir mon profil</button></p>'}${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
 ${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
 <p class="soft small">Garder un budget dépassé, c'est se donner un défi pour le mois qui vient. Le caler sur la réalité, c'est accepter de dépenser autant.</p>
@@ -1013,7 +1030,7 @@ function departCard() {
   if (n < 0 || n > 3 || ls.get('pb-dep-' + d, '')) return '';
   const E = essais(), m = nomMois(d);
   return `<section class="card depart"><div class="say">${MASCOT('fiere', 'hm', 'wave')}<p><b>${n ? `Le suivi a commencé le 1er ${m}.` : `C'est parti pour ${m} !`}</b><br>${n ? 'C\'est votre mois de référence : chaque dépense notée depuis le 1er compte.' : 'À partir d\'aujourd\'hui, chaque dépense notée compte.'}${E.length ? ` Vos ${E.length > 1 ? `${E.length} essais` : 'essai'} d'avant le 1er ne ${E.length > 1 ? 'comptent' : 'compte'} pas : ${E.length > 1 ? 'ils restent' : 'il reste'} visible${E.length > 1 ? 's' : ''} dans l'historique.` : ''}</p></div>
-<div class="row"><button class="btn sm" data-act="depok">Compris</button>${E.length ? `<button class="btn ghost sm" data-act="essaisdel">${arm === 'essaisdel' ? 'Confirmer l\'effacement' : 'Effacer mes essais'}</button>` : ''}</div></section>`;
+${solde(d) == null ? `<p class="soft small">Facultatif : notez le solde de votre compte courant ce 1er ${m}. Au prochain point, l'appli vérifiera que vos notes collent à votre compte.</p>` : ''}<div class="row"><button class="btn sm" data-act="depok">Compris</button>${solde(d) == null ? `<button class="btn ghost sm" data-act="solde" data-d="${d}">Mon solde au 1er</button>` : ''}${E.length ? `<button class="btn ghost sm" data-act="essaisdel">${arm === 'essaisdel' ? 'Confirmer l\'effacement' : 'Effacer mes essais'}</button>` : ''}</div></section>`;
 }
 function zeroCard() {
   const notes = new Set(OPS.filter(o => !o.recurrenceId && o.categorie !== 'ajustement' && o.sens !== 'epargne').map(o => o.date).concat(F.jours0 || []));
@@ -1506,6 +1523,7 @@ function sheetView() {
   else if (t === 'imp') h = impSheet();
   else if (t === 'profil') h = profilSheet();
   else if (t === 'obj') h = objSheet();
+  else if (t === 'solde') h = soldeSheet();
   else if (t === 'mondefi') h = monDefiSheet();
   else if (t === 'fiche') h = ficheSheet();
   else if (t === 'abos') h = abosSheet();
@@ -1577,6 +1595,10 @@ const ACT = {
   privacy: () => { sheet = { t: 'privacy' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
+  solde: el => { const v = solde(el.dataset.d); sheet = { t: 'solde', d: el.dataset.d, m: v != null ? inEuro(Math.abs(v)) : '', neg: v < 0 }; },
+  soldeneg: () => { sheet.neg = !sheet.neg; },
+  soldesave: async () => { const v = parseEuro(sheet.m); if (v == null) { sheet.err = 'Indiquez un montant.'; return; } await updateDoc(fRef(), { [`soldes.${sheet.d}`]: sheet.neg ? -v : v }); sheet = null; flash('Solde noté'); },
+  ecartadd: async el => { const m = { start: el.dataset.m, next: B.moisSuivant(el.dataset.m) }, v = +el.dataset.v; await addDoc(col('operations'), { sens: 'sortie', montant: v, categorie: 'divers', date: B.addDays(m.next, -1), note: 'Écart avec le compte', provision: null, defi: null, env: null, auteur: user.uid, creeLe: Date.now(), via: 'ecart' }); flash(`${eu(v, true)} ajoutés`, `Dans Divers, au ${B.parse(B.addDays(m.next, -1)).getDate()} ${nomMois(m.start)}.`); },
   depok: () => { ls.set('pb-dep-' + debutSuivi(), '1'); },
   essaisdel: async () => {
     if (arm !== 'essaisdel') { arm = 'essaisdel'; return; } arm = null;

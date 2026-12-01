@@ -540,3 +540,10 @@ export function planObjectif({ objectif, rev, prel, quot, postes = [], prefere =
   }
   return { capacite, ecart, pistes, trouve, manque: Math.max(0, ecart - trouve) };
 }
+
+/* ---------- vérifier avec le compte : la variation réelle du compte courant face à ce que l'appli a compté ---------- */
+// Hypothèse : épargne, placements et provisions vont sur d'autres comptes. ecart < 0 : de l'argent est sorti sans être noté (ou un décalage).
+export function verifCompte({ sDebut, sFin, rev, entrees = 0, prel, epargne = 0, depenses = 0 }) {
+  const attendu = rev + entrees - prel - epargne - depenses, reel = sFin - sDebut, ecart = reel - attendu;
+  return { attendu, reel, ecart, colle: Math.abs(ecart) <= Math.max(2000, Math.round(rev * 0.01)) };
+}
