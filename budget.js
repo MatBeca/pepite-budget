@@ -358,31 +358,11 @@ export function avis(x) {
   return out;
 }
 // Les trois priorités : d'abord le rouge, puis l'orange, dans l'ordre de PRIORITE.
-// boost : indicateurs que la personne a dit vouloir travailler ; à feu égal, ils passent devant.
-const rangBoost = (b, id) => { const i = b.indexOf(id); return i < 0 ? 99 : i; };
-export const priorites = (a, n = 3, boost = []) => a.filter(i => i.niv === 'rouge' || i.niv === 'orange').sort((p, q) => (p.niv === q.niv ? 0 : p.niv === 'rouge' ? -1 : 1) || rangBoost(boost, p.id) - rangBoost(boost, q.id) || PRIORITE.indexOf(p.id) - PRIORITE.indexOf(q.id)).slice(0, n);
+export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv === 'orange').sort((p, q) => (p.niv === q.niv ? 0 : p.niv === 'rouge' ? -1 : 1) || PRIORITE.indexOf(p.id) - PRIORITE.indexOf(q.id)).slice(0, n);
 
-/* ---------- défis : faire baisser un poste du quotidien, palier par palier ---------- */
-export const DEFI_CATS = ['courses', 'midi', 'sorties', 'shopping', 'loisirs', 'transport', 'cadeaux', 'divers'];
-// Un palier d'environ 7 % ; 15 % pour les repas du midi, où une gamelle remplace facilement un repas acheté.
-export const PALIER = { midi: 0.15 };
-export const cibleDefi = (cat, base) => Math.max(0, Math.floor(base * (1 - (PALIER[cat] ?? 0.07)) / 1000) * 1000);
+/* ---------- postes du quotidien qu'on peut baisser dans « Y arriver » ---------- */
+export const POSTES_BAISSE = ['courses', 'midi', 'sorties', 'shopping', 'loisirs', 'transport', 'cadeaux', 'divers'];
 export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (o.sens === 'sortie' && estNotee(o) && o.categorie === cat && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
-// Propositions classées par gain : la moyenne réelle des 3 derniers mois complets, ou le budget à défaut.
-export function proposeDefis(ops, budgetsCat = {}, mois = []) {
-  const ref = mois.slice(0, 3), out = [];
-  for (const cat of DEFI_CATS) {
-    const mesure = ref.some(m => depCat(ops, cat, m) > 0);
-    const base = mesure ? Math.round(ref.reduce((s, m) => s + depCat(ops, cat, m), 0) / ref.length) : (budgetsCat[cat] || 0);
-    if (base < 5000) continue;
-    const cible = cibleDefi(cat, base);
-    out.push({ cat, base, cible, gain: base - cible, mesure });
-  }
-  return out.sort((a, b) => b.gain - a.gain);
-}
-// Un défi compte toute une catégorie, ou seulement les dépenses marquées pour lui (« Habits des filles »).
-export const depDefi = (ops, D, m) => D.type === 'tag' ? ops.reduce((s, o) => s + (o.sens === 'sortie' && estNotee(o) && o.defi === D.id && o.date >= m.start && o.date < m.next ? o.montant : 0), 0) : depCat(ops, D.cat, m);
-export const MAX_DEFIS = 3;
 
 /* ---------- import d'une capture bancaire (texte lu sur le téléphone) ---------- */
 const sansAcc = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -489,51 +469,16 @@ export function lignesMots(mots) {
   return rows.sort((a, b) => a.cy - b.cy).map(r => r.w.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(' ')).join('\n');
 }
 
-/* ---------- profil : ce que la personne dit d'elle-même, pour adapter l'accompagnement ---------- */
-// cats : postes à mettre en défi en premier ; defi : défi personnel à proposer ; prio : indicateurs du diagnostic à faire passer devant.
-export const PROFIL_TRAITS = {
-  findemois: { l: 'J\'ai du mal à finir le mois', prio: ['plan', 'decouvert'] },
-  flou: { l: 'Je ne vois pas où part l\'argent' },
-  impulsif: { l: 'J\'achète sur un coup de tête', cats: ['shopping'] },
-  midi: { l: 'Je mange souvent dehors le midi', cats: ['midi'] },
-  sorties: { l: 'Restos, livraisons et sorties', cats: ['sorties'] },
-  courses: { l: 'Les courses montent vite', cats: ['courses'] },
-  enfants: { l: 'Les enfants coûtent plus que prévu', defi: 'Dépenses des enfants', tc: 'shopping' },
-  vetements: { l: 'Les vêtements', defi: 'Vêtements', tc: 'shopping' },
-  voiture: { l: 'La voiture et le carburant', cats: ['transport'] },
-  abonnements: { l: 'Trop d\'abonnements' },
-  habitude: { l: 'Une petite dépense de tous les jours', defi: 'Mes petites habitudes', tc: 'divers' },
-  epargne0: { l: 'Je n\'arrive pas à mettre de côté', prio: ['epargne', 'coussin'] },
-  credits: { l: 'Mes crédits pèsent', prio: ['endettement'] },
-  dort: { l: 'Mon épargne dort', prio: ['ordre', 'diversif'] },
-  couple: { l: 'On parle peu d\'argent à deux' }
-};
-export const PROFIL_BUTS = {
-  serenite: { l: 'Finir le mois sereinement', prio: ['plan', 'decouvert'] },
-  coussin: { l: 'Me constituer un coussin', prio: ['coussin'] },
-  projet: { l: 'Financer un projet (vacances, voiture, travaux…)', prio: ['epargne'] },
-  dettes: { l: 'Rembourser plus vite', prio: ['endettement'] },
-  investir: { l: 'Commencer à investir', prio: ['ordre', 'coussin', 'epargne'] },
-  transmettre: { l: 'Préparer l\'avenir de mes enfants', prio: ['epargne'] }
-};
-export const PROFIL_RYTHMES = { jour: '30 secondes par jour', semaine: 'Une fois par semaine', detail: 'J\'aime les chiffres détaillés' };
-export const profilVide = p => !p || !(p.buts || []).length;
-export const catsProfil = p => [...new Set((p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.cats || []))];
-export const prioProfil = p => [...new Set([...(p?.buts || []).flatMap(k => PROFIL_BUTS[k]?.prio || []), ...(p?.traits || []).flatMap(k => PROFIL_TRAITS[k]?.prio || [])])];
-// Défis proposés : d'abord les postes que la personne a désignés, puis ceux où l'effort rapporte le plus.
-export const trierDefis = (L, p) => { const c = catsProfil(p), r = k => { const i = c.indexOf(k); return i < 0 ? 99 : i; }; return L.map((x, i) => [x, i]).sort((a, b) => r(a[0].cat) - r(b[0].cat) || a[1] - b[1]).map(x => x[0]); };
-
 /* ---------- « Y arriver » : l'écart entre l'objectif d'épargne et le plan, et où le trouver ---------- */
-// Effort plafond par poste, au-delà des paliers de défi : c'est le prix d'un objectif ambitieux.
+// Effort raisonnable par poste, pour la proposition de Pépite (la personne reste libre d'aller plus loin, jusqu'à zéro).
 export const EFFORT_MAX = { midi: 0.3, sorties: 0.25, shopping: 0.25, loisirs: 0.2, cadeaux: 0.2, divers: 0.2, courses: 0.1, transport: 0.1 };
 // objectif : ce que la personne veut mettre de côté chaque mois (épargne, placements, provisions) ;
-// quot : son quotidien de référence (dépenses réelles moyennes, sinon budgets) ; postes : [{ cat, base }] ; prefere : postes désignés dans son profil.
-export function planObjectif({ objectif, rev, prel, quot, postes = [], prefere = [] }) {
+// quot : son quotidien de référence (dépenses réelles moyennes, sinon budgets) ; postes : [{ cat, base }].
+export function planObjectif({ objectif, rev, prel, quot, postes = [] }) {
   const capacite = rev - prel - quot, ecart = Math.max(0, objectif - capacite);
-  const rang = c => { const i = prefere.indexOf(c); return i < 0 ? 99 : i; };
   // base0 : le budget avant une première baisse ; l'effort plafond se compte depuis lui, pour ne pas baisser deux fois.
-  const L = postes.filter(p => DEFI_CATS.includes(p.cat)).map(p => { const b0 = Math.max(p.base0 || 0, p.base); return { ...p, max: Math.floor(b0 * (EFFORT_MAX[p.cat] ?? 0.1) / 1000) * 1000 - (b0 - p.base) }; }).filter(p => p.max >= 1000)
-    .sort((a, b) => rang(a.cat) - rang(b.cat) || b.max - a.max);
+  const L = postes.filter(p => POSTES_BAISSE.includes(p.cat)).map(p => { const b0 = Math.max(p.base0 || 0, p.base); return { ...p, max: Math.floor(b0 * (EFFORT_MAX[p.cat] ?? 0.1) / 1000) * 1000 - (b0 - p.base) }; }).filter(p => p.max >= 1000)
+    .sort((a, b) => b.max - a.max);
   const pistes = []; let trouve = 0;
   for (const p of L) {
     if (trouve >= ecart) break;

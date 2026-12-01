@@ -105,11 +105,6 @@ assert.equal(av.find(i => i.id === 'endettement').exces, 30000);
 assert.equal(av.find(i => i.id === 'coussin').manque, 750000); assert.equal(av.find(i => i.id === 'coussin').delai, 38);
 assert.equal(av.find(i => i.id === 'epargne').manque, 20000);
 assert.deepEqual(B.priorites(av).map(i => i.id), ['endettement', 'coussin', 'crypto']);
-// Défis : courses à 1 340 € de moyenne → 1 240 € ; midi à 340 € → 280 € (palier de 15 %)
-const ocT = { start: '2026-10-01', next: '2026-11-01' };
-const opsD = [{ sens: 'sortie', montant: 134000, categorie: 'courses', date: '2026-10-12' }, { sens: 'sortie', montant: 34000, categorie: 'midi', date: '2026-10-15' }, { sens: 'sortie', montant: 3000, categorie: 'sante', date: '2026-10-15' }];
-const pdf = B.proposeDefis(opsD, { sorties: 20000 }, [ocT]);
-assert.deepEqual(pdf.map(x => [x.cat, x.base, x.cible, x.mesure]), [['courses', 134000, 124000, true], ['midi', 34000, 28000, true], ['sorties', 20000, 18000, false]]);
 // Capture bancaire : solde en tête ignoré, dates d'en-tête reprises, signes, libellés nettoyés
 const capA = B.lireReleve('Compte courant\n1 254,32 €\nVENDREDI 28 NOVEMBRE\nCB CARREFOUR MARKET -148,10 €\nREMB MUTUELLE HARMONIE +90,00 €\nJEUDI 27 NOVEMBRE\nCB AMAZON PAYMENTS -1 029,99 €\nVIR SALAIRE ACME +3 250,00 €', '2026-11-29');
 assert.deepEqual(capA.map(o => [o.date, o.sens, o.montant, o.libelle]), [['2026-11-28', 'sortie', 14810, 'Carrefour Market'], ['2026-11-28', 'entree', 9000, 'Remb Mutuelle Harmonie'], ['2026-11-27', 'sortie', 102999, 'Amazon Payments'], ['2026-11-27', 'entree', 325000, 'Salaire Acme']]);
@@ -124,15 +119,10 @@ const bx = (x, y, t, c = 90) => ({ text: t, confidence: c, bbox: { x0: x, x1: x 
 assert.equal(B.lignesMots([bx(300, 52, '86,45'), bx(10, 50, 'LECLERC'), bx(260, 51, '-'), bx(0, 48, '©'), bx(10, 90, 'Hier')]), 'LECLERC - 86,45\nHier');
 assert.equal(B.devineCat('Carrefour Market', 'sortie'), 'courses'); assert.equal(B.devineCat('Uber Eats', 'sortie'), 'sorties'); assert.equal(B.devineCat('Amazon Prime', 'sortie'), 'abonnements');
 assert.equal(B.devineCat('Boulangerie Paul', 'sortie', { 'boulangerie paul': 'midi' }), 'midi'); assert.equal(B.devineCat('Mutuelle Harmonie', 'entree'), 'rembourse');
-// Profil : défis triés, priorités relevées à feu égal
-const pf = { traits: ['midi', 'impulsif'], buts: ['coussin'] };
-assert.deepEqual(B.trierDefis([{ cat: 'courses' }, { cat: 'shopping' }, { cat: 'midi' }], pf).map(x => x.cat), ['midi', 'shopping', 'courses']);
-assert.deepEqual(B.priorites(av, 3, B.prioProfil(pf)).map(i => i.id), ['coussin', 'endettement', 'crypto']);
-assert.ok(B.profilVide({ traits: ['midi'], buts: [] })); assert.ok(!B.profilVide(pf));
 // Y arriver : 6 000 de revenus, 2 700 prélevés, 2 000 de quotidien → 1 300 possibles ; objectif 2 500 → 1 200 à trouver
-const yo = B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }, { cat: 'sorties', base: 20000 }, { cat: 'sante', base: 10000 }], prefere: ['midi'] });
+const yo = B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }, { cat: 'sorties', base: 20000 }, { cat: 'sante', base: 10000 }] });
 assert.deepEqual([yo.capacite, yo.ecart, yo.trouve, yo.manque], [130000, 120000, 25000, 95000]);
-assert.deepEqual(yo.pistes.map(p => [p.cat, p.gain]), [['midi', 10000], ['courses', 10000], ['sorties', 5000]]);
+assert.deepEqual(yo.pistes.map(p => [p.cat, p.gain]), [['courses', 10000], ['midi', 10000], ['sorties', 5000]]);
 const yo2 = B.planObjectif({ objectif: 100000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }] });
 assert.deepEqual([yo2.ecart, yo2.pistes.length], [0, 0]);
 const yo3 = B.planObjectif({ objectif: 135000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }] });
