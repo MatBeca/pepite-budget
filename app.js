@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.21.1';
+const VERSION = 'v2.22.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -142,6 +142,10 @@ function vieMesuree() {
 }
 /* Le plan : revenus − ce qui part tout seul − épargne = quotidien. */
 const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.mensuel(r), 0);
+// Prélèvements comptés dans le quotidien d'un mois : équivalent mensuel, sauf les charges trimestrielles ou annuelles
+// que la personne préfère compter le mois où elles tombent (lisse: false).
+const enBloc = r => r.lisse === false && ['trimestrielle', 'annuelle'].includes(r.frequence);
+const prelDuMois = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + (enBloc(r) ? B.occurrences(r, m.start, m.next).length * r.montant : B.mensuel(r)), 0);
 // Prélèvements réellement passés sur le compte un mois donné (une charge trimestrielle tombe d'un coup) : pour la vérification avec le compte.
 const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + B.occurrences(r, m.start, m.next).length * r.montant, 0);
 // Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
@@ -171,7 +175,7 @@ function epSerie() {
   while (m && m.start >= B.debutMois(debutSuivi()) && epOk(m)) { n++; m = { start: B.moisPrecedent(m.start), next: m.start }; }
   return n;
 }
-const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelMois(), epargne: epBilan(m).compte, ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
+const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelDuMois(m), epargne: epBilan(m).compte, ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
 const calc = () => calcDe(curMois(), today());
 // Bilan d'un mois terminé, comme s'il était le dernier jour du mois.
 const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
@@ -1060,7 +1064,7 @@ function calendrierHTML(dep, btns = false) {
 // Avant le 1er : on règle son plan et on prend le pli de noter, sans que ça compte encore.
 function rodageView() {
   const d = debutSuivi(), j = B.diffDays(today(), d), jm = B.diffDays(d, B.moisSuivant(d));
-  const quot = B.revenusMensuels(RECS) - prelMois() - epPlan();
+  const quot = B.revenusMensuels(RECS) - prelDuMois({ start: d, next: B.moisSuivant(d) }) - epPlan();
   const notees = OPS.filter(o => o.via !== 'auto' && B.estNotee(o));
   const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), libre = quot - bud;
   return `${topbar()}<main class="view">
@@ -1137,7 +1141,7 @@ function planView() {
   return `${topbar()}<main class="view"><h2>Mon plan</h2>
 <section class="card plan"><h3>1. Chaque mois</h3>
 ${row('recs', 'data-v="entree"', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', `<span class="g">+${money(rev, '', true)}</span>`)}
-${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}
+${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}${(() => { const t = today(), cm = { start: B.debutMois(t), next: B.moisSuivant(t) }, v = prelDuMois(cm); return v !== prel ? `<p class="soft small">${v > prel ? `En ${nomMois(t)}, ${eu(v, true)} comptés dans votre quotidien : une charge trimestrielle ou annuelle tombe ce mois-ci.` : `En ${nomMois(t)}, seulement ${eu(v, true)} comptés dans votre quotidien : vos charges trimestrielles ou annuelles ne tombent pas ce mois-ci.`}</p>` : ''; })()}
 ${row('quot', '', 'Ce qui va partir au cours du mois', 'Votre quotidien : courses, carburant, sorties…', `−${money(bud, '', true)}`)}
 <div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
 ${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
@@ -1430,7 +1434,7 @@ ${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite 
 ${r.categorie === 'logement' || r.categorie === 'immolocatif' ? `<p class="hint">${LOGRULE}</p>` : ''}<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}
 <label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>
 ${r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
-${['trimestrielle', 'annuelle'].includes(r.frequence) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || 1)).join('')}</select></label>` : ''}
+${['trimestrielle', 'annuelle'].includes(r.frequence) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || 1)).join('')}</select></label>${r.sens === 'sortie' && !B.EPARGNE_CATS.includes(r.categorie) ? `<p class="small"><b>Dans mon quotidien</b></p><div class="pills"><button class="pill" data-act="reclisse" data-v="1" aria-pressed="${r.lisse !== false}">Lissé : ${r.frequence === 'annuelle' ? 'un douzième' : 'un tiers'} chaque mois</button><button class="pill" data-act="reclisse" data-v="0" aria-pressed="${r.lisse === false}">Le mois où il tombe</button></div><p class="soft small">${r.lisse === false ? `Le mois du prélèvement, votre quotidien baisse de tout le montant ; les ${r.frequence === 'annuelle' ? 'autres mois' : 'deux mois suivants'}, vous êtes tranquille.${r.frequence === 'annuelle' ? ' Pour un gros montant, une provision évite le mois difficile.' : ''}` : 'Votre quotidien reste le même chaque mois ; gardez de côté ce qui est réservé jusqu\'au prélèvement.'}</p>` : ''}` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.auto" ${('auto' in r ? r.auto : isAuto(r)) ? 'checked' : ''}><span>${r.sens === 'entree' ? 'Versé automatiquement sur mon compte' : ep ? 'Versé automatiquement (virement programmé ou prélèvement)' : 'Prélevé automatiquement'} : déjà déduit de votre plan. Décochez si vous le réglez vous-même : il apparaîtra dans « À cocher ».</span></label>
 ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.estPaie" ${r.estPaie ? 'checked' : ''}><span>C'est ma paie principale (sa date sert à savoir quel mois votre épargne finance)</span></label>` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.pause" ${r.actif === false ? 'checked' : ''}><span>En pause</span></label>
@@ -1668,14 +1672,15 @@ const ACT = {
   recs: el => { sheet = { t: 'recs', f: el?.dataset?.v || sheet?.f || 'sortie' }; arm = null; },
   recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); sheet = { t: 'rec', back: el.dataset.b || 'recs', r: { ...r, m: inEuro(r.montant) } }; },
   recnew: el => { const v = el.dataset.v, ep = v === 'epargne', s = ep ? 'sortie' : v; sheet = { t: 'rec', back: ep ? 'plan' : sheet?.t === 'abos' ? 'abos' : 'recs', r: { sens: s, libelle: el.dataset.l || '', m: el.dataset.m || '', categorie: el.dataset.c || (ep ? 'livret' : s === 'entree' ? 'salaire' : 'logement'), frequence: 'mensuelle', jour: s === 'entree' || ep ? F.reglages.jourPaie : 1, actif: true, ...(ep ? { auto: false } : {}) } }; },
+  reclisse: el => { sheet.r.lisse = el.dataset.v === '1' ? true : false; },
   recsave: async () => {
     const r = sheet.r, m = parseEuro(r.m);
     if (!m) return flash('Indiquez un montant');
-    const data = { libelle: (r.libelle || '').trim() || (B.CATS[r.categorie] || B.CATS_IN[r.categorie] || {}).label || 'Opération', sens: r.sens, montant: m, categorie: r.categorie, frequence: r.frequence || 'mensuelle', jour: Number(r.jour) || 1, mois: Number(r.mois) || 1, actif: !r.pause && r.actif !== false ? true : false, estPaie: !!r.estPaie };
+    const data = { libelle: (r.libelle || '').trim() || (B.CATS[r.categorie] || B.CATS_IN[r.categorie] || {}).label || 'Opération', sens: r.sens, montant: m, categorie: r.categorie, frequence: r.frequence || 'mensuelle', jour: Number(r.jour) || 1, mois: Number(r.mois) || 1, ...(['trimestrielle', 'annuelle'].includes(r.frequence) && r.lisse === false ? { lisse: false } : {}), actif: !r.pause && r.actif !== false ? true : false, estPaie: !!r.estPaie };
     if ('pause' in r) data.actif = !r.pause;
     data.manuel = !('auto' in r ? r.auto : isAuto(r));
     if (data.estPaie) for (const x of RECS) if (x.estPaie && x.id !== r.id) await updateDoc(doc(col('recurrences'), x.id), { estPaie: false });
-    if (r.id) await updateDoc(doc(col('recurrences'), r.id), data); else await addDoc(col('recurrences'), { ...data, creeLe: Date.now() });
+    if (r.id) await updateDoc(doc(col('recurrences'), r.id), { ...data, ...(data.lisse === false ? {} : { lisse: deleteField() }) }); else await addDoc(col('recurrences'), { ...data, creeLe: Date.now() });
     if (data.estPaie && data.frequence === 'mensuelle' && data.jour !== F.reglages.jourPaie) await updateDoc(fRef(), { 'reglages.jourPaie': data.jour });
     sheet = sheet.back === 'plan' ? null : { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; flash('Enregistré');
   },
