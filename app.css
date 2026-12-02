@@ -364,7 +364,7 @@ details.card summary{font-weight:700;cursor:pointer}
 .espaces{display:flex;gap:6px;justify-content:center;margin:-4px auto 8px;padding:4px;border-radius:999px;background:light-dark(#fff,#2a2745);width:fit-content;box-shadow:0 1px 0 var(--line)}
 .espaces button{border:0;background:none;font:inherit;font-weight:800;font-size:14px;padding:6px 14px;border-radius:999px;color:var(--soft);cursor:pointer}.espaces button[aria-pressed="true"]{background:var(--blue);color:#fff}
 .invit{background:light-dark(#eef3ff,#262a48);border-radius:14px;padding:10px 12px;margin:8px 0}.invit .code{font:700 26px Fredoka,sans-serif;letter-spacing:.18em;text-align:center;margin:4px 0}
-.link.backc{display:block;margin:0 auto 16px}.btn.danger{color:var(--red,#d64545)}
+.link.backc{display:block;margin:0 auto 16px}.btn.ghost.danger{color:var(--red,#d64545)}
 /* Y arriver : un champ par poste, à largeur fixe */
 .objt .amt{flex:none;width:104px;gap:4px}.objt .amt input{width:100%;min-width:0;min-height:42px;font-size:18px;padding:6px 8px}.objt .amt b{font-size:18px}
 .objt .ppl .iconbtn{width:40px;height:40px;font-size:16px}.objt .ppl small.g{color:var(--grow);font-weight:800}.objt .ppl small.warn{color:var(--red);font-weight:700}
