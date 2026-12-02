@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.31.3';
+const VERSION = 'v2.32.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -855,6 +855,9 @@ ${pr.length ? `<div class="card"><h3>Vos priorités</h3>${pr.map((i, n) => `<div
 <p class="soft small">Le diagnostic complet, indicateur par indicateur, vous attend dans Mon plan.</p>`;
 }
 
+// Ce qui a été repris ce mois-ci sur l'épargne de précaution pour payer une dépense : l'épargne nette du mois en tient compte.
+const reprises = m => OPS.filter(o => o.provision === 'precaution' && o.sens === 'sortie' && o.date >= m.start && o.date < m.next);
+const repriseTxt = (m, ep) => { const R = reprises(m), t = R.reduce((x, o) => x + o.montant, 0); return t ? `<small>moins ${eu(t, true)} repris sur votre précaution${R.length === 1 ? ` (${R[0].note ? `« ${esc(R[0].note)} »` : (B.CATS[R[0].categorie] || B.CATS.divers).label.toLowerCase()})` : ''} : ${ep - t >= 0 ? `${eu(ep - t, true)} mis de côté net` : `${eu(t - ep, true)} repris net`}</small>` : ''; };
 // Le nom d'un poste du quotidien, tel qu'affiché dans le plan.
 const posteLbl = cat => VIELBL[cat] || (B.CATS[cat] || B.CATS.divers).label;
 
@@ -883,7 +886,7 @@ function pointCard() {
   const b = bilanMois(m), e = epBilan(m), prevu = b.budget + b.entrees, dep = b.depenses + b.epExtra;
   const lst = B.ajustements(OPS.filter(B.estNotee), F.reglages.budgetsCat || {}, moisComplets(3), VIECATS);
   return `<section class="card recal point"><div class="say">${MASCOT(b.reste >= 0 ? 'fiere' : 'etonnee', 'hm', b.reste >= 0 ? 'wave' : 'mouth')}<p><b>Le point ${deMois(m.start)}</b><br>${b.reste >= 0 ? `Vous êtes resté dans votre plan : ${eu(b.reste, true)} non dépensés.` : `Vous avez dépassé votre quotidien de ${eu(-b.reste, true)}.`}</p></div>
-<dl class="calc"><div><dt>Quotidien prévu</dt><dd>${money(prevu, '', true)}</dd></div><div><dt>Noté dans l'appli</dt><dd>${money(dep, '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${eu(e.fait, true)} sur ${eu(e.prevu, true)}` : 'rien de prévu'}</dd></div></dl>
+<dl class="calc"><div><dt>Quotidien prévu</dt><dd>${money(prevu, '', true)}</dd></div><div><dt>Noté dans l'appli</dt><dd>${money(dep, '', true)}</dd></div><div><dt>Épargne et placements${repriseTxt(m, e.fait)}</dt><dd>${e.prevu ? `${eu(e.fait, true)} sur ${eu(e.prevu, true)}` : 'rien de prévu'}</dd></div></dl>
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 ${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
@@ -992,6 +995,7 @@ function santeJour(c, ry) {
   const tous = x, v = tous.filter(i => i.niv === 'vert').length;
   return `<button class="sfmini" data-act="diag" aria-label="Voir mon diagnostic"><span class="dots">${tous.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span>${v} au vert sur ${tous.length}</span>${I.chev}</button>`;
 }
+let heroAct = '';
 // Pourquoi on est en avance sur le prévu : on part des dépenses réellement notées ce mois-ci, jamais d'une supposition.
 function avanceCause(c, ry) {
   const bc = F.reglages.budgetsCat || {}, dep = OPS.filter(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= c.start && o.date < c.next && o.date >= debutSuivi());
@@ -1001,7 +1005,8 @@ function avanceCause(c, ry) {
   const hors = dep.filter(o => !(bc[o.categorie] > 0)).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
   if (H >= ry.ecart * 0.5) {
     const o = hors[0], pre = (F.epargne || 0) >= o.montant;
-    return `${hors.length > 1 ? `Surtout des dépenses hors budget (${eu(H, true)}), dont ${nom(o)}` : `C'est votre dépense non prévue ${nom(o)}`} : ${eu(o.montant, true)}. ${pre ? 'Si elle est exceptionnelle, ouvrez-la (dernières dépenses ou historique) et choisissez « Payé avec : Épargne de précaution » : votre quotidien ne la portera plus.' : 'Vos autres postes devront la compenser d\'ici la fin du mois.'}`;
+    if (pre) heroAct = `<div class="row"><button class="btn sm" data-act="precop" data-id="${o.id}">C'est fait : payée avec ma précaution</button></div>`;
+    return `${hors.length > 1 ? `Surtout des dépenses hors budget (${eu(H, true)}), dont ${nom(o)}` : `C'est votre dépense non prévue ${nom(o)}`} : ${eu(o.montant, true)}. ${pre ? `Si elle est exceptionnelle, payez-la avec votre épargne de précaution : virez ${eu(o.montant, true)} de votre livret vers votre compte, puis dites-le ici. Votre quotidien ne la portera plus.` : 'Vos autres postes devront la compenser d\'ici la fin du mois.'}`;
   }
   // 2. Sinon, le poste qui va le plus vite par rapport à son budget.
   const k = ry.ecoule / ry.jm, par = {};
@@ -1011,6 +1016,7 @@ function avanceCause(c, ry) {
   return `Surtout ${posteLbl(top.cat).toLowerCase()} : ${eu(top.v, true)} sur ${eu(bc[top.cat], true)} pour le mois.${top.cat === 'courses' ? ' Si c\'était un gros plein, il vous couvre pour plusieurs jours.' : ' Levez le pied sur ce poste.'}`;
 }
 function heroState(c) {
+  heroAct = '';
   const last = OPS.find(o => o.sens === 'sortie' && B.estNotee(o));
   const z = (F.jours0 || []).slice().sort().at(-1), lastD = [last?.date, z].filter(Boolean).sort().at(-1);
   const sansSaisie = lastD ? B.diffDays(lastD, today()) : B.diffDays(debutSuivi(), today());
@@ -1129,11 +1135,11 @@ function homeView() {
   const M = marches(), mc = marcheCourante(M), next = mc && mc.actions.find(a => !a.done);
   const fin = B.addDays(c.next, -1);
   return `${topbar()}<main class="view">
-<section class="hero${c.reste < 0 ? ' neg' : ''}"><h3 class="htitle">Ma santé financière</h3><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>
+<section class="hero${c.reste < 0 ? ' neg' : ''}"><h3 class="htitle">Ma santé financière</h3><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>${heroAct}
 ${santeJour(c, ry)}
 <button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste ce mois-ci</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}${(() => { const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), hb = ry.prevu - bud; return hb > 0 ? `, dont ${eu(hb, true)} encore libres` : ''; })()}${chargesNote(c).map(t => `<span class="lbl cn">${t}</span>`).join('')}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(ry.dep, true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
-${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
+${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
 </section>
 ${(() => { const F2 = [pointCard(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 
@@ -1202,7 +1208,7 @@ function histView() {
     const moyCard = moy ? `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft small">Par mois, sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[k] || c.label}</dt><dd>${money(v, '', true)}${bc[k] ? `<small class="soft"> / ${eu(bc[k], true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft">Disponible le 1er ${nomMois(moyDispo())}, après votre premier mois complet.${enRodage() ? ` Votre suivi démarre le 1er ${nomMois(debutSuivi())}.` : ''}</p></section>`;
     return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}${moyCard}${moisPasses().map((m, i) => { const b = i === 0 ? calc() : bilanMois(m), e = epBilan(m), P = points()[m.start] || {};
       return `<section class="card"><h3>${i === 0 ? `${cap(nomMois(m.start))} (en cours)` : cap(nomMois(m.start, true))}</h3>
-<dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : '—'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
+<dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements${repriseTxt(m, e.fait)}</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : '—'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
   }
   const q = filt.q.trim().toLowerCase();
   const list = OPS.filter(o => o.via !== 'auto' && (!filt.qui || o.auteur === filt.qui) && (filt.env === 'tout' || o.sens === filt.env || (filt.env === 'epargne' && o.categorie === 'placement')) && (!q || (o.note || '').toLowerCase().includes(q) || catLbl(o).label.toLowerCase().includes(q)));
@@ -1656,6 +1662,12 @@ const ACT = {
   // saisie
   key: el => { padS.buf = B.padPress(padS.buf, el.dataset.k); },
   padsens: el => { padS.sens = el.dataset.v; padS.cat = null; },
+  precop: async el => {
+    const o = OPS.find(x => x.id === el.dataset.id); if (!o || o.provision) return;
+    await updateDoc(doc(col('operations'), o.id), { provision: 'precaution' });
+    await updateDoc(fRef(), { epargne: increment(-o.montant) });
+    flash('Payée avec votre précaution', `${eu(o.montant, true)} repris sur votre épargne de précaution : votre quotidien n'en porte plus rien, et ce que vous mettez de côté ce mois-ci est ajusté.`);
+  },
   padprov: el => { padS.prov = el.dataset.v || null; },
   paddate: el => { padS.date = el.dataset.v; },
   padall: () => { padS.all = true; },
