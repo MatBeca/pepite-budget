@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.31.2';
+const VERSION = 'v2.31.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -992,6 +992,24 @@ function santeJour(c, ry) {
   const tous = x, v = tous.filter(i => i.niv === 'vert').length;
   return `<button class="sfmini" data-act="diag" aria-label="Voir mon diagnostic"><span class="dots">${tous.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span>${v} au vert sur ${tous.length}</span>${I.chev}</button>`;
 }
+// Pourquoi on est en avance sur le prévu : on part des dépenses réellement notées ce mois-ci, jamais d'une supposition.
+function avanceCause(c, ry) {
+  const bc = F.reglages.budgetsCat || {}, dep = OPS.filter(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= c.start && o.date < c.next && o.date >= debutSuivi());
+  if (!dep.length) return '';
+  const nom = o => o.note ? `« ${esc(o.note)} »` : `${(B.CATS[o.categorie] || B.CATS.divers).label.toLowerCase()}`;
+  // 1. Une dépense hors de vos budgets du quotidien (administratif, imprévu, poste à zéro) : c'est elle, on le dit.
+  const hors = dep.filter(o => !(bc[o.categorie] > 0)).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
+  if (H >= ry.ecart * 0.5) {
+    const o = hors[0], pre = (F.epargne || 0) >= o.montant;
+    return `${hors.length > 1 ? `Surtout des dépenses hors budget (${eu(H, true)}), dont ${nom(o)}` : `C'est votre dépense non prévue ${nom(o)}`} : ${eu(o.montant, true)}. ${pre ? 'Si elle est exceptionnelle, ouvrez-la (dernières dépenses ou historique) et choisissez « Payé avec : Épargne de précaution » : votre quotidien ne la portera plus.' : 'Vos autres postes devront la compenser d\'ici la fin du mois.'}`;
+  }
+  // 2. Sinon, le poste qui va le plus vite par rapport à son budget.
+  const k = ry.ecoule / ry.jm, par = {};
+  for (const o of dep) par[o.categorie] = (par[o.categorie] || 0) + o.montant;
+  const top = Object.entries(par).filter(([cat]) => bc[cat] > 0).map(([cat, v]) => ({ cat, v, av: v - bc[cat] * k })).sort((x, y) => y.av - x.av)[0];
+  if (!top || top.av <= 0) return '';
+  return `Surtout ${posteLbl(top.cat).toLowerCase()} : ${eu(top.v, true)} sur ${eu(bc[top.cat], true)} pour le mois.${top.cat === 'courses' ? ' Si c\'était un gros plein, il vous couvre pour plusieurs jours.' : ' Levez le pied sur ce poste.'}`;
+}
 function heroState(c) {
   const last = OPS.find(o => o.sens === 'sortie' && B.estNotee(o));
   const z = (F.jours0 || []).slice().sort().at(-1), lastD = [last?.date, z].filter(Boolean).sort().at(-1);
@@ -1004,8 +1022,7 @@ function heroState(c) {
   if (c.part < 1 && B.diffDays(debutSuivi(), today()) < 14) return { e: 'clin-doeil', p: 'point', txt: `Bienvenue ! ${cap(mois)} était déjà entamé : votre quotidien est compté à partir du ${debutJ}, soit ${eu(c.budget, true)} pour ${Math.round(c.part * B.diffDays(c.start, c.next))} jours.` };
   if (sansSaisie >= 3) return { e: 'endormie', txt: `Pas de dépense notée depuis ${sansSaisie} jours. Un petit rattrapage ?` };
   const ry = rythme(c);
-  if (ry.prevu > 0 && ry.ecart > ry.prevu * 0.1) return { e: 'inquiete', txt: `Vous dépensez plus vite que prévu : ${eu(ry.ecart, true)} de plus qu'à ce stade du mois. Levez le pied sur les sorties et les achats.` };
-  if (ry.prevu > 0 && ry.ecart > 0) return { e: 'etonnee', p: 'mouth', txt: `Un peu en avance sur le prévu (${eu(ry.ecart, true)}). Rien d'inquiétant si c'était une grosse course : elle vous couvre pour plusieurs jours.` };
+  if (ry.prevu > 0 && ry.ecart > 0) { const fort = ry.ecart > ry.prevu * 0.1; return { e: fort ? 'inquiete' : 'etonnee', p: fort ? undefined : 'mouth', txt: `${fort ? 'Vous dépensez plus vite que prévu' : 'Un peu en avance sur le prévu'} : ${eu(ry.ecart, true)} de plus qu'à ce stade du mois. ${avanceCause(c, ry)}` }; }
   const sr = B.serieActuelle(OPS, today(), joursSerie());
   if (sr >= 3) return { e: 'fiere', p: 'rest', txt: `${sr} jours d'affilée à noter vos dépenses. Continuez !` };
   const top = B.priorites(avisData().x, 1)[0];
