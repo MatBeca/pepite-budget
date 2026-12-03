@@ -10,3 +10,6 @@ export const firebaseConfig = {
 
 // Contact affiché dans la politique de confidentialité.
 export const CONTACT = 'matthieu.becamel@gmail.com';
+
+// Seul ce compte voit le tableau de bord d'usage (comme dans l'appli enfants).
+export const ADMIN = 'matthieu.becamel@gmail.com';

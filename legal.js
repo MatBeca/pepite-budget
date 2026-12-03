@@ -1,5 +1,5 @@
 // Politique de confidentialité de C'est Pépite Épargne, accessible sans compte (#confidentialite).
-export const PRIVACY_VERSION = '2026-12-01';
+export const PRIVACY_VERSION = '2026-12-03';
 
 export function privacyHTML({ contact, back }) {
   const mail = `<a href="mailto:${contact}">${contact}</a>`;
@@ -15,7 +15,7 @@ export function privacyHTML({ contact, back }) {
 <p><b>Votre budget</b> : ce que vous saisissez vous-même. Vos revenus et vos charges régulières, les dépenses et rentrées notées, leur catégorie, leur date et une note facultative, le solde de votre compte courant que vous indiquez, le montant de votre épargne disponible que vous déclarez, vos réglages (jour de paie, répartition des enveloppes, épargne prévue) et votre progression dans l'escalier. L'appli n'a jamais accès à vos comptes bancaires et ne vous demande ni nom de banque, ni numéro de compte. Si vous importez une capture d'écran de votre banque, elle est lue sur votre téléphone, n'est envoyée nulle part et n'est pas conservée : seules les opérations que vous validez sont enregistrées, comme une saisie, ainsi que les corrections de catégorie que vous faites (les premiers mots du libellé et la catégorie choisie), pour mieux classer la fois suivante.</p>
 <p><b>Foyer commun</b>, si vous en créez ou en rejoignez un : ses membres voient son plan et ses dépenses, avec le prénom de qui les a notées. Votre espace perso reste visible de vous seul, y compris pour le créateur de l'appli. Une invitation contient le prénom de qui invite et expire au bout de 48 heures ; vous pouvez quitter le foyer commun à tout moment.</p>
 <p><b>Les soldes de votre compte courant</b>, si vous choisissez de les noter le 1er du mois : seulement le montant, pour vérifier au point du mois que vos notes collent à votre compte. Jamais de nom de banque ni de numéro de compte.</p>
-<p><b>Des repères d'usage</b> : par semaine, le nombre d'ouvertures et de saisies, les jours d'utilisation et la façon dont la saisie a été faite (bouton ou raccourci). Ils servent uniquement à améliorer l'appli et à décider de son évolution, sans nom ni adresse e-mail dans les analyses. Vous pouvez les désactiver dans les réglages.</p>
+<p><b>Des repères d'usage</b> : par semaine, le nombre d'ouvertures et de saisies, les jours d'utilisation, la façon dont la saisie a été faite (bouton, raccourci ou capture), les journées sans dépense déclarées, la version de l'appli, son installation sur l'écran d'accueil et le nombre de membres du foyer. Aucun montant, aucune opération ni aucun libellé n'en fait partie, et le contenu de votre espace n'est jamais consulté. Ils servent uniquement à améliorer l'appli et à décider de son évolution, sans nom ni adresse e-mail dans les analyses. Vous pouvez les désactiver dans les réglages.</p>
 <p><b>Vos avis</b> : les messages envoyés depuis « Donner mon avis », avec la date et la version de l'appli.</p>
 <p><b>Sur votre téléphone seulement</b> : le thème, le mode discret et le code d'accès. Ils ne nous sont jamais envoyés.</p>
 

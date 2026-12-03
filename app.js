@@ -2,15 +2,15 @@
 import { Idiomorph } from './vendor/idiomorph.esm.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, deleteDoc, getDocs, getDoc, writeBatch, increment, arrayUnion, arrayRemove, deleteField, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { firebaseConfig, CONTACT } from './config.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, deleteDoc, getDocs, getDoc, writeBatch, collectionGroup, increment, arrayUnion, arrayRemove, deleteField, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { firebaseConfig, CONTACT, ADMIN } from './config.js';
 import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.32.1';
+const VERSION = 'v2.33.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -26,6 +26,7 @@ const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 's
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const dLong = k => { const d = B.parse(k); return `${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}`; };
 const MOISC = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const fmtD = k => { if (!k) return '–'; const d = B.parse(k); return `${d.getDate() === 1 ? '1er' : d.getDate()} ${MOISC[d.getMonth()]}`; };
 const dShort = k => { const d = B.parse(k); return `${d.getDate()} ${MOISC[d.getMonth()]}`; };
 const dDay = k => `le ${B.parse(k).getDate()}`;
 const parseEuro = s => { const t = String(s || '').replace(/[\s  €]/g, '').replace('.', ','); if (!/^\d+(,\d{0,2})?$/.test(t)) return null; return B.toCents(t); };
@@ -74,6 +75,7 @@ let pendingAdd = params.has('add'), pendingImp = params.has('partage');
 document.documentElement.dataset.theme = theme;
 
 // Espaces : chaque compte a son espace perso (privé) et peut appartenir à un foyer commun, rejoint sur invitation.
+let adminData = null, adminErr = '';
 let espace = null, ESPACES = [], subE = null, subF = null, invitCode = params.get('invit') || ls.get('pb-invit', ''), INVIT = null;
 if (params.get('invit')) ls.set('pb-invit', params.get('invit'));
 const fid = () => espace || user.uid;
@@ -130,7 +132,7 @@ try {
 function listenFoyer() {
   subsF.push(onSnapshot(col('operations'), s => { opsOk = true; OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
   subsF.push(onSnapshot(col('recurrences'), s => { recsOk = true; RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
-  usage('ouvertures');
+  usage('ouvertures', { v: VERSION, inst: standalone(), m: (F.membres || []).length || 1 });
 }
 
 /* ---------- mesure d'usage (désactivable) ---------- */
@@ -1246,6 +1248,60 @@ ${PEPS.map(([g, l]) => `<h4>${g}</h4><div class="pepgrid">${l.map(([id, , t, c])
 </main>${tabbar()}`;
 }
 
+/* ---------- tableau de bord d'usage (réservé au créateur) ---------- */
+// Le créateur ne lit jamais le contenu des foyers : seulement les mesures d'usage hebdomadaires (foyers/{id}/usage/{semaine}) et les avis.
+const isAdmin = () => !!(user && user.email && user.email.toLowerCase() === ADMIN.toLowerCase());
+async function loadAdmin() {
+  if (!isAdmin()) return;
+  adminErr = ''; adminData = null; render();
+  try {
+    const [us, av] = await Promise.all([getDocs(collectionGroup(db, 'usage')), getDocs(collection(db, 'avis')).catch(() => null)]);
+    const esp = {};
+    us.forEach(d => { const f = d.ref.parent.parent; if (!f || f.parent.id !== 'foyers') return; (esp[f.id] = esp[f.id] || {})[d.id] = d.data(); });
+    const avis = []; if (av) av.forEach(d => { const x = d.data(); if (x.app === 'budget') avis.push(x); }); avis.sort((x, y) => (y.date || 0) - (x.date || 0));
+    adminData = { at: Date.now(), esp, avis };
+  } catch (e) { console.error(e); adminErr = 'Lecture impossible : vérifiez que les règles Firestore publiées sont les dernières.'; }
+  render();
+}
+function adminStats() {
+  const mien = new Set([user.uid, user.uid + '_perso', ...ESPACES.map(e => e.id)]), t = today(), il = n => B.addDays(t, -n);
+  const P = (x, n) => n ? `${Math.round(100 * x / n)} %` : '–';
+  const rows = Object.entries(adminData.esp).filter(([id]) => !mien.has(id)).map(([id, W]) => {
+    const sem = Object.values(W), jours = [...new Set(sem.flatMap(s => s.jours || []))].sort(), som = k => sem.reduce((x, s) => x + (s[k] || 0), 0);
+    const der = Object.keys(W).sort().map(k => W[k]).filter(s => s.v).pop() || {};
+    return { id, jours, first: jours[0] || '', last: jours.at(-1) || '', semaines: Object.keys(W).filter(k => (W[k].jours || []).length), actSem: sem.filter(s => (s.jours || []).length).length,
+      ouv: som('ouvertures'), sai: som('saisies'), cap: som('captures'), capS: som('capture'), rac: som('raccourci'), zero: som('zero'),
+      v: der.v || '', inst: sem.some(s => s.inst), m: Math.max(1, ...sem.map(s => s.m || 1)), perso: id.endsWith('_perso') };
+  }).filter(r => r.jours.length);
+  const n = rows.length, D = (x, y) => (B.parse(y) - B.parse(x)) / 864e5;
+  const old7 = rows.filter(r => r.first <= il(7)), old28 = rows.filter(r => r.first <= il(28));
+  const semaines = Array.from({ length: 8 }, (_, i) => { const k = weekKey(B.addDays(t, -7 * (7 - i))); return { k, label: k.slice(5), v: rows.filter(r => r.semaines.includes(k)).length }; });
+  const actives = rows.filter(r => r.actSem), jSem = actives.length ? actives.reduce((x, r) => x + r.jours.length / r.actSem, 0) / actives.length : 0, sSem = actives.length ? actives.reduce((x, r) => x + r.sai / r.actSem, 0) / actives.length : 0;
+  const vers = Object.entries(rows.reduce((m, r) => (r.v && (m[r.v] = (m[r.v] || 0) + 1), m), {})).sort((x, y) => y[0].localeCompare(x[0], 'fr', { numeric: true }));
+  return { rows, n, act7: rows.filter(r => r.last > il(7)).length, act30: rows.filter(r => r.last > il(30)).length, new7: rows.filter(r => r.first > il(7)).length, new30: rows.filter(r => r.first > il(30)).length,
+    ret1: P(old7.filter(r => D(r.first, r.last) >= 7).length, old7.length), ret4: P(old28.filter(r => D(r.first, r.last) >= 28).length, old28.length), old7: old7.length, old28: old28.length,
+    inst: P(rows.filter(r => r.inst).length, n), communs: rows.filter(r => r.m > 1).length, persos: rows.filter(r => r.perso).length,
+    habit: P(actives.filter(r => r.jours.length / r.actSem >= 3).length, actives.length), jSem: nb(Math.round(jSem * 10) / 10), sSem: nb(Math.round(sSem * 10) / 10),
+    capt: P(rows.filter(r => r.cap).length, n), part: P(rows.reduce((x, r) => x + r.capS, 0), rows.reduce((x, r) => x + r.sai, 0)), rac: P(rows.filter(r => r.rac).length, n), zero: P(rows.filter(r => r.zero).length, n), semaines, vers };
+}
+function adminView() {
+  const head = `${topbar()}<main class="view"><button class="backlink" data-act="go" data-v="reglages">‹ Réglages</button><h2>Tableau de bord d'usage</h2>`;
+  if (!isAdmin()) return head + '<p>Accès réservé.</p></main>' + tabbar();
+  if (adminErr) return head + `<p class="warn">${esc(adminErr)}</p><div class="row"><button class="btn sm" data-act="adminreload">Réessayer</button></div></main>${tabbar()}`;
+  if (!adminData) return head + `<p class="soft">Chargement des mesures…</p></main>${tabbar()}`;
+  const s = adminStats(), max = Math.max(1, ...s.semaines.map(w => w.v)), line = (l, v) => `<li><span>${l}</span><b>${v}</b></li>`;
+  const kpi = (v, l, sub) => `<div class="kpi"><b>${v}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  return head + `<p class="soft small">Tous les espaces, hors les vôtres, qui n'ont pas coupé les statistiques. Mis à jour à ${new Date(adminData.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}. <button class="link" data-act="adminreload">Actualiser</button></p>
+<div class="kpis">${kpi(s.n, 'espaces suivis', `+${s.new7} en 7 j · +${s.new30} en 30 j`)}${kpi(s.act7, 'actifs cette semaine', `${s.act30} sur 30 jours`)}${kpi(s.ret4, 'encore là après 4 semaines', `sur ${s.old28} espace${s.old28 > 1 ? 's' : ''} assez ancien${s.old28 > 1 ? 's' : ''}`)}${kpi(s.inst, 'ont installé l\'appli', '')}</div>
+<section class="card"><h3>Espaces actifs par semaine</h3><div class="wkbars">${s.semaines.map(w => `<div><i style="height:${Math.round(100 * w.v / max)}%"></i><b>${w.v}</b><small>${w.label}</small></div>`).join('')}</div></section>
+<section class="card"><h3>Rétention</h3><ul class="kv">${line('Encore actifs après 1 semaine', `${s.ret1} <small class="soft">(${s.old7})</small>`)}${line('Encore actifs après 4 semaines', `${s.ret4} <small class="soft">(${s.old28})</small>`)}${line('Ouvrent l\'appli 3 jours par semaine ou plus', s.habit)}</ul></section>
+<section class="card"><h3>Ce qui est utilisé</h3><ul class="kv">${line('Jours d\'ouverture par semaine active', s.jSem)}${line('Saisies par semaine active', s.sSem)}${line('Ont importé une capture bancaire', s.capt)}${line('· part des saisies venues d\'une capture', s.part)}${line('Ont utilisé le raccourci « Ajouter »', s.rac)}${line('Ont déclaré une journée sans dépense', s.zero)}${line('Foyers communs (deux comptes ou plus)', s.communs)}${line('Espaces perso', s.persos)}</ul></section>
+<section class="card"><h3>Espaces (pseudonymes)</h3><ul class="kv">${s.rows.sort((x, y) => y.last.localeCompare(x.last)).slice(0, 30).map(r => line(`${r.perso ? '🔒' : r.m > 1 ? '👥' : '👤'} ${r.id.slice(0, 5)} <small class="soft">depuis le ${fmtD(r.first)}${r.inst ? ' · installée' : ''}${r.v ? ` · ${esc(r.v)}` : ''}</small>`, `${r.jours.length} j · ${r.sai} saisie${r.sai > 1 ? 's' : ''} · vu le ${fmtD(r.last)}`)).join('') || '<li><span class="soft">Aucun espace pour l\'instant.</span></li>'}</ul></section>
+<section class="card"><h3>Versions utilisées</h3><ul class="kv">${s.vers.map(([v, k]) => line(esc(v), k)).join('') || '<li><span class="soft">Pas encore de donnée : les versions sont mesurées depuis la v2.33.</span></li>'}</ul></section>
+<section class="card"><h3>Avis (${adminData.avis.length})</h3>${adminData.avis.length ? `<ul class="avislist">${adminData.avis.slice(0, 40).map(x => `<li><small class="soft">${fmtD(new Date(x.date).toISOString().slice(0, 10))} · ${esc(x.v || '')}</small><p>${esc(x.text)}</p></li>`).join('')}</ul>` : '<p class="soft small">Aucun avis pour l\'instant.</p>'}</section>
+<section class="card"><h3>Comment lire ces chiffres</h3><p class="small">Le chiffre qui compte le plus est la rétention à 4 semaines : au-delà de 40 %, l'habitude est prise. Pour une appli de budget, ouvrir l'appli 3 jours par semaine est le signe d'un suivi réel ; en dessous, la promesse ne tient pas au quotidien. Un espace = un foyer commun ou un espace perso : une même personne peut en avoir deux. Les personnes qui ont coupé les statistiques n'apparaissent pas.</p></section>
+</main>${tabbar()}`;
+}
 function reglagesView() {
   const R = F.reglages;
   const it = (act, t, s) => `<button class="item" data-act="${act}"><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span>${I.chev}</button>`;
@@ -1268,6 +1324,7 @@ ${it('privacy', 'Confidentialité', '')}
 <h4>Compte</h4>
 <div class="item"><span><b>${esc(user.email)}</b><small>Même compte que l'appli enfants C'est Pépite</small></span></div>
 <div class="row"><button class="btn ghost full" data-act="logout">Se déconnecter</button></div>
+${isAdmin() ? it('admin', 'Tableau de bord d\'usage', 'Réservé au créateur') : ''}
 <p class="soft small center">C'est Pépite Épargne ${VERSION}</p>
 </main>${tabbar()}`;
 }
@@ -1589,7 +1646,7 @@ function render() {
   else if (!unlocked) h = lockView();
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
   else if (!F) h = ob ? (commun() ? topbar() : '') + obView() + (commun() ? `<button class="link backc" data-act="espace" data-v="${commun().id}">‹ Revenir au foyer commun</button>` : '') + sheetView() : `${commun() ? topbar() : ''}<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
-  else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView }[view] || homeView)() + sheetView();
+  else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView, admin: adminView }[view] || homeView)() + sheetView();
   if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
   document.body.classList.toggle('noscroll', !!sheet);
@@ -1613,6 +1670,8 @@ async function wipe() {
 }
 
 const ACT = {
+  admin: () => { view = 'admin'; scrollTo(0, 0); loadAdmin(); },
+  adminreload: () => loadAdmin(),
   go: el => { view = el.dataset.v; sheet = null; arm = null; scrollTo(0, 0); },
   add: () => openPad(),
   close: () => { sheet = null; arm = null; showPepites(); },
