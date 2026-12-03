@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.34.1';
+const VERSION = 'v2.34.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1418,6 +1418,7 @@ ${it('guidego', 'Comment ça marche ?', 'La visite guidée en six écrans')}
 ${it('avis', 'Donner mon avis', 'Une idée, un bug, une remarque')}
 ${it('csv', 'Exporter mon historique', 'Tableau CSV pour Excel ou Google Sheets')}
 <div class="item sw"><span><b>Statistiques d'usage</b><small>Anonymes, pour améliorer l'appli</small></span><button class="tog" data-act="stats" aria-pressed="${!F.statsOff}"><i></i></button></div>
+<button class="item" data-act="apropos"><span class="aboutic"><img src="img/matthieu.jpg" alt="" width="40" height="40"></span><span><b>Qui a créé Pépite ?</b><small>L'histoire de l'appli</small></span>${I.chev}</button>
 ${it('privacy', 'Confidentialité', '')}
 <button class="item danger" data-act="wipe"><span><b>${arm === 'wipe' ? 'Touchez encore pour tout effacer' : 'Supprimer mes données Pépite Épargne'}</b><small>${arm === 'wipe' ? 'Définitif : opérations, réglages, escalier' : 'Votre compte reste utilisable pour l\'appli enfants'}</small></span></button>
 <h4>Compte</h4>
@@ -1439,7 +1440,7 @@ ${up ? '' : '<p class="soft small">Vous utilisez déjà l\'appli enfants C\'est 
 ${form.err ? `<p class="err">${esc(form.err)}</p>` : ''}
 <button class="btn full" type="submit" ${form.busy ? 'disabled' : ''}>${up ? 'Créer mon compte' : 'Me connecter'}</button>
 ${up ? '' : '<button class="link" type="button" data-act="reset">Mot de passe oublié ?</button>'}</form>
-<div class="footlinks"><button class="link" data-act="privacy">Confidentialité</button></div></main>`;
+<div class="footlinks"><button class="link" data-act="apropos">Qui a créé Pépite ?</button><button class="link" data-act="privacy">Confidentialité</button></div></main>`;
 }
 
 function obView() {
@@ -1700,6 +1701,18 @@ ${n < 3 ? `<p class="soft">Prochaine marche : ${marches()[n].titre}.</p>` : '<p 
 <button class="btn full" data-act="close">Continuer</button></div>`;
 }
 
+// « Qui a créé Pépite ? », comme dans l'appli enfants : l'histoire du créateur et ce que l'appli ne fera jamais.
+function aproposSheet() {
+  return `<div class="sheet"><header><h3>À propos</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
+<article class="about"><div class="aboutid"><img src="img/matthieu.jpg" alt="Portrait de Matthieu, créateur de Pépite" width="88" height="88"><div><h2>Qui a créé Pépite ?</h2><p class="soft">Matthieu, papa de trois enfants</p></div></div>
+<p>J'ai découvert l'investissement à 35 ans. Avant, rien : pas un euro placé pendant des années, faute de savoir comment faire. Personne ne me l'avait appris.</p>
+<p>Alors j'ai appris à la dure. Je me suis formé au métier de conseiller en investissements financiers (CIF), puis j'ai suivi avec ORICA les formations IOBSP niveau 1 et IAS niveau 3, pour comprendre ces arcanes de l'intérieur.</p>
+<div class="chips"><span>Formé au métier de CIF</span><span>IOBSP niveau 1</span><span>IAS niveau 3 · ORICA</span></div>
+<p>J'ai d'abord créé C'est Pépite pour mes enfants, pour leur apprendre à mettre de côté et à faire grandir leur argent. Puis une évidence s'est imposée : avant d'investir, il faut pouvoir épargner. Et pour épargner, il faut savoir où passe l'argent du mois.</p>
+<p>Pépite Épargne est né de là : un plan simple, ce qu'il vous reste chaque jour, les mois chargés vus de loin, et l'épargne décidée en premier. Sans connexion à votre banque, sans publicité, et sans jamais rien vous vendre.</p>
+<blockquote>Pépite Épargne, c'est l'outil que j'aurais aimé avoir à 25 ans : savoir chaque mois ce que je peux mettre de côté, et le faire vraiment.</blockquote>
+<p class="note">Pépite Épargne est un outil d'organisation budgétaire. Il ne constitue pas un conseil en investissement et ne recommande aucun produit ni établissement.</p></article></div>`;
+}
 function simpleSheet(t, body, foot) { return `<div class="sheet"><header><h3>${t}</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>${body}${foot || ''}</div>`; }
 
 function sheetView() {
@@ -1729,6 +1742,7 @@ function sheetView() {
   else if (t === 'peps') { const ids = sheet.ids; h = `<div class="sheet cele">${MASCOT('eblouie', 'xl', 'wave', 'wide')}<h3>${ids.length > 1 ? `${ids.length} nouvelles pépites !` : 'Nouvelle pépite !'}</h3>${ids.length === 1 ? `${pepSVG(ids[0], 'pep big')}<p><b>${PEP[ids[0]].t}</b> : ${PEP[ids[0]].c.charAt(0).toLowerCase() + PEP[ids[0]].c.slice(1)}.</p><p class="soft small">Une pépite ${MATS[PEP[ids[0]].mat].mat}.</p>` : `<div class="pepgrid">${ids.map(id => `<div class="pepc on">${pepSVG(id)}<b>${PEP[id].t}</b></div>`).join('')}</div>`}<button class="btn full" data-act="close">Continuer</button><button class="link" data-act="go" data-v="pepites">Voir ma collection</button></div>`; }
   else if (t === 'pepzoom') { const id = sheet.id; h = `<div class="sheet cele">${pepSVG(id, 'pep big')}<h3>${PEP[id].t}</h3><p>${PEP[id].c}.</p><p class="soft small">Une pépite ${MATS[PEP[id].mat].mat}, gagnée le ${dLong((F.pepites || {})[id] || today())}.</p><button class="btn full" data-act="close">Fermer</button></div>`; }
   else if (t === 'installhow') h = simpleSheet('Installer l\'appli', isIOS ? `<ol class="steps"><li>Ouvrez cette page dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li><li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>` : `<ol class="steps"><li>Ouvrez cette page dans <b>Chrome</b>.</li><li>Touchez le menu <b>⋮</b> en haut à droite.</li><li>Choisissez <b>Installer l'application</b> ou <b>Ajouter à l'écran d'accueil</b>.</li></ol>`, '<div class="row"><button class="btn full" data-act="close">J\'ai compris</button></div>');
+  else if (t === 'apropos') h = aproposSheet();
   else if (t === 'privacy') h = `<div class="sheet">${privacyHTML({ contact: CONTACT, back: 'close' })}</div>`;
   return `<div class="scrim" data-act="scrim">${h}</div>`;
 }
@@ -1790,6 +1804,7 @@ const ACT = {
   reset: async () => { if (!form.email) { form.err = 'Indiquez votre e-mail, puis touchez de nouveau « Mot de passe oublié ».'; return; } try { await sendPasswordResetEmail(auth, form.email); flash('E-mail envoyé', 'Suivez le lien pour choisir un nouveau mot de passe.'); } catch (e) { form.err = 'Envoi impossible. Vérifiez l\'adresse.'; } },
   logout: async () => { await signOut(auth); view = 'home'; sheet = null; ob = null; ls.set('pb-pin', ''); pinHash = ''; unlocked = true; },
   privacy: () => { sheet = { t: 'privacy' }; },
+  apropos: () => { sheet = { t: 'apropos' }; },
   install: async () => { if (!installEv) return; const e = installEv; installEv = null; e.prompt(); await e.userChoice.catch(() => {}); },
   installhow: () => { sheet = { t: 'installhow' }; },
   solde: el => { const v = solde(el.dataset.d); sheet = { t: 'solde', d: el.dataset.d, m: v != null ? inEuro(Math.abs(v)) : '', neg: v < 0 }; },
