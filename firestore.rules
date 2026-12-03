@@ -47,6 +47,14 @@ service cloud.firestore {
     match /config/pushPrivate {
       allow read, write: if isAdmin();
     }
+    // Notifications de l'appli adultes : préférences, messages préparés par le téléphone et appareils abonnés.
+    // Chacun ne lit et n'écrit que les siens ; la tâche planifiée les envoie avec la clé de service.
+    match /notifs/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+      match /appareils/{dev} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
     // ---------- C'est Pépite Épargne (appli adultes, ex-Budget) ----------
     // Un foyer appartient à ses membres. Chaque compte a son espace perso (identifiant = uid, ou uid_perso
     // si son foyer d'origine est devenu commun) et peut rejoindre un foyer commun avec une invitation.

@@ -1,0 +1,10 @@
+{
+  "name": "pepite-epargne-notify",
+  "private": true,
+  "type": "module",
+  "description": "Envoi des notifications de Pépite Épargne (tâche planifiée GitHub Actions)",
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "web-push": "^3.6.7"
+  }
+}

@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.33.0';
+const VERSION = 'v2.34.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -76,6 +76,7 @@ document.documentElement.dataset.theme = theme;
 
 // Espaces : chaque compte a son espace perso (privé) et peut appartenir à un foyer commun, rejoint sur invitation.
 let adminData = null, adminErr = '';
+let pushState = null, pushBusy = false, NP = null, npSig = '', npT = null;
 let espace = null, ESPACES = [], subE = null, subF = null, invitCode = params.get('invit') || ls.get('pb-invit', ''), INVIT = null;
 if (params.get('invit')) ls.set('pb-invit', params.get('invit'));
 const fid = () => espace || user.uid;
@@ -133,6 +134,8 @@ function listenFoyer() {
   subsF.push(onSnapshot(col('operations'), s => { opsOk = true; OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
   subsF.push(onSnapshot(col('recurrences'), s => { recsOk = true; RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
   usage('ouvertures', { v: VERSION, inst: standalone(), m: (F.membres || []).length || 1 });
+  if (params.get('n')) usage('notifClic');
+  if (pushState === null) checkPush();
 }
 
 /* ---------- mesure d'usage (désactivable) ---------- */
@@ -1248,6 +1251,99 @@ ${PEPS.map(([g, l]) => `<h4>${g}</h4><div class="pepgrid">${l.map(([id, , t, c])
 </main>${tabbar()}`;
 }
 
+/* ---------- notifications : peu, utiles, jamais anxiogènes ---------- */
+// Le téléphone prépare lui-même les messages des 40 prochains jours (notifs/{uid}) ; la tâche planifiée se contente de les
+// envoyer à l'heure dite, sans jamais lire le contenu des foyers. Au plus une notification par jour, jamais la nuit.
+const NREF = () => doc(db, 'notifs', user.uid);
+const NPREFS = { echeances: true, point: true, rappel: true };
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function devId(endpoint) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)); return [...new Uint8Array(h)].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join(''); }
+async function checkPush() {
+  pushState = pushState || 'off';
+  // Préférences lues dans tous les cas : un autre téléphone abonné profite du planning préparé ici.
+  try { const d = await getDoc(NREF()); NP = d.exists() ? d.data() : {}; } catch (e) { NP = {}; }
+  if (!pushSupported()) pushState = isIOS && !standalone() ? 'ios-install' : 'unsupported';
+  else if (Notification.permission === 'denied') pushState = 'denied';
+  else try { const r = await navigator.serviceWorker.ready, sub = await r.pushManager.getSubscription(); pushState = sub ? 'on' : 'off'; } catch (e) { pushState = 'unsupported'; }
+  render();
+}
+async function pushOn() {
+  if (pushBusy) return;
+  const permP = Notification.requestPermission(); pushBusy = true; render();
+  try {
+    const perm = await permP;
+    if (perm !== 'granted') { pushState = perm === 'denied' ? 'denied' : 'off'; return; }
+    const cfg = await getDoc(doc(db, 'config', 'push')), pub = cfg.exists() && cfg.data().publicKey;
+    if (!pub) { flash('Les notifications ne sont pas encore prêtes', 'Réessayez un peu plus tard.'); return; }
+    const r = await navigator.serviceWorker.ready, sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(pub) }), j = sub.toJSON();
+    await setDoc(doc(db, 'notifs', user.uid, 'appareils', await devId(j.endpoint)), { endpoint: j.endpoint, keys: j.keys, d: today(), ua: /Android/i.test(UA) ? 'Android' : isIOS ? 'iPhone' : 'Ordinateur' });
+    NP = { ...(NP || {}), prefs: { ...NPREFS, ...((NP || {}).prefs || {}), on: true } };
+    await setDoc(NREF(), { prefs: NP.prefs }, { merge: true });
+    npSig = ''; planNotifs(); pushState = 'on'; usage('notifOn');
+    flash('Notifications activées', 'Au plus une par jour, et seulement quand c\'est utile.');
+  } catch (e) { console.error(e); flash('Activation impossible pour le moment', 'Vérifiez la connexion, puis réessayez.'); }
+  finally { pushBusy = false; render(); }
+}
+async function pushOff() {
+  if (pushBusy) return; pushBusy = true; render();
+  try {
+    const r = await navigator.serviceWorker.ready, sub = await r.pushManager.getSubscription();
+    if (sub) { await deleteDoc(doc(db, 'notifs', user.uid, 'appareils', await devId(sub.endpoint))).catch(() => {}); await sub.unsubscribe(); }
+    pushState = 'off'; flash('Notifications coupées sur ce téléphone');
+  } catch (e) { flash('Désactivation impossible pour le moment'); }
+  finally { pushBusy = false; render(); }
+}
+// Les messages à venir pour l'espace ouvert : échéances trimestrielles ou annuelles (3 jours avant), échéances à cocher
+// (2 jours avant), mois chargé à choisir (le 20 du mois d'avant), point du mois (le 1er) avec la bonne nouvelle d'un mois sans charge.
+function notifsAVenir() {
+  const t = today(), fin = B.addDays(t, 40), now = Date.now(), L = [];
+  const at = (k, h, mi = 0) => { const d = B.parse(k); d.setHours(h, mi, 0, 0); return d.getTime(); };
+  const add = (id, k, h, mi, kind, title, body, url = './') => { const ms = at(k, h, mi); if (ms > now) L.push({ id: `${id}-${fid().slice(0, 6)}`, at: ms, kind, title, body, url }); };
+  const parJour = {};
+  for (const r of RECS) {
+    if (r.sens !== 'sortie' || r.actif === false || B.estEpargne(r)) continue;
+    const bloc = enBloc(r), avant = bloc ? 3 : r.manuel ? 2 : 0; if (!avant) continue;
+    for (const d of B.occurrences(r, t, fin)) { const k = B.addDays(d, -avant); (parJour[k] = parJour[k] || []).push({ r, d, avant }); }
+  }
+  for (const [k, X] of Object.entries(parJour)) {
+    const noms = et(X.map(x => `${x.r.libelle} (${eu(x.r.montant, true)}, le ${jo(x.d)})`)), coche = X.some(x => x.r.manuel), dans = X[0].avant === 3 ? 'Dans 3 jours' : 'Dans 2 jours';
+    add(`ech-${k}`, k, 18, 0, 'echeances', `${dans} : ${X.length > 1 ? `${X.length} échéances` : X[0].r.libelle}`, `${noms}. C'est prévu dans votre plan : rien à faire${coche ? ', sauf la cocher une fois payée' : ', juste à le savoir'}.`);
+  }
+  // Mois chargé : un seul rappel, le 20 du mois d'avant, tant que rien n'est choisi.
+  const nx = B.moisSuivant(B.debutMois(t)), mc = moisCharge(moisDe(nx));
+  if (mc && !lissages()[nx]) add(`mc-${nx}`, B.addDays(B.debutMois(t), 19), 18, 0, 'echeances', `${cap(nomMois(nx))} sera chargé`, `${nomsTombe(blocMois(moisDe(nx)).tombe).replace(/« |»/g, '')} ${blocMois(moisDe(nx)).tombe.length > 1 ? 'tombent' : 'tombe'} en ${nomMois(nx)}. Trois façons de l'absorber en douceur vous attendent dans l'appli.`);
+  // Point du mois, le 1er au matin, avec une bonne nouvelle quand il y en a une.
+  const X = blocMois(moisDe(nx)), libre = X.bloc.length && !X.tombe.length;
+  add(`pt-${nx}`, nx, 9, 30, 'point', `Le point de ${nomMois(B.debutMois(t))} est prêt`, `Deux minutes pour voir ce qui a marché et décider de la suite.${libre ? ` Et bonne nouvelle : pas de charge trimestrielle en ${nomMois(nx)}, votre quotidien respire.` : ''}`, './?n=point');
+  return L.sort((x, y) => x.at - y.at);
+}
+// Écrit le planning (au plus une fois toutes les quelques secondes, et seulement s'il a changé).
+function planNotifs() {
+  if (!user || !F || !opsOk || !recsOk || !(NP && NP.prefs && NP.prefs.on)) return;
+  clearTimeout(npT);
+  npT = setTimeout(() => {
+    try {
+      const items = notifsAVenir(), lastNote = [...OPS.filter(o => o.sens === 'sortie' && B.estNotee(o)).map(o => o.date), ...(F.jours0 || [])].sort().pop() || null;
+      const sig = JSON.stringify([fid(), items.map(i => [i.id, i.at, i.body]), lastNote]); if (sig === npSig) return; npSig = sig;
+      setDoc(NREF(), { plans: { [fid()]: items }, lastNote, maj: Date.now() }, { merge: true }).catch(e => console.error(e));
+    } catch (e) { console.error(e); }
+  }, 1500);
+}
+function notifsSheet() {
+  const p = { ...NPREFS, ...((NP && NP.prefs) || {}) }, on = pushState === 'on';
+  const tog = (k, t, s) => `<div class="item sw"><span><b>${t}</b><small>${s}</small></span><button class="tog" data-act="npref" data-k="${k}" aria-pressed="${p[k] !== false}" ${on ? '' : 'disabled'}><i></i></button></div>`;
+  const etat = pushState === 'ios-install' ? '<p class="warn small">Sur iPhone, installez d\'abord l\'appli sur l\'écran d\'accueil (Partager, puis « Sur l\'écran d\'accueil »), et ouvrez-la depuis son icône.</p>'
+    : pushState === 'unsupported' ? '<p class="warn small">Ce navigateur ne permet pas les notifications. Ouvrez l\'appli installée sur votre téléphone.</p>'
+    : pushState === 'denied' ? '<p class="warn small">Les notifications sont bloquées pour Pépite dans les réglages du téléphone. Autorisez-les, puis revenez ici.</p>' : '';
+  return simpleSheet('Notifications', `<p class="soft small">Peu, et seulement quand c'est utile : jamais plus d'une par jour, jamais la nuit.</p>${etat}
+<div class="item sw"><span><b>Sur ce téléphone</b><small>${on ? 'Activées' : 'Coupées'}</small></span><button class="tog" data-act="${on ? 'pushoff' : 'pushon'}" aria-pressed="${on}" ${pushBusy || ['ios-install', 'unsupported', 'denied'].includes(pushState) ? 'disabled' : ''}><i></i></button></div>
+<h4>Ce que vous recevez</h4>
+${tog('echeances', 'Échéances à venir', 'Une charge trimestrielle ou annuelle 3 jours avant, une charge à cocher 2 jours avant, un mois chargé à anticiper.')}
+${tog('point', 'Point du mois et bonnes nouvelles', 'Le 1er au matin.')}
+${tog('rappel', 'Petit rappel de saisie', 'Si rien n\'a été noté depuis 3 jours, le soir, au plus une fois par semaine.')}`, '');
+}
+
 /* ---------- tableau de bord d'usage (réservé au créateur) ---------- */
 // Le créateur ne lit jamais le contenu des foyers : seulement les mesures d'usage hebdomadaires (foyers/{id}/usage/{semaine}) et les avis.
 const isAdmin = () => !!(user && user.email && user.email.toLowerCase() === ADMIN.toLowerCase());
@@ -1309,6 +1405,7 @@ function reglagesView() {
 <p class="soft small">Vos revenus, prélèvements, budgets et objectif d'épargne se règlent dans <button class="link" data-act="go" data-v="plan">Mon plan</button>.</p>
 <h4>Mon budget</h4>
 ${it('foyer', 'Foyer commun', enCommun() ? F.membres.map(u => esc(nomDe(u))).join(', ') : 'À deux, chacun son compte : partager un foyer')}
+${it('notifs', 'Notifications', pushState === 'on' ? 'Activées sur ce téléphone' : 'Échéances à venir, point du mois : à activer')}
 ${it('mois', 'Taille de mon coussin', `${R.moisCoussin || 3} mois de dépenses essentielles`)}
 <h4>Sur ce téléphone</h4>
 <div class="item sw"><span><b>Mode discret</b><small>Montants floutés jusqu'au toucher</small></span><button class="tog" data-act="discret" aria-pressed="${discret}"><i></i></button></div>
@@ -1622,6 +1719,7 @@ function sheetView() {
   else if (t === 'ep') h = simpleSheet('Mon épargne disponible', `<p>Le total de ce que vous avez de côté et pourriez utiliser en cas d'imprévu (livrets, comptes d'épargne), sans l'épargne de vos enfants. L'appli ne le voit pas : c'est vous qui le tenez à jour.</p><label>Montant<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? inEuro(epargne()))}"><b>€</b></span></label>`, `<div class="row"><button class="btn" data-act="epsave">Enregistrer</button></div>`);
   else if (t === 'mois') h = simpleSheet('La taille de votre coussin', `<p>On conseille souvent 3 mois de dépenses essentielles, et plutôt 6 si vos revenus sont irréguliers (indépendant, intérim, primes variables).</p><div class="pills">${[3, 4, 5, 6].map(n => `<button class="pill" data-act="moisset" data-v="${n}" aria-pressed="${(F.reglages.moisCoussin || 3) === n}">${n} mois</button>`).join('')}</div><p class="soft small">Soit ${eu(besoin() * (F.reglages.moisCoussin || 3), true)} avec ${F.reglages.moisCoussin || 3} mois.</p>`, `<div class="row"><button class="btn gr" data-act="moisok">Valider</button></div>`);
   else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>${B.estEpargne(sheet.r) ? '' : `<p class="soft small">Prévu : ${eu(sheet.r.montant)}. Si vous payez moins, la différence revient à votre quotidien du mois ; si vous payez plus, elle en est retirée. Le montant prévu dans votre plan ne change pas.</p>`}`, `<div class="row"><button class="btn ghost sm" data-act="occskip">Pas ce mois-ci</button><button class="btn gr sm" data-act="occsave">Confirmer</button></div>`);
+  else if (t === 'notifs') h = notifsSheet();
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
   else if (t === 'pin') h = simpleSheet(pinHash ? 'Retirer le code' : 'Choisir un code', pinHash ? '<p>Le code d\'accès sera retiré de ce téléphone.</p>' : `<p>4 chiffres, demandés à chaque ouverture sur ce téléphone.</p><input class="pinin" inputmode="numeric" maxlength="4" data-f="sheet.v" value="${esc(sheet.v || '')}" autocomplete="off">`, `<div class="row"><button class="btn" data-act="pinsave">${pinHash ? 'Retirer' : 'Activer'}</button></div>`);
   else if (t === 'guide') h = guideSheet();
@@ -1649,6 +1747,7 @@ function render() {
   else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView, admin: adminView }[view] || homeView)() + sheetView();
   if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
+  if (F && NP && NP.prefs && NP.prefs.on) planNotifs();
   document.body.classList.toggle('noscroll', !!sheet);
 }
 
@@ -1670,6 +1769,10 @@ async function wipe() {
 }
 
 const ACT = {
+  notifs: () => { sheet = { t: 'notifs' }; if (pushState === null) checkPush(); },
+  pushon: () => pushOn(),
+  pushoff: () => pushOff(),
+  npref: async el => { const k = el.dataset.k; NP = NP || {}; NP.prefs = { ...NPREFS, ...(NP.prefs || {}), [k]: !(NP.prefs && NP.prefs[k] !== false) }; await setDoc(NREF(), { prefs: NP.prefs }, { merge: true }); },
   admin: () => { view = 'admin'; scrollTo(0, 0); loadAdmin(); },
   adminreload: () => loadAdmin(),
   go: el => { view = el.dataset.v; sheet = null; arm = null; scrollTo(0, 0); },
