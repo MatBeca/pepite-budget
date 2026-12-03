@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.34.2';
+const VERSION = 'v2.34.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1708,10 +1708,9 @@ function aproposSheet() {
 <p>J'ai découvert l'investissement à 35 ans. Avant, rien : pas un euro placé pendant des années, faute de savoir comment faire. Personne ne me l'avait appris.</p>
 <p>Alors j'ai appris à la dure. Je me suis formé au métier de conseiller en investissements financiers (CIF), puis j'ai suivi avec ORICA les formations IOBSP niveau 1 et IAS niveau 3, pour comprendre ces arcanes de l'intérieur.</p>
 <div class="chips"><span>Formé au métier de CIF</span><span>IOBSP niveau 1</span><span>IAS niveau 3 · ORICA</span></div>
-<p>J'ai d'abord créé C'est Pépite pour mes enfants, pour leur apprendre à mettre de côté et à faire grandir leur argent. Puis une évidence s'est imposée : avant d'investir, il faut pouvoir épargner. Et pour épargner, il faut savoir où passe l'argent du mois.</p>
-<p>Pépite Épargne est né de là : un plan simple, ce qu'il vous reste chaque jour, les mois chargés vus de loin, et l'épargne décidée en premier. Sans connexion à votre banque, sans publicité, et sans jamais rien vous vendre.</p>
-<blockquote>Pépite Épargne, c'est l'outil que j'aurais aimé avoir à 25 ans : savoir chaque mois ce que je peux mettre de côté, et le faire vraiment.</blockquote>
-<p class="note">Pépite Épargne est un outil d'organisation budgétaire. Il ne constitue pas un conseil en investissement et ne recommande aucun produit ni établissement.</p></article></div>`;
+<p>J'ai d'abord créé C'est Pépite pour mes enfants. Pépite Épargne, c'est l'appli des parents : on fait son plan une fois, on note ses dépenses, et l'appli dit chaque jour ce qu'il reste pour le mois, une fois l'épargne mise de côté.</p>
+<blockquote>Pépite Épargne, c'est l'outil que j'aurais aimé avoir à 25 ans : pour commencer à épargner dix ans plus tôt.</blockquote>
+<p class="note">Pépite Épargne est un outil d'organisation budgétaire. Il ne constitue pas un conseil en investissement.</p></article></div>`;
 }
 function simpleSheet(t, body, foot) { return `<div class="sheet"><header><h3>${t}</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>${body}${foot || ''}</div>`; }
 
