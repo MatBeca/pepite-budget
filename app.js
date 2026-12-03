@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.34.0';
+const VERSION = 'v2.34.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -529,6 +529,8 @@ const CHARGES = [
   { k: 'loisirsenf', l: 'Loisirs des enfants (sport, musique…)', cat: 'enfants', j: 10, kid: true },
   { k: 'poche', l: 'Argent de poche (total par mois)', cat: 'enfants', j: 5, kid: true }
 ];
+// La ligne « Abonnements » du premier lancement : un total, à détailler ensuite sans compter deux fois.
+const aboGlobal = () => RECS.find(r => r.sens === 'sortie' && r.categorie === 'abonnements' && r.actif !== false && (r.frequence || 'mensuelle') === 'mensuelle' && /^abonnements?$/i.test((r.libelle || '').trim()));
 const ABOS = ['Streaming vidéo', 'Musique', 'Amazon Prime', 'Stockage en ligne', 'Assistant IA', 'Presse', 'Salle de sport', 'Box TV', 'Jeux vidéo', 'Applis', 'Dons mensuels'];
 const RCATS = ['loyers', 'allocations', 'salaire', 'autre'];
 const XCATS = ['logement', 'immolocatif', 'remboursement', 'energie', 'assurances', 'transport', 'enfants', 'sante', 'telecom', 'abonnements', 'impots', 'divers'];
@@ -1622,7 +1624,7 @@ ${['trimestrielle', 'annuelle'].includes(r.frequence) ? `<label>${r.frequence ==
 <label class="chk"><input type="checkbox" data-f="rec.auto" ${('auto' in r ? r.auto : isAuto(r)) ? 'checked' : ''}><span>${r.sens === 'entree' ? 'Versé automatiquement sur mon compte' : ep ? 'Versé automatiquement (virement programmé ou prélèvement)' : 'Prélevé automatiquement'} : déjà déduit de votre plan. Décochez si vous le réglez vous-même : il apparaîtra dans « À cocher ».</span></label>
 ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.estPaie" ${r.estPaie ? 'checked' : ''}><span>C'est ma paie principale (sa date sert à savoir quel mois votre épargne finance)</span></label>` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.pause" ${r.actif === false ? 'checked' : ''}><span>En pause</span></label>
-<div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
+${r.id && r.categorie === 'abonnements' && sheet.back !== 'abos' ? '<p class="small"><button class="link" data-act="abos">Voir et détailler tous mes abonnements</button></p>' : ''}<div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
 }
 
 
@@ -1673,12 +1675,13 @@ ${lus ? '' : '<div class="row"><button class="btn gr full" data-act="fichelu">J\
 }
 
 function abosSheet() {
-  const abos = RECS.filter(r => r.categorie === 'abonnements' || r.categorie === 'telecom');
-  const tot = abos.reduce((s, r) => s + B.mensuel(r), 0);
+  const G = aboGlobal(), abos = RECS.filter(r => (r.categorie === 'abonnements' || r.categorie === 'telecom') && r !== G);
+  const tot = [...abos, ...(G ? [G] : [])].reduce((s, r) => s + B.mensuel(r), 0);
   return `<div class="sheet"><header><h3>Le tour de vos abonnements</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 <p>Regardez vos derniers relevés et pensez à tout : vidéo et musique en streaming, stockage en ligne, presse, salle de sport, applis, box TV, jeux, assurances téléphone, dons mensuels.</p>
-${abos.length ? `<div class="card">${abos.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="abos"><span class="opt"><b>${esc(r.libelle)}</b><small>${freqTxt(r)}</small></span><span class="opm">${money(r.montant)}${r.frequence && r.frequence !== 'mensuelle' ? `<small class="soft"> soit ${eu(B.mensuel(r))}/mois</small>` : ''}</span></button>`).join('')}<p class="small">Soit <b>${eu(tot * 12, true)} par an</b>.</p></div>` : ''}
-<p class="soft small">Détaillez-les un par un : chacun a sa date de prélèvement, certains sont annuels, et c'est en les voyant côte à côte qu'on repère ceux qui ne servent plus. Pensez ensuite à retirer la ligne globale saisie au premier lancement.</p>
+${G ? `<div class="card"><button class="op" data-act="recedit" data-id="${G.id}" data-b="abos"><span class="opt"><b>Pas encore détaillé</b><small>la ligne « ${esc(G.libelle)} » du premier lancement</small></span><span class="opm">${money(G.montant)}</span></button><p class="soft small">Chaque abonnement ajouté ci-dessous en est retiré : rien n'est compté deux fois.</p></div>` : ''}
+${abos.length || G ? `<div class="card">${abos.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="abos"><span class="opt"><b>${esc(r.libelle)}</b><small>${freqTxt(r)}</small></span><span class="opm">${money(r.montant)}${r.frequence && r.frequence !== 'mensuelle' ? `<small class="soft"> soit ${eu(B.mensuel(r))}/mois</small>` : ''}</span></button>`).join('')}<p class="small">Soit <b>${eu(tot * 12, true)} par an</b>.</p></div>` : ''}
+<p class="soft small">Détaillez-les un par un : chacun a sa date de prélèvement, certains sont annuels, et c'est en les voyant côte à côte qu'on repère ceux qui ne servent plus. </p>
 <div class="pills">${ABOS.map(a => `<button class="pill" data-act="recnew" data-v="sortie" data-c="abonnements" data-l="${a}">+ ${a}</button>`).join('')}</div>
 <p class="soft small">Un abonnement payé pour votre activité professionnelle n'a pas sa place ici : il relève des comptes de l'entreprise.</p>
 <div class="row"><button class="btn ghost sm" data-act="recnew" data-v="sortie" data-c="abonnements">Autre abonnement</button><button class="btn gr sm" data-act="abosok">J'ai fait le tour</button></div></div>`;
@@ -1874,6 +1877,13 @@ const ACT = {
     data.manuel = !('auto' in r ? r.auto : isAuto(r));
     if (data.estPaie) for (const x of RECS) if (x.estPaie && x.id !== r.id) await updateDoc(doc(col('recurrences'), x.id), { estPaie: false });
     if (r.id) await updateDoc(doc(col('recurrences'), r.id), { ...data, lisse: deleteField() }); else await addDoc(col('recurrences'), { ...data, creeLe: Date.now() });
+    const G = aboGlobal();
+    if (!r.id && G && data.categorie === 'abonnements' && data.libelle !== G.libelle) {
+      const reste = G.montant - Math.round(B.mensuel(data));
+      if (reste > 0) await updateDoc(doc(col('recurrences'), G.id), { montant: reste }); else await deleteDoc(doc(col('recurrences'), G.id));
+      sheet = { t: 'abos' };
+      return flash(`${data.libelle} ajouté`, reste > 0 ? `Il reste ${eu(reste)} non détaillés dans « ${G.libelle} ».` : 'Tous vos abonnements sont détaillés : la ligne globale est retirée.');
+    }
     if (data.estPaie && data.frequence === 'mensuelle' && data.jour !== F.reglages.jourPaie) await updateDoc(fRef(), { 'reglages.jourPaie': data.jour });
     sheet = sheet.back === 'plan' ? null : { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; flash('Enregistré');
   },
