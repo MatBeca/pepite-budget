@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.34.3';
+const VERSION = 'v2.34.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1795,7 +1795,7 @@ const ACT = {
   add: () => openPad(),
   close: () => { sheet = null; arm = null; showPepites(); },
   scrim: (el, e) => { if (e.target === el) { sheet = null; arm = null; } },
-  calc: () => { showCalc = !showCalc; ls.set('pb-calcvu', '1'); },
+  calc: () => { showCalc = !showCalc; ls.set('pb-calcvu', '1'); syncPepites(); },
   ppoff: () => { ls.set('pb-pp-off', '1'); },
   discret: () => { discret = !discret; ls.set('pb-discret', discret ? '1' : '0'); },
   theme: () => { theme = theme === 'dark' ? 'light' : 'dark'; ls.set('pb-theme', theme); document.documentElement.dataset.theme = theme; },
@@ -1821,7 +1821,7 @@ const ACT = {
   guidego: () => { sheet = { t: 'guide', i: 0 }; },
   guidenext: () => { sheet.i = Math.min(GUIDE.length - 1, (sheet.i || 0) + 1); },
   guideprev: () => { sheet.i = Math.max(0, (sheet.i || 0) - 1); },
-  guideend: () => { ls.set('pb-guide6', '1'); sheet = null; showPepites(); },
+  guideend: () => { ls.set('pb-guide6', '1'); sheet = null; syncPepites(); showPepites(); },
   pepzoom: el => { sheet = { t: 'pepzoom', id: el.dataset.id }; },
   installoff: () => { installHide = true; ls.set('pb-install-off', '1'); },
   unroute: () => { route = ''; history.replaceState(null, '', location.pathname); },
@@ -1913,8 +1913,8 @@ const ACT = {
     if (el.dataset.aj) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
   quotsave: async () => { const vc = sheet.q, nv = vcToCents(vc); await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': nv, ...majHabituels(nv) }); F.reglages.budgetsCat = nv; sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
-  sante: () => { view = 'diag'; sheet = null; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
-  diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); scrollTo(0, 0); },
+  sante: () => { view = 'diag'; sheet = null; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },
+  diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },
   fqui: el => { filt.qui = el.dataset.v; },
   espace: el => { if (el.dataset.v !== fid()) changerEspace(el.dataset.v); },
   foyer: () => { sheet = { t: 'foyer', nom: null }; },
@@ -1970,7 +1970,8 @@ const ACT = {
 
   impok: el => { const o = sheet?.L?.[+el.dataset.i]; if (o) o.ok = !o.ok; },
   impgo: () => impEnregistre(),
-  familles: () => { sheet = { t: 'familles' }; ls.set('pb-famvu', '1'); },
+  // Les fiches lues donnent leur pépite tout de suite (elle s'affiche à la fermeture), sans attendre une autre saisie.
+  familles: () => { sheet = { t: 'familles' }; ls.set('pb-famvu', '1'); syncPepites(); },
   oblg: el => { ob.lg = ob.lg === el.dataset.v ? null : el.dataset.v; },
   logset: async el => { await updateDoc(fRef(), { 'reglages.logement': el.dataset.v }); },
   stats: () => { updateDoc(fRef(), { statsOff: !F.statsOff }); },
