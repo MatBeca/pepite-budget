@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.34.4';
+const VERSION = 'v2.35.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -897,11 +897,18 @@ function pointCard() {
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 ${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
-${baissesHTML()}${lst.length ? `<h4>Vos budgets à revoir</h4><dl class="calc">${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[a.k] || c.label}<small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></dt><dd><b>${eu(a.prop, true)}</b><small class="moy">proposé</small></dd></div>`; }).join('')}</dl>
-<p class="soft small">Garder un budget dépassé, c'est se fixer de faire mieux le mois qui vient. Le caler sur la réalité, c'est accepter de dépenser autant.</p>
-<div class="row"><button class="btn gr sm" data-act="ptfin" data-m="${m.start}">Garder mes budgets</button><button class="btn ghost sm" data-act="ptfin" data-m="${m.start}" data-aj="1">Caler sur la réalité</button></div>` : `<div class="row"><button class="btn gr full" data-act="ptfin" data-m="${m.start}">Terminer le point</button></div>`}</section>`;
+${baissesHTML()}${lst.length ? `<h4>Vos budgets à revoir</h4><p class="soft small">Pour chaque poste, Pépite propose la moyenne de vos ${lst[0].n > 1 ? `${lst[0].n} derniers mois` : 'dépenses du mois'}. Gardez votre budget pour faire mieux, ou calez-le sur la réalité.</p>${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers, cal = ptSel[a.k] === 'caler'; return `<div class="ajl"><p><b>${c.ic} ${VIELBL[a.k] || c.label}</b><small>${eu(a.dep, true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois` : ''}</small></p><div class="pills"><button class="pill" data-act="ptsel" data-k="${a.k}" data-v="garder" aria-pressed="${!cal}">${a.bud ? `Garder ${eu(a.bud, true)}` : 'Pas de budget'}</button><button class="pill" data-act="ptsel" data-k="${a.k}" data-v="caler" aria-pressed="${cal}">Passer à ${eu(a.prop, true)}</button></div></div>`; }).join('')}${ptEffet(lst)}` : ''}
+<div class="row"><button class="btn gr full" data-act="ptfin" data-m="${m.start}">Terminer le point</button></div></section>`;
 }
 
+// Point du mois : budgets calés poste par poste (par défaut on garde), et ce que ça change pour l'objectif d'épargne.
+let ptSel = {};
+const ptChoisis = lst => lst.filter(a => ptSel[a.k] === 'caler');
+function ptEffet(lst) {
+  const ch = ptChoisis(lst); if (!ch.length) return '';
+  const d = ch.reduce((x, a) => x + a.prop - a.bud, 0), c = objCalc(), manque = c ? Math.max(0, c.O - (c.capacite - d)) : 0;
+  return `<p class="small"><b>Avec ces choix :</b> ${d >= 0 ? `${eu(d, true)} de plus par mois pour le quotidien` : `${eu(-d, true)} de moins par mois pour le quotidien`}. ${!c ? '' : manque ? `<span class="warn">Pour votre objectif d'épargne, il manquera ${eu(manque, true)} par mois : « Y arriver » vous aidera à le retrouver.</span>` : 'Votre objectif d\'épargne tient toujours.'}</p>`;
+}
 // Budgets baissés dans « Y arriver » : au point du mois, on les garde bas ou on revient au budget habituel.
 const baisses = () => { const bc = F.reglages.budgetsCat || {}, b0 = F.reglages.base0 || {}; return Object.keys(b0).filter(k => (bc[k] || 0) < b0[k]).map(k => ({ k, v: bc[k] || 0, hab: b0[k] })); };
 const serre = () => baisses().reduce((t, x) => t + x.hab - x.v, 0);
@@ -941,7 +948,7 @@ const GUIDE = [
   { e: 'contente', p: 'rest', t: '1. Votre plan, une fois', b: `<p>Dans <b>Mon plan</b>, de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul<br><span>−</span> votre quotidien<br><span>=</span> ce qui reste à mettre de côté</div><p>Vous décidez ensuite ce que vous mettez de côté : placements, épargne de précaution, provisions pour les vacances ou Noël. C'est votre objectif. S'il dépasse ce qui reste, <b>« Y arriver »</b> vous montre où baisser, poste par poste, jusqu'à zéro si vous le décidez.</p>` },
   { e: 'fiere', p: 'wave', t: '2. Chaque jour, dix secondes', b: `<p>Vous notez ce que vous payez vous-même avec le bouton <b>+</b>. Les prélèvements, eux, ne se notent pas : ils sont déjà dans le plan.</p><p>En retour, l'accueil vous dit <b>ce qui vous reste</b> jusqu'à la fin du mois. La barre montre ce que vous avez dépensé, le trait où vous en êtes du mois : <b>restez derrière le trait</b>.</p><p class="soft small">Pressé ? Une fois par semaine, une capture d'écran de votre banque suffit : l'appli lit les opérations pour vous.</p>` },
   { e: 'etonnee', p: 'mouth', t: '3. Les mois chargés', b: `<p>Une charge trimestrielle tombe un mois sur trois. Ce mois-là, il vous reste moins pour le quotidien ; les deux mois suivants, plus.</p><div class="formula">mois de la charge : quotidien − 900 €<br><span>+</span> deux mois sans : quotidien normal</div><p>L'accueil vous prévient et vous propose de lisser avec votre épargne : moins de côté ce mois-là, un peu plus les mois suivants.</p><p class="soft small">Une échéance que vous réglez vous-même apparaît dans « À cocher » le jour venu. Payée à un autre montant ? Touchez « modifier » : le calcul suit.</p>` },
-  { e: 'fiere', p: 'wave', t: '4. Le 1er, le point du mois', b: `<p>En deux minutes, l'appli compare ce que vous avez dépensé à votre plan.</p><ol class="steps"><li><b>De l'argent non dépensé ?</b> Il part sur votre épargne en un geste.</li><li><b>Un budget a débordé ?</b> On le garde pour faire mieux, ou on le cale sur la réalité : c'est vous qui choisissez.</li><li><b>Votre santé financière</b> se met à jour : les feux passent au vert, un à un.</li></ol>` },
+  { e: 'fiere', p: 'wave', t: '4. Le 1er, le point du mois', b: `<p>En deux minutes, l'appli compare ce que vous avez dépensé à votre plan.</p><ol class="steps"><li><b>De l'argent non dépensé ?</b> Il part sur votre épargne en un geste.</li><li><b>Vos budgets s'affinent.</b> Pour chaque poste qui s'écarte du plan, l'appli propose la moyenne de vos trois derniers mois. Vous gardez, ou vous calez : poste par poste, c'est vous qui choisissez.</li><li><b>Votre santé financière</b> se met à jour : les feux passent au vert, un à un.</li></ol>` },
   { e: 'contente', p: 'rest', t: 'Au bout d\'un an', b: `<div class="formula">150 € trouvés dans votre quotidien<br><span>×</span> 12 mois<br><span>=</span> 1 800 € de plus mis de côté</div><p>Votre épargne de précaution se remplit et vous savez exactement où va votre argent. <b>Mes progrès</b> vous montre l'escalier et vos pépites en chemin.</p><p class="soft small">À deux ? Dans Réglages, « Foyer commun » : chacun son compte, un plan partagé, et un espace perso que l'autre ne voit pas.</p>` }
 ];
 function guideSheet() {
@@ -1466,7 +1473,7 @@ ${ob.ch.logement?.on ? `<div class="card"><h3>Votre logement</h3><p class="soft 
 <div class="card chlist"><label class="chk kidsq"><input type="checkbox" data-f="ob.kids" ${ob.kids ? 'checked' : ''}><span><b>J'ai des enfants à charge</b></span></label>${ob.kids ? CHARGES.filter(c => c.kid).map(chLine).join('') + '<p class="soft small">L\'argent de poche apparaîtra dans « À cocher » : vous le cocherez une fois donné.</p>' : ''}
 <p class="soft small">Total : ${eu(fixes)} par mois${rev ? `, soit ${Math.round(fixes / rev * 100)} % de vos revenus` : ''}.</p></div>`;
   const dep0 = departDe(today());
-  if (s === 5) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. Voici vos prochaines semaines.` : `Votre suivi commence au 1er ${nomMois(dep0)}. Voici vos prochaines semaines.`) + `<div class="card">${calendrierHTML(dep0)}</div>` +
+  if (s === 5) body = head('C\'est parti', dep0 > today() ? `Votre suivi démarrera le 1er ${nomMois(dep0)} : un mois complet, c'est plus simple. Voici vos prochaines semaines.` : `Votre suivi commence au 1er ${nomMois(dep0)}. Voici vos prochaines semaines.`) + `<div class="card">${calendrierHTML(dep0)}</div>` + `<div class="card"><h4>Vos budgets, de plus en plus justes</h4><p class="small">Vos montants d'aujourd'hui sont des estimations, et c'est normal. Notez vos dépenses : chaque 1er du mois, Pépite les compare à votre plan et vous propose d'ajuster chaque poste d'après la moyenne de vos derniers mois. Au bout de trois mois, votre budget colle à votre vraie vie.</p></div>` +
     `<label class="chk"><input type="checkbox" data-f="ob.ok" ${ob.ok ? 'checked' : ''}><span>J'accepte la <button class="link" type="button" data-act="privacy">politique de confidentialité</button> de C'est Pépite Épargne.</span></label>`;
   if (s === 2) {
     const vieO = vcTotal(ob.vc);
@@ -1910,8 +1917,10 @@ const ACT = {
     const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
     if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
     if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(isAuto); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
-    if (el.dataset.aj) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of B.ajustements(OPS.filter(B.estNotee), bc, moisComplets(3), VIECATS)) bc[a.k] = a.prop; up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
-    await updateDoc(fRef(), up); flash(el.dataset.aj ? 'Budgets ajustés' : 'Point du mois fait', 'À dans un mois.'); },
+    const ch = ptChoisis(B.ajustements(OPS.filter(B.estNotee), F.reglages.budgetsCat || {}, moisComplets(3), VIECATS));
+    if (ch.length) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of ch) bc[a.k] = a.prop; Object.assign(up, majHabituels(bc)); up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
+    await updateDoc(fRef(), up); ptSel = {}; flash(ch.length ? `${ch.length > 1 ? `${ch.length} budgets ajustés` : 'Budget ajusté'}` : 'Point du mois fait', 'À dans un mois.'); },
+  ptsel: el => { ptSel[el.dataset.k] = el.dataset.v; },
   quotsave: async () => { const vc = sheet.q, nv = vcToCents(vc); await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': nv, ...majHabituels(nv) }); F.reglages.budgetsCat = nv; sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
   sante: () => { view = 'diag'; sheet = null; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },
   diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },

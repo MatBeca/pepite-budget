@@ -379,3 +379,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .about .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.about .chips span{background:var(--glass);border-radius:999px;padding:5px 10px;font-weight:800;font-size:13px}
 .about blockquote{margin:14px 0;padding:12px 14px;border-left:4px solid var(--gold,#f2b630);background:var(--glass);border-radius:0 14px 14px 0;font:600 18px/1.4 Fredoka,sans-serif}.about .note{font-size:13px;color:var(--soft)}
 .aboutic img{width:40px;height:40px;border-radius:50%;object-fit:cover;display:block;margin-right:10px}.item .aboutic{flex:none}
+.ajl{border-bottom:1px dashed var(--line);padding:8px 0}.ajl p{margin:0 0 6px}.ajl small{display:block;color:var(--soft);font-size:13px}.ajl .pills{margin:0}
