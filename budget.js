@@ -230,17 +230,49 @@ export const opsSuivi = (ops, paieIds = []) => ops.map(o => { const d = dateSuiv
 
 // Fin de mois : pour chaque catégorie du quotidien, dépensé (saisies à la main) face au budget prévu.
 // mois : mois complets, du plus récent au plus ancien. La proposition est la moyenne des 3 derniers, arrondie à 10 €.
-export function ajustements(ops, budgetsCat = {}, mois = [], cats = []) {
+/* ---------- saisons ---------- */
+// Repères de départ par poste et par mois (1 = mois ordinaire) : des estimations prudentes, remplacées par
+// l'historique de la personne dès qu'un même mois a été noté l'année précédente.
+export const SAISONS = {
+  cadeaux: { 11: 1.3, 12: 4 },
+  shopping: { 1: 1.2, 7: 1.15, 9: 1.2, 11: 1.2, 12: 1.4 },
+  sorties: { 7: 1.3, 8: 1.3, 12: 1.25 },
+  loisirs: { 2: 1.15, 4: 1.1, 7: 1.4, 8: 1.4 },
+  transport: { 7: 1.25, 8: 1.25 },
+  courses: { 12: 1.1 },
+  enfants: { 9: 1.5 }
+};
+export const NOM_SAISON = { 1: 'les soldes', 2: 'les vacances d\'hiver', 4: 'les vacances de printemps', 7: 'l\'été', 8: 'l\'été', 9: 'la rentrée', 11: 'les fêtes qui approchent', 12: 'les fêtes' };
+export const PROV_SAISON = { 1: 'Soldes', 7: 'Vacances d\'été', 8: 'Vacances d\'été', 9: 'Rentrée', 11: 'Noël', 12: 'Noël' };
+export const moisNum = start => +start.slice(5, 7);
+export const coefRepere = (k, start) => (SAISONS[k] || {})[moisNum(start)] || 1;
+// Coefficient d'un poste pour un mois : la propre histoire de la personne si le même mois existe l'an passé
+// (dépense de ce mois-là rapportée à la moyenne des 12 mois), sinon le repère de départ.
+export function coefSaison(ops, k, start, histo = []) {
+  const an = histo.find(m => m.start === `${+start.slice(0, 4) - 1}${start.slice(4)}`);
+  if (an && histo.length >= 12) {
+    const sum = m => ops.reduce((s, o) => s + (o.sens === 'sortie' && !o.recurrenceId && o.categorie === k && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
+    const moy = histo.slice(0, 12).reduce((s, m) => s + sum(m), 0) / 12;
+    if (moy > 0) return Math.min(5, Math.max(0.5, sum(an) / moy));
+  }
+  return coefRepere(k, start);
+}
+
+// Budgets à revoir au point du mois. Les dépenses sont ramenées à un mois ordinaire (divisées par le coefficient
+// de saison) avant d'en faire la moyenne : décembre ne gonfle pas le budget cadeaux de toute l'année. Un dépassement
+// expliqué par la saison est signalé comme tel (saison: true), sans proposer de relever le budget.
+export function ajustements(ops, budgetsCat = {}, mois = [], cats = [], coef = () => 1) {
   if (!mois.length) return [];
   const last = mois[0], ref = mois.slice(0, 3);
   const sum = (m, k) => ops.reduce((s, o) => s + (o.sens === 'sortie' && !o.recurrenceId && o.categorie === k && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
   const out = [];
   for (const k of cats) {
-    const bud = budgetsCat[k] || 0, dep = sum(last, k);
+    const bud = budgetsCat[k] || 0, dep = sum(last, k), cl = coef(k, last.start);
     if (!dep) continue; // rien noté : on ne baisse pas un budget sur une absence de saisie
     if (!bud && dep < 3000) continue;
     if (bud && Math.abs(dep - bud) < Math.max(2000, bud * 0.1)) continue;
-    const moy = Math.round(ref.reduce((s, m) => s + sum(m, k), 0) / ref.length);
+    const moy = Math.round(ref.reduce((s, m) => s + sum(m, k) / coef(k, m.start), 0) / ref.length);
+    if (cl >= 1.15 && dep > bud && dep / cl <= Math.max(bud * 1.1, bud + 2000)) { out.push({ k, bud, dep, moy, prop: bud, n: ref.length, saison: true, surplus: dep - bud, ms: moisNum(last.start) }); continue; }
     const prop = Math.max(1000, Math.round(moy / 1000) * 1000);
     if (prop === bud) continue;
     out.push({ k, bud, dep, moy, prop, n: ref.length });

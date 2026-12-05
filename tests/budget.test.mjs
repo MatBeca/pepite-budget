@@ -132,4 +132,18 @@ const vc = B.verifCompte({ sDebut: 120000, sFin: 105000, rev: 600000, entrees: 5
 assert.deepEqual([vc.attendu, vc.reel, vc.ecart, vc.colle], [6000, -15000, -21000, false]);
 assert.ok(B.verifCompte({ sDebut: 0, sFin: 6000, rev: 600000, prel: 270000, epargne: 100000, depenses: 225000 }).colle);
 assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, quot: 190000, postes: [{ cat: 'courses', base: 90000, base0: 100000 }] }).pistes, []); // déjà baissé de 10 % : rien de plus
+
+// Saisons : décembre ne gonfle pas le budget cadeaux de l'année, un dépassement de saison est signalé comme tel.
+{
+  const ops = [{ sens: 'sortie', categorie: 'cadeaux', montant: 30000, date: '2026-12-10' }, { sens: 'sortie', categorie: 'cadeaux', montant: 8000, date: '2026-11-10' }];
+  const M = [{ start: '2026-12-01', next: '2027-01-01' }, { start: '2026-11-01', next: '2026-12-01' }];
+  const r = B.ajustements(ops, { cadeaux: 8000 }, M, ['cadeaux'], (k, s) => B.coefSaison(ops, k, s, M));
+  assert.equal(r.length, 1); assert.equal(r[0].saison, true); assert.equal(r[0].prop, 8000); assert.equal(r[0].surplus, 22000);
+  assert.equal(B.coefRepere('sorties', '2027-07-01'), 1.3); assert.equal(B.coefRepere('courses', '2027-03-01'), 1);
+  // Un an d'historique : le coefficient vient des dépenses de la personne.
+  const H = Array.from({ length: 13 }, (_, i) => { const d = new Date(2027, 11 - i, 1), s = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`, n = new Date(d.getFullYear(), d.getMonth() + 1, 1); return { start: s, next: `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-01` }; });
+  const o2 = H.map(m => ({ sens: 'sortie', categorie: 'cadeaux', montant: m.start.endsWith('-12-01') ? 20000 : 5000, date: m.start }));
+  const c = B.coefSaison(o2, 'cadeaux', '2027-12-01', H.slice(1));
+  assert.ok(c > 2.5 && c < 3.5, 'coefficient tiré de l\'historique : ' + c);
+}
 console.log('ok, tous les tests passent');
