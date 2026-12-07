@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.38.0';
+const VERSION = 'v2.38.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -963,9 +963,12 @@ function majHabituels(nv) {
   if (VIECATS.some(k => (nv[k] || 0) < (bc[k] || 0)) && !F.reglages.baisseD) up['reglages.baisseD'] = today();
   return up;
 }
+// Budgets serrés : le total expliqué (somme des baisses face aux budgets habituels) et à quoi il sert pour l'objectif.
 function baissesHTML() {
   const L = baisses(); if (!L.length) return '';
-  return `<h4>Vos budgets baissés</h4><p class="soft small">Gardez-les bas, ou revenez au budget habituel : votre objectif d'épargne en tiendra compte.</p>${L.map(x => { const C = B.CATS[x.k] || B.CATS.divers; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${posteLbl(x.k)}</b><small>${eu(x.v, true)} au lieu de ${eu(x.hab, true)} habituellement</small></span><button class="btn ghost sm" data-act="bhab" data-k="${x.k}">Remettre ${eu(x.hab, true)}</button></div>`; }).join('')}`;
+  const tot = serre(), c = objCalc(), sans = c ? Math.max(0, c.O - (c.capacite - tot)) : 0, avec = c ? c.ecart : 0;
+  const pourquoi = !c ? '' : sans && !avec ? `Sans ces baisses, il manquerait ${eu(sans, true)} par mois pour mettre de côté vos ${eu(c.O, true)} : ce sont elles qui bouclent votre objectif.` : sans ? `Sans ces baisses, il manquerait ${eu(sans, true)} par mois pour votre objectif d'épargne ; avec, il en manque encore ${eu(avec, true)}.` : `Votre objectif d'épargne tiendrait même sans ces baisses : ces ${eu(tot, true)} vous laissent de la marge.`;
+  return `<h4>Vos budgets serrés : ${eu(tot, true)} de moins par mois</h4><p class="small">C'est l'écart entre vos budgets habituels, ceux d'avant vos baisses, et vos budgets actuels, poste par poste :</p>${L.map(x => { const C = B.CATS[x.k] || B.CATS.divers; return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${posteLbl(x.k)} <span class="soft">−${eu(x.hab - x.v, true)}</span></b><small>${eu(x.v, true)} au lieu de ${eu(x.hab, true)} habituellement</small></span><button class="btn ghost sm" data-act="bhab" data-k="${x.k}">Remettre ${eu(x.hab, true)}</button></div>`; }).join('')}<p class="small">${L.length > 1 ? `${L.map(x => eu(x.hab - x.v, true)).join(' + ')} = <b>${eu(tot, true)}</b>. ` : ''}${pourquoi}</p><p class="soft small">Gardez-les bas, ou revenez au budget habituel d'un poste : l'appli vous dira ce que ça change pour votre objectif.</p>`;
 }
 
 /* ---------- mois ---------- */
