@@ -165,7 +165,7 @@ function vieMesuree() {
   if (!F) return null;
   const cs = moisComplets(3);
   if (!cs.length) return null;
-  const tot = cs.reduce((t, c) => t + OPS.filter(o => o.date >= c.start && o.date < c.next && o.sens === 'sortie' && B.estNotee(o)).reduce((x, o) => x + o.montant, 0), 0);
+  const tot = cs.reduce((t, c) => t + OPS.filter(o => o.date >= c.start && o.date < c.next && B.estNotee(o)).reduce((x, o) => x + B.valDep(o), 0), 0);
   return Math.round(tot / cs.length);
 }
 /* Le plan : revenus − ce qui part tout seul − épargne = quotidien. */
@@ -679,7 +679,7 @@ function openPad(o = {}) {
   render();
 }
 function editOp(op) {
-  openPad({ buf: inEuro(op.montant), sens: op.sens === 'entree' ? 'entree' : op.sens === 'epargne' ? 'sortie' : 'sortie', date: op.date, note: op.note || '', editId: op.id, cat: op.sens === 'epargne' ? 'epargne' : op.categorie, env: op.env || null, prov: op.provision || null });
+  openPad({ buf: inEuro(op.montant), sens: op.sens === 'entree' ? 'entree' : op.sens === 'epargne' ? 'sortie' : 'sortie', date: op.date, note: op.note || '', editId: op.id, cat: op.sens === 'epargne' ? 'epargne' : op.categorie, env: op.env || null, prov: op.provision || null, pour: op.pour || null });
 }
 // D'où sort l'argent d'une dépense hors quotidien : une provision, ou l'épargne de précaution (pour un imprévu).
 const fondsPath = k => k === 'precaution' ? 'epargne' : `provisions.${k}`;
@@ -703,8 +703,8 @@ async function savePad(cat) {
   if (!m) { flash('Indiquez d\'abord un montant.'); return; }
   const sens = cat === 'epargne' ? 'epargne' : padS.sens;
   const prov = sens === 'sortie' && padS.prov && (padS.prov === 'precaution' || (padS.prov === 'tickets' && ticketsOn()) || RECS.some(r => r.id === padS.prov)) ? padS.prov : null;
-  const data = { sens, montant: m, categorie: cat, date: padS.date, note: padS.note.trim().slice(0, 140), provision: prov, env: sens === 'sortie' && padS.env && padS.env !== (envMap()[cat] || (B.CATS[cat] || {}).env) ? padS.env : null };
-  const lbl = cat === 'epargne' ? B.CAT_EPARGNE.label : (B.CATS[cat] || B.CATS_IN[cat] || {}).label || cat;
+  const data = { sens, montant: m, categorie: cat, date: padS.date, note: padS.note.trim().slice(0, 140), provision: prov, pour: sens === 'entree' && cat === 'rembourse' && padS.pour && B.CATS[padS.pour] ? padS.pour : null, env: sens === 'sortie' && padS.env && padS.env !== (envMap()[cat] || (B.CATS[cat] || {}).env) ? padS.env : null };
+  const lbl = data.pour ? catLbl(data).label : cat === 'epargne' ? B.CAT_EPARGNE.label : (B.CATS[cat] || B.CATS_IN[cat] || {}).label || cat;
   try {
     if (padS.editId) {
       const old = OPS.find(o => o.id === padS.editId);
@@ -728,7 +728,7 @@ async function savePad(cat) {
       usage('saisies', padS.via === 'raccourci' ? { raccourci: increment(1) } : {});
       sheet = null;
       const tk = !prov && sens === 'sortie' && ticketsOn() && TICKCATS.includes(cat) ? Math.min(m, ticketsJour(data.date)) : 0;
-      flash(`${lbl} · ${eu(m)}`, prov ? `Payé avec ${fondsLbl(prov)}` : tk ? `Payé en partie avec vos titres-restaurant ?` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m, tk });
+      flash(`${lbl} · ${eu(m)}`, data.pour ? `Déduit de votre poste ${posteLbl(data.pour).toLowerCase()} ce mois-ci.` : prov ? `Payé avec ${fondsLbl(prov)}` : tk ? `Payé en partie avec vos titres-restaurant ?` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m, tk });
     }
   } catch (e) { console.error(e); flash('Enregistrement impossible.'); }
   render();
@@ -779,7 +779,7 @@ function impSheet() {
   if (s.etape === 'lecture') return simpleSheet('Lecture de la capture', `<p class="center">${s.n > 1 ? `Capture ${s.i + 1} sur ${s.n}. ` : ''}Pépite lit vos opérations…</p><div class="gauge" style="--c:var(--blue)"><i style="width:${Math.max(4, Math.round((s.prog || 0) * 100))}%"></i></div><p class="soft small center">La lecture se fait sur votre téléphone : la capture n'est envoyée nulle part et n'est pas conservée. La première fois, l'appli télécharge son lecteur (environ 5 Mo).</p>`);
   if (s.etape === 'erreur') return simpleSheet('Lecture impossible', `<p>La capture n'a pas pu être lue. La première fois, il faut une connexion pour télécharger le lecteur.</p><div class="row">${impInput('Réessayer', 'btn sm')}</div>`);
   const L = s.L, ok = L.filter(o => o.ok), nd = ok.filter(o => o.sens === 'sortie').length, ne = ok.length - nd;
-  const opts = o => (o.sens === 'entree' ? Object.entries(B.CATS_IN) : Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k))).map(([k, c]) => `<option value="${k}" ${k === o.cat ? 'selected' : ''}>${c.ic} ${c.label}</option>`).join('');
+  const opts = o => (o.sens === 'entree' ? Object.entries(B.CATS_IN).flatMap(e => e[0] === 'rembourse' ? [e, ['rembourse:sante', { ic: '↩️', label: 'Remboursement santé' }]] : [e]) : Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k))).map(([k, c]) => `<option value="${k}" ${k === o.cat ? 'selected' : ''}>${c.ic} ${c.label}</option>`).join('');
   const lbl = [nd && `${nd} dépense${nd > 1 ? 's' : ''}`, ne && `${ne} rentrée${ne > 1 ? 's' : ''}`].filter(Boolean).join(' et ');
   return `<div class="sheet"><header><h3>Vérifiez avant d'ajouter</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${L.length ? `<p class="soft small">${L.length} opération${L.length > 1 ? 's' : ''} lue${L.length > 1 ? 's' : ''}. Cochez ce qu'il faut ajouter et corrigez la catégorie si besoin : Pépite retient vos corrections pour la prochaine fois.</p>` : '<p>Aucune opération reconnue. Essayez une capture où la liste des opérations est bien visible, avec les montants.</p>'}
@@ -789,7 +789,7 @@ ${L.map((o, i) => `<div class="impl${o.ok ? ' on' : ''}"><button class="ppc" dat
 async function impEnregistre() {
   const L = (sheet?.L || []).filter(o => o.ok); if (!L.length) return;
   const b = writeBatch(db), now = Date.now(), appris = {};
-  L.forEach((o, i) => b.set(doc(col('operations')), { sens: o.sens, montant: o.montant, categorie: o.cat, date: o.date, note: o.libelle.slice(0, 140), provision: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
+  L.forEach((o, i) => b.set(doc(col('operations')), { sens: o.sens, montant: o.montant, categorie: o.cat.split(':')[0], ...(o.sens === 'entree' && o.cat.includes(':') ? { pour: o.cat.split(':')[1] } : {}), date: o.date, note: o.libelle.slice(0, 140), provision: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
   sheet.L.forEach(o => { const k = B.cleLibelle(o.libelle); if (k && o.cat !== o.cat0) appris[`importCats.${k}`] = o.cat; });
   if (Object.keys(appris).length) b.update(fRef(), appris);
   try { await b.commit(); sheet = null; flash(`${L.length} opération${L.length > 1 ? 's' : ''} ajoutée${L.length > 1 ? 's' : ''}`, 'Depuis votre capture'); usage('saisies', { capture: increment(L.length) }); }
@@ -1119,7 +1119,7 @@ function tabbar() {
   const t = (v, ic, l) => `<button data-act="go" data-v="${v}" aria-current="${view === v || (v === 'escalier' && view === 'pepites') || (v === 'home' && view === 'hist') || (v === 'plan' && (view === 'diag' || view === 'objectif')) ? 'page' : 'false'}">${ic}<span>${l}</span></button>`;
   return `<nav class="tabbar"><div>${t('home', I.home, 'Aujourd\'hui')}${t('plan', I.list, 'Mon plan')}<button class="fab" data-act="add" aria-label="Noter une dépense">${I.plus}</button>${t('escalier', I.stairs, 'Mes progrès')}${t('reglages', I.gear, 'Réglages')}</div></nav>`;
 }
-const catLbl = o => o.categorie === 'ajustement' ? B.CAT_AJUST : o.sens === 'epargne' ? B.CAT_EPARGNE : o.sens === 'entree' ? (B.CATS_IN[o.categorie] || B.CATS_IN.autre) : (B.CATS[o.categorie] || B.CATS.divers);
+const catLbl = o => B.estRemb(o) ? { label: `Remboursement ${B.CATS[o.pour].label.toLowerCase()}`, ic: '↩️' } : o.categorie === 'ajustement' ? B.CAT_AJUST : o.sens === 'epargne' ? B.CAT_EPARGNE : o.sens === 'entree' ? (B.CATS_IN[o.categorie] || B.CATS_IN.autre) : (B.CATS[o.categorie] || B.CATS.divers);
 function opRow(o) {
   const c = catLbl(o), sign = o.sens === 'entree' ? '+' : '−';
   return `<button class="op" data-act="editop" data-id="${o.id}"><span class="cic">${c.ic}</span><span class="opt"><b>${esc(o.note && o.recurrenceId ? o.note : c.label)}</b><small>${o.note && !o.recurrenceId ? esc(o.note) : dShort(o.date)}${o.via === 'auto' ? ' · automatique' : o.recurrenceId ? ' · régulier' : ''}${enCommun() && o.auteur ? ` · ${esc(nomDe(o.auteur))}` : ''}${o.provision ? ` · payé avec ${o.provision === 'precaution' ? 'l\'épargne de précaution' : esc(RECS.find(r => r.id === o.provision)?.libelle || 'une provision')}` : ''}</small></span><span class="opm ${o.sens === 'entree' ? 'g' : ''}">${sign}${money(o.montant)}</span></button>`;
@@ -1159,6 +1159,7 @@ function avanceCause(c, ry) {
   }
   // 2. Sinon, le poste qui va le plus vite par rapport à son budget.
   const k = ry.ecoule / ry.jm, par = {};
+  for (const o of OPS) if (B.estRemb(o) && B.estNotee(o) && o.date >= c.start && o.date < c.next) par[o.pour] = (par[o.pour] || 0) - o.montant;
   for (const o of dep) par[o.categorie] = (par[o.categorie] || 0) + o.montant;
   const top = Object.entries(par).filter(([cat]) => bc[cat] > 0).map(([cat, v]) => ({ cat, v, av: v - bc[cat] * k })).sort((x, y) => y.av - x.av)[0];
   if (!top || top.av <= 0) return '';
@@ -1214,7 +1215,7 @@ function todoCard() {
 function quotCard(c) {
   const bc = F.reglages.budgetsCat || {}, moy = moyennes() || {}, by = {}, tps = rythme(c).temps;
   const dep = c.part < 1 ? debutSuivi() : c.start, k1 = v => Math.round(v * c.part / 100) * 100;
-  for (const o of OPS) if (o.date >= dep && o.date < c.next && o.sens === 'sortie' && B.estNotee(o)) by[o.categorie] = (by[o.categorie] || 0) + o.montant;
+  for (const o of OPS) if (o.date >= dep && o.date < c.next && B.valDep(o) && B.estNotee(o)) by[B.catDep(o)] = (by[B.catDep(o)] || 0) + B.valDep(o);
   const imp = by.imprevu || 0; delete by.imprevu;
   for (const k of Object.keys(bc)) if (bc[k] && !(k in by)) by[k] = 0;
   const alerte = ([k, v]) => { const b = bc[k] ? Math.round(bc[k] * c.part / 100) * 100 : 0; return b && v > b ? 2 : b && v > b * tps / 100 + b * 0.1 ? 1 : 0; };
@@ -1746,8 +1747,9 @@ ${p.editId ? '' : impInput('📷 Importer une capture de ma banque', 'impbtn')}<
 <div class="padrow"><div class="pills">${[[today(), 'Aujourd\'hui'], [B.addDays(today(), -1), 'Hier']].map(([d, l]) => `<button class="pill" data-act="paddate" data-v="${d}" aria-pressed="${p.date === d}">${l}</button>`).join('')}<label class="pill datep" aria-pressed="${p.date !== today() && p.date !== B.addDays(today(), -1)}">${p.date !== today() && p.date !== B.addDays(today(), -1) ? dShort(p.date) : 'Autre jour'}<input type="date" data-f="pad.date" value="${p.date}" max="${B.addDays(today(), 60)}"></label></div>
 <input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${!entree && (lignesProv().length || (F.epargne || 0) > 0 || ticketsOn()) ? `<div class="pills provp"><span class="small">Payé avec :</span><button class="pill" data-act="padprov" data-v="" aria-pressed="${!p.prov}">Mon quotidien</button>${ticketsOn() ? `<button class="pill" data-act="padprov" data-v="tickets" aria-pressed="${p.prov === 'tickets'}">🍽️ Titres-restaurant · ${eu(Math.max(0, ticketsSolde() + (p.editId && OPS.find(o => o.id === p.editId)?.provision === 'tickets' ? OPS.find(o => o.id === p.editId).montant : 0)), true)}</button>` : ''}${lignesProv().map(r => `<button class="pill" data-act="padprov" data-v="${r.id}" aria-pressed="${p.prov === r.id}">🏖️ ${esc(r.libelle)} · ${eu(cagnotte(r.id), true)}</button>`).join('')}${(F.epargne || 0) > 0 ? `<button class="pill" data-act="padprov" data-v="precaution" aria-pressed="${p.prov === 'precaution'}">🛟 Épargne de précaution · ${eu(F.epargne, true)}</button>` : ''}</div>${p.prov === 'precaution' ? '<p class="soft small">Pour un vrai imprévu : la dépense ne pèse pas sur votre quotidien, elle est prise sur votre coussin. Pensez à le reconstituer.</p>' : ''}` : ''}${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
 <div class="keys">${keys.map(k => `<button data-act="key" data-k="${k}" aria-label="${k === 'del' ? 'Effacer' : k}">${k === 'del' ? I.del : k}</button>`).join('')}</div>
-<p class="soft small center">${p.editId ? 'Choisissez la catégorie ou enregistrez' : 'Touchez une catégorie pour enregistrer'}</p>
-<div class="cats">${entree ? Object.entries(B.CATS_IN).map(([k, c]) => catBtn(k, c)).join('') : sugg.map(k => catBtn(k, B.CATS[k])).join('') + (p.all ? Object.entries(B.CATS).filter(([k]) => !sugg.includes(k)).map(([k, c]) => catBtn(k, c)).join('') + catBtn('epargne', B.CAT_EPARGNE) : `<button class="catb more" data-act="padall"><span>⋯</span><b>Autres</b></button>`)}</div>
+${entree && p.pick ? `<p class="soft small center">Remboursement de quoi ? Il viendra en déduction de ce poste, sans gonfler vos rentrées.</p>
+<div class="cats">${['sante', ...B.suggest(OPS, new Date(), 6).filter(k => k !== 'sante')].slice(0, 6).map(k => `<button class="catb ${p.pour === k ? 'on' : ''}" data-act="padpour" data-k="${k}"><span>${B.CATS[k].ic}</span><b>${B.CATS[k].label}</b></button>`).join('')}<button class="catb ${p.cat === 'rembourse' && !p.pour && p.editId ? 'on' : ''}" data-act="padpour" data-k=""><span>➕</span><b>Rien de précis</b></button></div>` : `<p class="soft small center">${p.editId ? 'Choisissez la catégorie ou enregistrez' : 'Touchez une catégorie pour enregistrer'}</p>
+<div class="cats">${entree ? Object.entries(B.CATS_IN).map(([k, c]) => catBtn(k, c)).join('') : sugg.map(k => catBtn(k, B.CATS[k])).join('') + (p.all ? Object.entries(B.CATS).filter(([k]) => !sugg.includes(k)).map(([k, c]) => catBtn(k, c)).join('') + catBtn('epargne', B.CAT_EPARGNE) : `<button class="catb more" data-act="padall"><span>⋯</span><b>Autres</b></button>`)}</div>`}
 ${p.editId ? `<div class="row"><button class="btn danger sm" data-act="opdel">${arm === 'opdel' ? 'Confirmer la suppression' : 'Supprimer'}</button><button class="btn sm" data-act="padsave">Enregistrer</button></div>` : ''}</div>`;
 }
 
@@ -1823,7 +1825,7 @@ function moyennes() {
   const cs = moisComplets(6);
   if (!cs.length) return null;
   const t = {};
-  for (const c of cs) for (const o of OPS) if (o.date >= c.start && o.date < c.next && o.sens === 'sortie' && B.estNotee(o)) t[o.categorie] = (t[o.categorie] || 0) + o.montant;
+  for (const c of cs) for (const o of OPS) if (o.date >= c.start && o.date < c.next && B.valDep(o) && B.estNotee(o)) t[B.catDep(o)] = (t[B.catDep(o)] || 0) + B.valDep(o);
   for (const k in t) t[k] = Math.round(t[k] / cs.length);
   t._n = cs.length;
   return t;
@@ -2026,10 +2028,11 @@ const ACT = {
     await updateDoc(fRef(), { epargne: increment(-t) });
     flash(L.length > 1 ? 'Payées avec votre précaution' : 'Payée avec votre précaution', `${eu(t, true)} repris sur votre épargne de précaution : votre quotidien n'en porte plus rien, et ce que vous mettez de côté ce mois-ci est ajusté.`);
   },
+  padpour: el => { padS.pour = el.dataset.k || null; padS.pick = false; return savePad('rembourse'); },
   padprov: el => { padS.prov = el.dataset.v || null; },
   paddate: el => { padS.date = el.dataset.v; },
   padall: () => { padS.all = true; },
-  padcat: el => { if (padS.editId) { padS.cat = el.dataset.k; return savePad(padS.cat); } return savePad(el.dataset.k); },
+  padcat: el => { if (padS.sens === 'entree' && el.dataset.k === 'rembourse') { padS.cat = 'rembourse'; padS.pick = true; return; } if (padS.editId) { padS.cat = el.dataset.k; return savePad(padS.cat); } return savePad(el.dataset.k); },
   padsave: () => savePad(padS.cat || (padS.sens === 'entree' ? 'autre' : 'divers')),
   editop: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) editOp(o); },
   opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); if (stocke(o?.provision)) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },

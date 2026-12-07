@@ -251,7 +251,7 @@ export const coefRepere = (k, start) => (SAISONS[k] || {})[moisNum(start)] || 1;
 export function coefSaison(ops, k, start, histo = []) {
   const an = histo.find(m => m.start === `${+start.slice(0, 4) - 1}${start.slice(4)}`);
   if (an && histo.length >= 12) {
-    const sum = m => ops.reduce((s, o) => s + (o.sens === 'sortie' && !o.recurrenceId && o.categorie === k && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
+    const sum = m => ops.reduce((s, o) => s + (!o.recurrenceId && catDep(o) === k && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
     const moy = histo.slice(0, 12).reduce((s, m) => s + sum(m), 0) / 12;
     if (moy > 0) return Math.min(5, Math.max(0.5, sum(an) / moy));
   }
@@ -264,7 +264,7 @@ export function coefSaison(ops, k, start, histo = []) {
 export function ajustements(ops, budgetsCat = {}, mois = [], cats = [], coef = () => 1) {
   if (!mois.length) return [];
   const last = mois[0], ref = mois.slice(0, 3);
-  const sum = (m, k) => ops.reduce((s, o) => s + (o.sens === 'sortie' && !o.recurrenceId && o.categorie === k && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
+  const sum = (m, k) => ops.reduce((s, o) => s + (!o.recurrenceId && catDep(o) === k && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
   const out = [];
   for (const k of cats) {
     const bud = budgetsCat[k] || 0, dep = sum(last, k), cl = coef(k, last.start);
@@ -325,6 +325,10 @@ export function repartitionPour(d, pct) {
 
 /* ---------- chiffre du jour, calculé à partir du plan ---------- */
 // Une opération « notée » : saisie à la main (ni prélèvement, ni épargne du mois, ni ajustement).
+// Un remboursement rattaché à un poste (sécu et mutuelle pour la santé, article rendu…) vient en déduction de ce poste.
+export const estRemb = o => o.sens === 'entree' && !!o.pour && !!CATS[o.pour];
+export const catDep = o => estRemb(o) ? o.pour : o.categorie;
+export const valDep = o => o.sens === 'sortie' ? o.montant : estRemb(o) ? -o.montant : 0;
 export const estNotee = o => !o.recurrenceId && !o.provision && o.via !== 'auto' && o.via !== 'mois' && o.via !== 'rituel' && o.categorie !== 'ajustement';
 // Quotidien du mois = revenus − prélèvements − épargne prévue, + rentrées exceptionnelles − ce qui a été noté.
 // Le mois de l'inscription est compté au prorata des jours restants.
@@ -334,7 +338,7 @@ export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', cat
   for (const o of ops) {
     // Mois entamé à l'inscription : seules comptent les dépenses à partir de l'inscription, comme le quotidien.
     if (o.date < start || o.date >= next || o.date < depuis || !estNotee(o)) continue;
-    if (o.sens === 'sortie') depenses += o.montant;
+    if (o.sens === 'sortie' || estRemb(o)) depenses += valDep(o);
     else if (o.sens === 'epargne') epExtra += o.montant;
     else if (o.sens === 'entree' && !catsRevenus.includes(o.categorie)) entrees += o.montant;
   }
@@ -394,7 +398,7 @@ export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv 
 
 /* ---------- postes du quotidien qu'on peut baisser dans « Y arriver » ---------- */
 export const POSTES_BAISSE = ['courses', 'midi', 'sorties', 'shopping', 'loisirs', 'transport', 'cadeaux', 'divers'];
-export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (o.sens === 'sortie' && estNotee(o) && o.categorie === cat && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
+export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (estNotee(o) && catDep(o) === cat && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
 
 /* ---------- import d'une capture bancaire (texte lu sur le téléphone) ---------- */
 const sansAcc = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -478,13 +482,14 @@ const MOTS = [
   ['admin', /avocat|notaire|huissier|frais|commission|cotisation/],
   ['divers', /retrait/]
 ];
+const RX_SANTE = /cpam|ameli|assurance maladie|\bsecu|mutuelle|harmonie|mgen|malakoff|alan\b|swiss ?life|ag2r|apicil|humanis|maaf sante|cpr\b|msa\b/;
 const MOTS_IN = [['salaire', /salaire|paie\b|traitement/], ['allocations', /\bcaf\b|alloc|pole emploi|france travail/], ['rembourse', /remb|cpam|ameli|mutuelle|harmonie|avoir/], ['loyers', /loyer/]];
 export const cleLibelle = lib => sansAcc(String(lib).toLowerCase()).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !/^\d+$/.test(w)).slice(0, 2).join(' ');
 export function devineCat(lib, sens, appris = {}) {
   const k = cleLibelle(lib);
-  if (k && appris[k] && (sens === 'entree' ? CATS_IN[appris[k]] : CATS[appris[k]])) return appris[k];
+  if (k && appris[k] && (sens === 'entree' ? CATS_IN[appris[k].split(':')[0]] : CATS[appris[k]])) return appris[k];
   const t = sansAcc(String(lib).toLowerCase());
-  if (sens === 'entree') return (MOTS_IN.find(([, rx]) => rx.test(t)) || ['autre'])[0];
+  if (sens === 'entree') { const c = (MOTS_IN.find(([, rx]) => rx.test(t)) || ['autre'])[0]; return c === 'rembourse' && RX_SANTE.test(t) ? 'rembourse:sante' : c; }
   return (MOTS.find(([, rx]) => rx.test(t)) || ['divers'])[0];
 }
 

@@ -118,7 +118,7 @@ assert.deepEqual(capR.map(o => [o.date, o.sens, o.montant, o.libelle]), [['2026-
 const bx = (x, y, t, c = 90) => ({ text: t, confidence: c, bbox: { x0: x, x1: x + 40, y0: y, y1: y + 20 } });
 assert.equal(B.lignesMots([bx(300, 52, '86,45'), bx(10, 50, 'LECLERC'), bx(260, 51, '-'), bx(0, 48, '©'), bx(10, 90, 'Hier')]), 'LECLERC - 86,45\nHier');
 assert.equal(B.devineCat('Carrefour Market', 'sortie'), 'courses'); assert.equal(B.devineCat('Uber Eats', 'sortie'), 'sorties'); assert.equal(B.devineCat('Amazon Prime', 'sortie'), 'abonnements');
-assert.equal(B.devineCat('Boulangerie Paul', 'sortie', { 'boulangerie paul': 'midi' }), 'midi'); assert.equal(B.devineCat('Mutuelle Harmonie', 'entree'), 'rembourse');
+assert.equal(B.devineCat('Boulangerie Paul', 'sortie', { 'boulangerie paul': 'midi' }), 'midi'); assert.equal(B.devineCat('Mutuelle Harmonie', 'entree'), 'rembourse:sante'); assert.equal(B.devineCat('Remb achat Fnac', 'entree'), 'rembourse');
 // Y arriver : 6 000 de revenus, 2 700 prélevés, 2 000 de quotidien → 1 300 possibles ; objectif 2 500 → 1 200 à trouver
 const yo = B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, quot: 200000, postes: [{ cat: 'courses', base: 100000 }, { cat: 'midi', base: 34000 }, { cat: 'sorties', base: 20000 }, { cat: 'sante', base: 10000 }] });
 assert.deepEqual([yo.capacite, yo.ecart, yo.trouve, yo.manque], [130000, 120000, 25000, 95000]);
@@ -145,5 +145,13 @@ assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, q
   const o2 = H.map(m => ({ sens: 'sortie', categorie: 'cadeaux', montant: m.start.endsWith('-12-01') ? 20000 : 5000, date: m.start }));
   const c = B.coefSaison(o2, 'cadeaux', '2027-12-01', H.slice(1));
   assert.ok(c > 2.5 && c < 3.5, 'coefficient tiré de l\'historique : ' + c);
+}
+// Remboursement rattaché à un poste : déduit du poste et des dépenses, pas compté en rentrée.
+{
+  const m = { start: '2026-12-01', next: '2027-01-01' };
+  const ops = [{ sens: 'sortie', categorie: 'sante', montant: 6000, date: '2026-12-02' }, { sens: 'entree', categorie: 'rembourse', pour: 'sante', montant: 4000, date: '2026-12-05' }, { sens: 'entree', categorie: 'rembourse', montant: 1000, date: '2026-12-05' }];
+  assert.equal(B.depCat(ops, 'sante', m), 2000);
+  const c = B.chiffreDuMois({ rev: 300000, prel: 100000, epargne: 50000, ops, today: '2026-12-07' });
+  assert.equal(c.depenses, 2000); assert.equal(c.entrees, 1000); assert.equal(c.reste, 150000 + 1000 - 2000);
 }
 console.log('ok, tous les tests passent');
