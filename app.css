@@ -202,8 +202,8 @@ ul.prel,.card .prel{list-style:none;padding:0;margin:8px 0 0}
 .dots{display:flex;gap:6px;justify-content:center;margin-top:10px}.dots i{width:28px;height:6px;border-radius:9px;background:var(--line)}.dots i.on{background:var(--blue)}
 .chlist .ch{border-bottom:1px solid var(--line);padding-bottom:8px}
 .chlist .chk{margin-top:8px}
-.chr{display:flex;gap:10px;align-items:center;margin:6px 0 0 32px}
-.chr .amt{flex:1}.chr .amt input{font-size:18px;min-height:42px}.chr label.sm{display:flex;align-items:center;gap:6px;margin:0;font-weight:700}.chr select{width:auto;min-height:42px}
+.chr{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:6px 0 0 32px}
+.chr .amt{flex:1}.chr .amt input{font-size:18px;min-height:42px}.chr label.sm{display:flex;align-items:center;gap:6px;margin:0;font-weight:700}.chr select{width:auto;flex:none;min-height:42px;padding-right:34px}.chr label.sm{white-space:nowrap}
 .lockv{display:grid;justify-items:center;text-align:center;padding-top:40px}
 .lockv svg.masc{width:150px;height:120px}
 .lockv .keys{width:min(300px,100%)}

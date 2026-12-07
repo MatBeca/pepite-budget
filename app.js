@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.41.0';
+const VERSION = 'v2.42.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -373,22 +373,29 @@ function marches() {
   const E = F.escalier || {}, bm = besoin(), ep = epargne(), nMois = F.reglages.moisCoussin || 3;
   const objM2 = bm, objM3 = bm * nMois;
   const serie = B.serieMax(OPS, joursSerie());
+  const P = provCh(), chOk = !!P && (P.charges || []).length > 0, nx = chOk ? chEntre(today(), B.addDays(today(), 400), P).find(x => !x.paye) : null;
   const M = [
-    { n: 1, titre: 'Y voir clair', but: 'Savoir où passe votre argent.', actions: [
+    { n: 1, k: 'm1', titre: 'Y voir clair', but: 'Savoir où passe votre argent.', actions: [
       { id: 'revenus', t: 'Renseigner ce qui rentre', auto: RECS.some(r => r.sens === 'entree') },
       { id: 'charges', t: 'Renseigner ce qui part tout seul', auto: RECS.some(r => r.sens === 'sortie') },
       { id: 'quot', t: 'Estimer votre quotidien, poste par poste', auto: Object.keys(F.reglages.budgetsCat || {}).length > 0 },
       { id: 'objectif', t: 'Lire votre diagnostic', auto: !!ls.get('pb-santevu', '') },
       { id: 'sept', t: 'Noter vos dépenses 7 jours d\'affilée (un jour sans dépense compte, s\'il est déclaré)', auto: serie >= 7, prog: `${Math.min(serie, 7)} / 7` },
-      { id: 'abos', t: 'Faire le tour de vos abonnements', manual: 'abos' },
-      { id: 'provch', t: 'Provisionner vos charges qui ne tombent pas tous les mois (taxe foncière, copropriété…), par virement automatique', manual: 'provch', auto: (() => { const P = provCh(); return !!P && (P.charges || []).length > 0 && isAuto(P); })() }
+      { id: 'abos', t: 'Faire le tour de vos abonnements', manual: 'abos' }
     ] },
-    { n: 2, titre: 'Un mois d\'avance', but: `Mettre de côté un mois de dépenses essentielles, soit ${eu(objM2, true)}, pour ne plus dépendre du découvert.`, obj: objM2, actions: [
+    // Marche à elle seule, avant toute épargne : les charges qui ne tombent pas tous les mois. Clé de stockage « mc ».
+    { n: 2, k: 'mc', titre: 'Zéro mois chargé', but: 'Mettre de côté chaque mois vos charges qui ne tombent pas tous les mois (taxe foncière, copropriété, assurance annuelle…) : votre quotidien reste le même toute l\'année. Avant toute autre épargne.', sans: !!(E.mc || {}).sans, actions: [
+      { id: 'liste', t: 'Lister ce que paie votre provision pour charges', manual: 'provch', auto: chOk },
+      { id: 'vir', t: 'Programmer le virement automatique vers votre provision', manual: 'chvir', auto: chOk && isAuto(P) },
+      { id: 'paye', t: 'Payer une charge avec votre provision, sans toucher au quotidien', auto: !!P && OPS.some(o => o.chg && o.provision === P.id) },
+      { id: 'avance', t: 'Avoir de côté de quoi payer la prochaine charge', auto: !!nx && cagnotte(P.id) >= nx.montant, prog: nx ? `${eu(Math.max(0, cagnotte(P.id)), true)} / ${eu(nx.montant, true)}` : '' }
+    ] },
+    { n: 3, k: 'm2', titre: 'Un mois d\'avance', but: `Mettre de côté un mois de dépenses essentielles, soit ${eu(objM2, true)}, pour ne plus dépendre du découvert.`, obj: objM2, actions: [
       { id: 'auto', t: 'Mettre de côté chaque mois, automatiquement ou en cochant « C\'est fait »', auto: epCoches().length > 0 || lignesEp().some(isAuto) },
       { id: 'noneg', t: 'Finir un mois avec le compte dans le vert', auto: Object.values(points()).some(x => x.vert === true) },
       ...[25, 50, 75, 100].map(p => ({ id: 'p' + p, t: p < 100 ? `Atteindre ${p} % de l'objectif` : 'Atteindre l\'objectif', auto: objM2 > 0 && ep >= objM2 * p / 100 }))
     ] },
-    { n: 3, titre: 'Le coussin', but: `Garder ${nMois} mois de dépenses essentielles de côté, soit ${eu(objM3, true)}, pour faire face aux imprévus.`, obj: objM3, actions: [
+    { n: 4, k: 'm3', titre: 'Le coussin', but: `Garder ${nMois} mois de dépenses essentielles de côté, soit ${eu(objM3, true)}, pour faire face aux imprévus.`, obj: objM3, actions: [
       { id: 'mois', t: 'Choisir la taille de votre coussin (3 à 6 mois)', manual: 'mois' },
       { id: 'fiche', t: 'Lire la fiche « Où ranger une épargne de précaution »', manual: 'fiche' },
       { id: 'un', t: 'Atteindre 1 mois', auto: bm > 0 && ep >= bm },
@@ -397,13 +404,13 @@ function marches() {
     ] }
   ];
   for (const m of M) {
-    const st = (E['m' + m.n] || {}).actions || {};
+    const st = (E[m.k] || {}).actions || {};
     m.actions.forEach(a => { a.done = !!st[a.id] || !!a.auto; a.date = st[a.id]; });
-    // Marches 2 et 3 : acquises d'office si l'épargne disponible atteint déjà l'objectif.
+    // Marches d'épargne : acquises d'office si l'épargne disponible atteint déjà l'objectif.
     m.acquise = !!m.obj && ep >= m.obj;
-    m.done = m.actions.every(a => a.done) || m.acquise;
-    m.ok = (E['m' + m.n] || {}).ok;
-    m.parEpargne = !!(E['m' + m.n] || {}).parEpargne;
+    m.done = m.actions.every(a => a.done) || m.acquise || !!m.sans;
+    m.ok = (E[m.k] || {}).ok;
+    m.parEpargne = !!(E[m.k] || {}).parEpargne;
   }
   return M;
 }
@@ -469,8 +476,9 @@ const PEPS = [
     ['boucle', 'g_guim3', 'Objectif bouclé', 'Avoir un plan qui permet son objectif d\'épargne']]],
   ['L\'escalier', [
     ['m1', 'lecon1', 'Y voir clair', 'Franchir la marche 1'],
-    ['m2', 'projet0', 'Un mois d\'avance', 'Franchir la marche 2'],
-    ['m3', 's78', 'Le coussin', 'Franchir la marche 3']]],
+    ['mc', 'g_marche3', 'Zéro mois chargé', 'Franchir la marche 2'],
+    ['m2', 'projet0', 'Un mois d\'avance', 'Franchir la marche 3'],
+    ['m3', 's78', 'Le coussin', 'Franchir la marche 4']]],
   ['Épargne de précaution', [
     ['ep1000', 'de1', 'Mille', 'Avoir 1 000 € d\'épargne disponible'],
     ['ep1m', 'cap', 'Un mois de côté', 'Un mois de dépenses essentielles de côté'],
@@ -508,7 +516,7 @@ function pepCheck() {
     trois: done.length >= 3 && done.slice(0, 3).every(x => x.b.reste >= 0), recal4: Object.values(points()).filter(x => x.fait).length >= 4,
     precis: done.some(x => x.b.budget > 0 && Math.abs(x.b.reste) <= x.b.budget * 0.05),
     abos: !!((E.m1 || {}).actions || {}).abos,
-    m1: !!M[0].ok, m2: !!M[1].ok, m3: !!M[2].ok,
+    ...Object.fromEntries(M.map(m => [m.k, !!m.ok])),
     ep1000: ep >= 100000, ep5000: ep >= 500000, ep10000: ep >= 1000000,
     ep1m: bm > 0 && ep >= bm, ep3m: bm > 0 && ep >= bm * 3, ep6m: bm > 0 && ep >= bm * 6,
     fiche: !!((E.m3 || {}).actions || {}).fiche, poche: RECS.some(r => r.lienPepite), installe: standalone()
@@ -553,15 +561,15 @@ function syncEscalier() {
   const nouv = [];
   let prevOk = true;
   for (const m of M) {
-    const st = ((F.escalier || {})['m' + m.n] || {}).actions || {};
-    for (const a of m.actions) if (a.auto && !st[a.id]) up[`escalier.m${m.n}.actions.${a.id}`] = today();
+    const st = ((F.escalier || {})[m.k] || {}).actions || {};
+    for (const a of m.actions) if (a.auto && !st[a.id]) up[`escalier.${m.k}.actions.${a.id}`] = today();
     // Les marches d'habitudes se franchissent dans l'ordre ; celles d'épargne dès que l'objectif est atteint.
     if (m.done && !m.ok && (prevOk || m.acquise)) {
-      up[`escalier.m${m.n}.ok`] = today();
-      if (m.acquise && !m.actions.every(a => a.done)) up[`escalier.m${m.n}.parEpargne`] = true;
-      nouv.push(m.n);
+      up[`escalier.${m.k}.ok`] = today();
+      if (m.acquise && !m.actions.every(a => a.done)) up[`escalier.${m.k}.parEpargne`] = true;
+      nouv.push(m.k);
     }
-    prevOk = prevOk && (m.ok || nouv.includes(m.n));
+    prevOk = prevOk && (m.ok || nouv.includes(m.k));
   }
   if (Object.keys(up).length) { syncing = true; updateDoc(fRef(), up).catch(console.error).finally(() => { syncing = false; }); }
   if (nouv.length) { if (!sheet) sheet = { t: 'marche', ns: nouv }; else marcheQ = nouv; }
@@ -1133,6 +1141,13 @@ function avanceCause(c, ry) {
   const bc = F.reglages.budgetsCat || {}, dep = OPS.filter(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= c.start && o.date < c.next && o.date >= debutSuivi());
   if (!dep.length) return '';
   const nom = o => o.note ? `« ${esc(o.note)} »` : `${(B.CATS[o.categorie] || B.CATS.divers).label.toLowerCase()}`;
+  // 0. Des charges trimestrielles payées sur le quotidien, faute de provision remplie : ce n'est pas un dérapage, on le dit.
+  const chq = dep.filter(o => o.chg), C = chq.reduce((t, o) => t + o.montant, 0);
+  if (chq.length && C >= ry.ecart * 0.5) {
+    const pre = (F.epargne || 0) >= C, pl = chq.length > 1;
+    if (pre) heroAct = `<div class="row"><button class="btn sm" data-act="precop" data-id="${chq.map(o => o.id).join(',')}">C'est fait : ${pl ? 'payées' : 'payée'} avec ma précaution</button></div>`;
+    return `Ce n'est pas un dérapage : ${et(chq.map(o => `${nom(o)} (${eu(o.montant, true)})`))}, ${pl ? 'des charges trimestrielles payées' : 'une charge trimestrielle payée'} avant que votre provision pour charges soit remplie. ${pre ? `Prenez-${pl ? 'les' : 'la'} sur votre épargne de précaution : virez ${eu(C, true)} de votre livret vers votre compte, puis dites-le ici. Votre quotidien retrouve ces ${eu(C, true)}.` : 'Elle pèse sur votre quotidien ce mois-ci seulement : une fois la provision remplie, plus aucun mois ne sera chargé.'}`;
+  }
   // 1. Une dépense hors de vos budgets du quotidien (administratif, imprévu, poste à zéro) : c'est elle, on le dit.
   const hors = dep.filter(o => !(bc[o.categorie] > 0)).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
   if (H >= ry.ecart * 0.5) {
@@ -1356,13 +1371,13 @@ ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, ops]) => { const to
 
 function escalierView() {
   const M = marches(), mc = marcheCourante(M), bm = besoin(), ep = epargne();
-  const fut = [[4, 'Les dettes chères'], [5, 'Les projets'], [6, 'Faire travailler son épargne']];
-  return `${topbar()}<main class="view"><h2>Mes progrès</h2><p class="soft">L'escalier Pépite : six marches, de la fin du mois tendue à l'épargne qui travaille. Une à la fois.</p>
+  const fut = [[5, 'Les dettes chères'], [6, 'Les projets'], [7, 'Faire travailler son épargne']];
+  return `${topbar()}<main class="view"><h2>Mes progrès</h2><p class="soft">L'escalier Pépite : sept marches, de la fin du mois tendue à l'épargne qui travaille. Une à la fois.</p>
 ${pepCard()}<section class="card epcard"><div><small>Épargne disponible déclarée</small><b>${money(ep)}</b><small>${bm ? `soit ${nb(Math.floor(ep / bm * 10) / 10)} mois de dépenses essentielles` : ''}</small></div><button class="btn ghost sm" data-act="epedit">Mettre à jour</button></section>
-<ol class="path">${M.map(m => { const cur = mc && m.n === mc.n, state = m.ok ? 'ok' : cur ? 'cur' : 'next'; const done = m.actions.filter(a => a.done).length;
+<ol class="path">${M.map(m => { const cur = mc && m.k === mc.k, state = m.ok ? 'ok' : cur ? 'cur' : 'next'; const done = m.actions.filter(a => a.done).length;
     return `<li class="mar ${state}"><div class="marh"><span class="num">${m.ok ? I.check : m.n}</span><div><small>Marche ${m.n}</small><h3>${m.titre}</h3></div><span class="cnt">${done} / ${m.actions.length}</span></div>
 ${cur || m.ok ? `<p class="soft small">${m.but}${m.parEpargne ? ' <b class="g">Acquise grâce à votre épargne.</b>' : ''}</p>${m.obj ? `<div class="gauge" style="--c:var(--grow)"><i style="width:${Math.min(100, m.obj ? Math.round(ep / m.obj * 100) : 0)}%"></i></div><p class="small soft">${money(ep, '', true)} sur ${eu(m.obj, true)}</p>` : ''}
-<ul class="acts">${m.actions.map(a => `<li class="${a.done ? 'done' : ''}">${a.done ? `<span class="tick">${I.check}</span>` : a.manual ? `<button class="tickb" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="${a.manual}" aria-label="Cocher">${''}</button>` : '<span class="tick empty"></span>'}<span>${a.t}${a.prog && !a.done ? ` <small class="soft">(${a.prog})</small>` : ''}${!a.done && a.manual && a.manual !== 'check' ? ` <button class="link" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="${a.manual}">${a.manual === 'fiche' ? 'Lire' : a.manual === 'mois' ? 'Choisir' : 'Ouvrir'}</button>` : ''}${!a.done && a.manual === 'check' ? ` <button class="link" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="check">C'est fait</button>` : ''}</span></li>`).join('')}</ul>` : `<p class="soft small">${m.but}</p>`}</li>`; }).join('')}
+<ul class="acts">${m.actions.map(a => `<li class="${a.done ? 'done' : ''}">${a.done ? `<span class="tick">${I.check}</span>` : a.manual ? `<button class="tickb" data-act="action" data-m="${m.k}" data-a="${a.id}" data-k="${a.manual}" aria-label="Cocher">${''}</button>` : '<span class="tick empty"></span>'}<span>${a.t}${a.prog && !a.done ? ` <small class="soft">(${a.prog})</small>` : ''}${!a.done && a.manual && a.manual !== 'check' ? ` <button class="link" data-act="action" data-m="${m.k}" data-a="${a.id}" data-k="${a.manual}">${a.manual === 'fiche' ? 'Lire' : a.manual === 'mois' ? 'Choisir' : a.manual === 'chvir' ? 'C\'est fait' : 'Ouvrir'}</button>` : ''}${!a.done && a.manual === 'check' ? ` <button class="link" data-act="action" data-m="${m.n}" data-a="${a.id}" data-k="check">C'est fait</button>` : ''}</span></li>`).join('')}</ul>` : `<p class="soft small">${m.but}</p>`}</li>`; }).join('')}
 ${fut.map(([n, t]) => `<li class="mar lock"><div class="marh"><span class="num">${n}</span><div><small>Marche ${n}</small><h3>${t}</h3></div><span class="cnt">${I.lock} Bientôt</span></div></li>`).join('')}</ol>
 <button class="item" data-act="fiche">${MASCOT('clin-doeil', 'ic', 'point', 'tight')}<span><b>Où ranger une épargne de précaution</b><small>Fiche d'information générale</small></span>${I.chev}</button>
 </main>${tabbar()}`;
@@ -1759,7 +1774,7 @@ const estCh = r => r.categorie === 'provision' && (r.pourCharges || (r.charges |
 function chEditor(r) {
   const L = r.charges || [], o = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
   const mens = chMens(L.map(c => ({ ...c, m: parseEuro(c.mE) || 0 }))), dispo = r.id ? cagnotte(r.id) : 0;
-  return `<h4>Ce qu'elle paie</h4><div class="chlist">${L.map((c, i) => `<div class="ch on xtra"><div class="xh"><input data-f="rec.charges.${i}.l" value="${esc(c.l || '')}" placeholder="Nom (ex. taxe foncière)" maxlength="60"><button class="iconbtn" data-act="chdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr"><span class="amt"><input inputmode="decimal" data-f="rec.charges.${i}.mE" value="${esc(c.mE ?? '')}" aria-label="Montant"><b>€</b></span><select data-f="rec.charges.${i}.f">${o('trimestrielle', 'tous les 3 mois', c.f)}${o('annuelle', 'une fois par an', c.f)}</select></div><div class="chr"><label class="sm">${c.f === 'annuelle' ? 'en' : 'un paiement en'}<select data-f="rec.charges.${i}.mo">${MOISL.map((n, k) => o(k + 1, n, c.mo)).join('')}</select></label><label class="sm">le<select data-f="rec.charges.${i}.j">${Array.from({ length: 31 }, (_, d) => o(d + 1, d + 1, c.j)).join('')}</select></label></div><select class="xcat" data-f="rec.charges.${i}.cat">${XCATS.map(k => o(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, c.cat)).join('')}</select></div>`).join('')}</div>
+  return `<h4>Ce qu'elle paie</h4><div class="chlist">${L.map((c, i) => `<div class="ch on xtra"><div class="xh"><input data-f="rec.charges.${i}.l" value="${esc(c.l || '')}" placeholder="Nom (ex. taxe foncière)" maxlength="60"><button class="iconbtn" data-act="chdel" data-i="${i}" aria-label="Retirer">✕</button></div><div class="chr"><span class="amt"><input inputmode="decimal" data-f="rec.charges.${i}.mE" value="${esc(c.mE ?? '')}" aria-label="Montant"><b>€</b></span><select data-f="rec.charges.${i}.f">${o('trimestrielle', 'tous les 3 mois', c.f)}${o('annuelle', 'une fois par an', c.f)}</select></div><div class="chr"><label class="sm">en<select data-f="rec.charges.${i}.mo">${MOISL.map((n, k) => o(k + 1, n, c.mo)).join('')}</select></label><label class="sm">le<select data-f="rec.charges.${i}.j">${Array.from({ length: 31 }, (_, d) => o(d + 1, d + 1, c.j)).join('')}</select></label></div><select class="xcat" data-f="rec.charges.${i}.cat">${XCATS.map(k => o(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, c.cat)).join('')}</select></div>`).join('')}</div>
 <button class="btn ghost sm full" data-act="chadd">+ Ajouter une charge</button>
 <p class="small">${mens ? `À mettre de côté : <b>${eu(mens, true)} par mois</b> (un tiers de chaque charge trimestrielle, un douzième de chaque annuelle). Elle passe avant toute autre épargne.` : 'Ajoutez vos charges : Pépite calcule ce qu\'il faut mettre de côté chaque mois.'}${r.id ? ` Dans la provision aujourd'hui : ${eu(dispo, true)}.` : ''}</p>
 ${r.id ? '' : `<label>Déjà de côté pour ces charges<span class="amt"><input inputmode="decimal" data-f="rec.init" value="${esc(r.init || '')}"><b>€</b></span></label><p class="small"><button class="link" data-act="chnon">Je n'ai pas de charge de ce genre</button></p>`}`;
@@ -1840,16 +1855,17 @@ ${abos.length || G ? `<div class="card">${abos.map(r => `<button class="op" data
 <div class="row"><button class="btn ghost sm" data-act="recnew" data-v="sortie" data-c="abonnements">Autre abonnement</button><button class="btn gr sm" data-act="abosok">J'ai fait le tour</button></div></div>`;
 }
 
-function marcheSheet(ns) {
-  const M = marches(), n = Math.max(...ns), m = M.find(x => x.n === n);
-  if (ns.length > 1 || m.parEpargne || (m.acquise && !m.actions.every(a => a.done))) {
-    return `<div class="sheet cele">${MASCOT(n === 3 ? 'cest-pepite' : 'fiere', 'xl', n === 3 ? 'flag' : 'wave', 'wide')}<h3>${ns.length > 1 ? `${ns.length} marches déjà acquises !` : `Marche ${n} déjà acquise !`}</h3>
-<p>Votre épargne disponible atteint déjà ${ns.length > 1 ? 'leurs objectifs' : 'son objectif'} : ${ns.map(k => `<b>${M[k - 1].titre}</b>`).join(' et ')}. Bravo, vous partez avec une longueur d'avance.</p>
-<p class="soft">Les autres actions de ${ns.length > 1 ? 'ces marches' : 'cette marche'} restent à cocher si vous le souhaitez. ${M.find(x => !x.ok && !ns.includes(x.n)) ? `Votre prochaine marche : ${M.find(x => !x.ok && !ns.includes(x.n)).titre}.` : ''}</p>
+function marcheSheet(ks) {
+  const M = marches(), L = M.filter(x => ks.includes(x.k) || ks.includes(x.n)), m = L.at(-1); if (!m) return '';
+  const der = m === M.at(-1), suiv = M.find(x => !x.ok && !L.includes(x));
+  if (L.length > 1 || m.parEpargne || (m.acquise && !m.actions.every(a => a.done))) {
+    return `<div class="sheet cele">${MASCOT(der ? 'cest-pepite' : 'fiere', 'xl', der ? 'flag' : 'wave', 'wide')}<h3>${L.length > 1 ? `${L.length} marches déjà acquises !` : `Marche ${m.n} déjà acquise !`}</h3>
+<p>Votre épargne disponible atteint déjà ${L.length > 1 ? 'leurs objectifs' : 'son objectif'} : ${L.map(x => `<b>${x.titre}</b>`).join(' et ')}. Bravo, vous partez avec une longueur d'avance.</p>
+<p class="soft">Les autres actions de ${L.length > 1 ? 'ces marches' : 'cette marche'} restent à cocher si vous le souhaitez. ${suiv ? `Votre prochaine marche : ${suiv.titre}.` : ''}</p>
 <button class="btn full" data-act="close">Continuer</button></div>`;
   }
-  return `<div class="sheet cele">${MASCOT(n === 3 ? 'cest-pepite' : 'fiere', 'xl', n === 3 ? 'flag' : 'wave', 'wide')}<h3>${n === 3 ? 'C\'est Pépite !' : `Marche ${n} franchie !`}</h3><p><b>${m.titre}</b> : ${m.but}</p>
-${n < 3 ? `<p class="soft">Prochaine marche : ${marches()[n].titre}.</p>` : '<p class="soft">Votre coussin est constitué. Les marches suivantes arrivent bientôt dans l\'appli.</p>'}
+  return `<div class="sheet cele">${MASCOT(der ? 'cest-pepite' : 'fiere', 'xl', der ? 'flag' : 'wave', 'wide')}<h3>${der ? 'C\'est Pépite !' : `Marche ${m.n} franchie !`}</h3><p><b>${m.titre}</b> : ${m.but}</p>
+${der ? '<p class="soft">Votre coussin est constitué. Les marches suivantes arrivent bientôt dans l\'appli.</p>' : `<p class="soft">Prochaine marche : ${M[M.indexOf(m) + 1].titre}.</p>`}
 <button class="btn full" data-act="close">Continuer</button></div>`;
 }
 
@@ -2002,10 +2018,11 @@ const ACT = {
   key: el => { padS.buf = B.padPress(padS.buf, el.dataset.k); },
   padsens: el => { padS.sens = el.dataset.v; padS.cat = null; },
   precop: async el => {
-    const o = OPS.find(x => x.id === el.dataset.id); if (!o || o.provision) return;
-    await updateDoc(doc(col('operations'), o.id), { provision: 'precaution' });
-    await updateDoc(fRef(), { epargne: increment(-o.montant) });
-    flash('Payée avec votre précaution', `${eu(o.montant, true)} repris sur votre épargne de précaution : votre quotidien n'en porte plus rien, et ce que vous mettez de côté ce mois-ci est ajusté.`);
+    const L = el.dataset.id.split(',').map(id => OPS.find(x => x.id === id)).filter(o => o && !o.provision); if (!L.length) return;
+    const t = L.reduce((x, o) => x + o.montant, 0);
+    for (const o of L) await updateDoc(doc(col('operations'), o.id), { provision: 'precaution' });
+    await updateDoc(fRef(), { epargne: increment(-t) });
+    flash(L.length > 1 ? 'Payées avec votre précaution' : 'Payée avec votre précaution', `${eu(t, true)} repris sur votre épargne de précaution : votre quotidien n'en porte plus rien, et ce que vous mettez de côté ce mois-ci est ajusté.`);
   },
   padprov: el => { padS.prov = el.dataset.v || null; },
   paddate: el => { padS.date = el.dataset.v; },
@@ -2040,7 +2057,8 @@ const ACT = {
     else if (k === 'fiche') sheet = { t: 'fiche' };
     else if (k === 'mois') sheet = { t: 'mois' };
     else if (k === 'provch') ACT.chgo();
-    else updateDoc(fRef(), { [`escalier.m${m}.actions.${a}`]: today() });
+    else if (k === 'chvir') { const P = provCh(); return P && (P.charges || []).length ? ACT.chvir() : ACT.chgo(); }
+    else updateDoc(fRef(), { [`escalier.${m}.actions.${a}`]: today() });
   },
   fiche: () => { sheet = { t: 'fiche' }; },
   abos: () => { sheet = { t: 'abos' }; },
@@ -2054,7 +2072,7 @@ const ACT = {
   chgo: () => { const P = provCh(); if (P) return ACT.recedit({ dataset: { id: P.id, b: 'plan' } }); sheet = { t: 'rec', back: 'plan', r: { sens: 'sortie', libelle: 'Provision pour charges', m: '', categorie: 'provision', frequence: 'mensuelle', jour: F.reglages.jourPaie || 1, actif: true, auto: false, pourCharges: true, init: F.reglages.pc && F.reglages.pc.init ? inEuro(F.reglages.pc.init) : '', charges: [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }] } }; },
   chadd: () => { sheet.r.charges = [...(sheet.r.charges || []), { id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'divers' }]; },
   chdel: el => { sheet.r.charges = (sheet.r.charges || []).filter((_, i) => i !== Number(el.dataset.i)); },
-  chnon: async () => { await updateDoc(fRef(), { 'escalier.m1.actions.provch': today() }); sheet = null; flash('Noté', 'Si une charge de ce genre arrive, créez votre provision dans Mon plan.'); },
+  chnon: async () => { await updateDoc(fRef(), { 'escalier.mc.sans': today() }); sheet = null; flash('Noté', 'Si une charge de ce genre arrive, créez votre provision dans Mon plan.'); },
   chvir: async () => { const P = provCh(); if (!P) return; await updateDoc(doc(col('recurrences'), P.id), { manuel: false, vir: today(), virM: P.montant }); flash('Virement noté', 'Pépite ne vous le redemandera plus.'); },
   chpaye: async el => {
     const P = provCh(), c = ((P && P.charges) || []).find(x => x.id === el.dataset.c), d = el.dataset.d; if (!c) return;
