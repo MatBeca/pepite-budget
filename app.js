@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.37.1';
+const VERSION = 'v2.38.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -606,11 +606,13 @@ const fondsPath = k => k === 'precaution' ? 'epargne' : `provisions.${k}`;
 // moins dépenses payées avec), rien n'est stocké : une dépense payée avec ne pèse pas sur le quotidien.
 const stocke = k => k && k !== 'tickets';
 const ticketsOn = () => (F?.reglages?.tickets || 0) > 0;
+// Solde = solde déclaré le jour d'activation (ou du dernier recalage) + un crédit chaque 1er du mois suivant − ce qui a été payé avec depuis.
 function ticketsSolde() {
   const r = F.reglages || {}; if (!r.tickets || !r.ticketsD) return 0;
-  let n = 0; for (let k = B.debutMois(r.ticketsD); k <= B.debutMois(today()); k = B.moisSuivant(k)) n++;
-  return n * r.tickets - OPS.filter(o => o.provision === 'tickets' && o.sens === 'sortie' && o.date >= B.debutMois(r.ticketsD)).reduce((x, o) => x + o.montant, 0);
+  let n = 0; for (let k = B.moisSuivant(B.debutMois(r.ticketsD)); k <= B.debutMois(today()); k = B.moisSuivant(k)) n++;
+  return (r.ticketsInit ?? r.tickets) + n * r.tickets - OPS.filter(o => o.provision === 'tickets' && o.sens === 'sortie' && o.date >= r.ticketsD).reduce((x, o) => x + o.montant, 0);
 }
+const TICKCATS = ['courses', 'midi', 'sorties'];
 // Plafond d'utilisation par jour (25 € en France par défaut, réglable) : ce qui reste utilisable ce jour-là.
 const ticketsPlaf = () => F.reglages.ticketsJour || 2500;
 const ticketsJour = (d, sauf) => Math.max(0, Math.min(ticketsSolde() + (sauf ? sauf.montant : 0), ticketsPlaf() - OPS.filter(o => o.provision === 'tickets' && o.sens === 'sortie' && o.date === d && o !== sauf).reduce((x, o) => x + o.montant, 0)));
@@ -644,7 +646,8 @@ async function savePad(cat) {
       if (stocke(prov)) updateDoc(fRef(), { [fondsPath(prov)]: increment(-m) });
       usage('saisies', padS.via === 'raccourci' ? { raccourci: increment(1) } : {});
       sheet = null;
-      flash(`${lbl} · ${eu(m)}`, prov ? `Payé avec ${fondsLbl(prov)}` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m });
+      const tk = !prov && sens === 'sortie' && ticketsOn() && TICKCATS.includes(cat) ? Math.min(m, ticketsJour(data.date)) : 0;
+      flash(`${lbl} · ${eu(m)}`, prov ? `Payé avec ${fondsLbl(prov)}` : tk ? `Payé en partie avec vos titres-restaurant ?` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m, tk });
     }
   } catch (e) { console.error(e); flash('Enregistrement impossible.'); }
   render();
@@ -1782,7 +1785,7 @@ function sheetView() {
   else if (t === 'mois') h = simpleSheet('La taille de votre coussin', `<p>On conseille souvent 3 mois de dépenses essentielles, et plutôt 6 si vos revenus sont irréguliers (indépendant, intérim, primes variables).</p><div class="pills">${[3, 4, 5, 6].map(n => `<button class="pill" data-act="moisset" data-v="${n}" aria-pressed="${(F.reglages.moisCoussin || 3) === n}">${n} mois</button>`).join('')}</div><p class="soft small">Soit ${eu(besoin() * (F.reglages.moisCoussin || 3), true)} avec ${F.reglages.moisCoussin || 3} mois.</p>`, `<div class="row"><button class="btn gr" data-act="moisok">Valider</button></div>`);
   else if (t === 'occ') h = simpleSheet('Modifier avant de confirmer', `<p>${esc(sheet.r.libelle)}, prévu ${dDay(sheet.d)}.</p><label>Montant réel<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v)}"><b>€</b></span></label>${B.estEpargne(sheet.r) ? '' : `<p class="soft small">Prévu : ${eu(sheet.r.montant)}. Si vous payez moins, la différence revient à votre quotidien du mois ; si vous payez plus, elle en est retirée. Le montant prévu dans votre plan ne change pas.</p>`}`, `<div class="row"><button class="btn ghost sm" data-act="occskip">Pas ce mois-ci</button><button class="btn gr sm" data-act="occsave">Confirmer</button></div>`);
   else if (t === 'notifs') h = notifsSheet();
-  else if (t === 'tickets') h = simpleSheet('Titres-restaurant', `<p class="small">Indiquez ce que vous recevez chaque mois sur votre carte ou en tickets, part de l'employeur et la vôtre comprises. Votre part est déjà retirée de votre salaire : ne la comptez pas en plus.</p><div class="field"><span>Montant reçu chaque mois</span><div class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? (F.reglages.tickets ? inEuro(F.reglages.tickets) : ''))}" placeholder="180"><b>€</b></div></div><div class="field"><span>Plafond d'utilisation par jour</span><div class="amt"><input inputmode="decimal" data-f="sheet.j" value="${esc(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500))}"><b>€</b></div></div><p class="soft small">25 € par jour en France pour la plupart des titres. Au-delà, l'appli compte la différence sur votre quotidien, comme le fait le terminal de paiement.</p><p class="soft small">Ensuite, au moment de noter un repas, choisissez « Payé avec : Titres-restaurant ». Il ne compte pas dans votre quotidien : votre budget « Midi » ne couvre plus que ce que vous payez en plus. Ce qui n'est pas dépensé reste disponible le mois suivant.</p>`, `<button class="btn full" data-act="ticketsave">Enregistrer</button>${ticketsOn() ? '<button class="link center" data-act="ticketsoff">Je n\'ai plus de titres-restaurant</button>' : ''}`);
+  else if (t === 'tickets') h = simpleSheet('Titres-restaurant', `<p class="small">Indiquez ce que vous recevez chaque mois sur votre carte ou en tickets, part de l'employeur et la vôtre comprises. Votre part est déjà retirée de votre salaire : ne la comptez pas en plus.</p><div class="field"><span>Montant reçu chaque mois</span><div class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? (F.reglages.tickets ? inEuro(F.reglages.tickets) : ''))}" placeholder="180"><b>€</b></div></div><div class="field"><span>Solde actuel de votre carte</span><div class="amt"><input inputmode="decimal" data-f="sheet.s" value="${esc(sheet.s ?? (ticketsOn() ? inEuro(Math.max(0, ticketsSolde())) || '0' : ''))}" placeholder="90"><b>€</b></div></div><p class="soft small">Le montant affiché dans l'appli de votre carte. Ensuite, Pépite ajoute votre crédit chaque 1er du mois et retire ce que vous payez avec. Un écart ? Revenez ici corriger le solde.</p><div class="field"><span>Plafond d'utilisation par jour</span><div class="amt"><input inputmode="decimal" data-f="sheet.j" value="${esc(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500))}"><b>€</b></div></div><p class="soft small">25 € par jour en France pour la plupart des titres. Au-delà, l'appli compte la différence sur votre quotidien, comme le fait le terminal de paiement.</p><p class="soft small">Ensuite, au moment de noter un repas, choisissez « Payé avec : Titres-restaurant ». Il ne compte pas dans votre quotidien : votre budget « Midi » ne couvre plus que ce que vous payez en plus. Ce qui n'est pas dépensé reste disponible le mois suivant.</p>`, `<button class="btn full" data-act="ticketsave">Enregistrer</button>${ticketsOn() ? '<button class="link center" data-act="ticketsoff">Je n\'ai plus de titres-restaurant</button>' : ''}`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
   else if (t === 'pin') h = simpleSheet(pinHash ? 'Retirer le code' : 'Choisir un code', pinHash ? '<p>Le code d\'accès sera retiré de ce téléphone.</p>' : `<p>4 chiffres, demandés à chaque ouverture sur ce téléphone.</p><input class="pinin" inputmode="numeric" maxlength="4" data-f="sheet.v" value="${esc(sheet.v || '')}" autocomplete="off">`, `<div class="row"><button class="btn" data-act="pinsave">${pinHash ? 'Retirer' : 'Activer'}</button></div>`);
   else if (t === 'guide') h = guideSheet();
@@ -1809,7 +1812,7 @@ function render() {
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
   else if (!F) h = ob ? (commun() ? topbar() : '') + obView() + (commun() ? `<button class="link backc" data-act="espace" data-v="${commun().id}">‹ Revenir au foyer commun</button>` : '') + sheetView() : `${commun() ? topbar() : ''}<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
   else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView, admin: adminView }[view] || homeView)() + sheetView();
-  if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
+  if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo?.tk ? `<button data-act="tkuse">Oui, ${eu(toast.undo.tk, true)}</button>` : ''}${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
   if (F && NP && NP.prefs && NP.prefs.on) planNotifs();
   document.body.classList.toggle('noscroll', !!sheet);
@@ -1834,8 +1837,8 @@ async function wipe() {
 
 const ACT = {
   tickets: () => { sheet = { t: 'tickets' }; },
-  ticketsave: async () => { const v = parseEuro(sheet.v ?? inEuro(F.reglages.tickets || 0)); if (!v) return flash('Indiquez le montant reçu chaque mois.'); const j = parseEuro(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500)) || 2500; await updateDoc(fRef(), { 'reglages.tickets': v, 'reglages.ticketsJour': j, ...(F.reglages.ticketsD ? {} : { 'reglages.ticketsD': B.debutMois(today()) }) }); sheet = null; flash('Titres-restaurant enregistrés', `${eu(v, true)} par mois, à choisir dans « Payé avec » quand vous notez un repas.`); },
-  ticketsoff: async () => { await updateDoc(fRef(), { 'reglages.tickets': deleteField(), 'reglages.ticketsD': deleteField(), 'reglages.ticketsJour': deleteField() }); sheet = null; flash('Titres-restaurant retirés'); },
+  ticketsave: async () => { const v = parseEuro(sheet.v ?? inEuro(F.reglages.tickets || 0)); if (!v) return flash('Indiquez le montant reçu chaque mois.'); const j = parseEuro(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500)) || 2500, s = sheet.s != null && sheet.s !== '' ? parseEuro(sheet.s) : null; if (s == null && !ticketsOn()) return flash('Indiquez le solde actuel de votre carte.'); const recale = s != null && (!ticketsOn() || s !== Math.max(0, ticketsSolde())); await updateDoc(fRef(), { 'reglages.tickets': v, 'reglages.ticketsJour': j, ...(recale ? { 'reglages.ticketsInit': s, 'reglages.ticketsD': today() } : {}) }); sheet = null; flash('Titres-restaurant enregistrés', `${eu(v, true)} par mois, à choisir dans « Payé avec » quand vous notez un repas.`); },
+  ticketsoff: async () => { await updateDoc(fRef(), { 'reglages.tickets': deleteField(), 'reglages.ticketsD': deleteField(), 'reglages.ticketsJour': deleteField(), 'reglages.ticketsInit': deleteField() }); sheet = null; flash('Titres-restaurant retirés'); },
   notifs: () => { sheet = { t: 'notifs' }; if (pushState === null) checkPush(); },
   pushon: () => pushOn(),
   pushoff: () => pushOff(),
@@ -1905,6 +1908,14 @@ const ACT = {
   padsave: () => savePad(padS.cat || (padS.sens === 'entree' ? 'autre' : 'divers')),
   editop: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) editOp(o); },
   opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); if (stocke(o?.provision)) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
+  // Une dépense déjà notée passe en partie (ou en entier) sur les titres-restaurant, dans la limite du solde et du plafond du jour.
+  tkuse: async () => {
+    const u = toast?.undo, o = u && OPS.find(x => x.id === u.id); if (!o) return; toast = null;
+    const t = Math.min(o.montant, ticketsJour(o.date)); if (!t) return flash('Plus de titres-restaurant utilisables aujourd\'hui.');
+    if (t === o.montant) await updateDoc(doc(col('operations'), o.id), { provision: 'tickets' });
+    else { await updateDoc(doc(col('operations'), o.id), { montant: o.montant - t }); await addDoc(col('operations'), { sens: 'sortie', montant: t, categorie: o.categorie, date: o.date, note: o.note || '', provision: 'tickets', env: o.env || null, auteur: user.uid, creeLe: Date.now(), via: o.via || 'pave' }); }
+    flash(`${eu(t)} en titres-restaurant`, t === o.montant ? 'Votre quotidien n\'en porte rien.' : `${eu(o.montant - t)} restent sur votre quotidien.`);
+  },
   undo: async () => { const u = toast?.undo; if (!u) return; await deleteDoc(doc(col('operations'), u.id)); if (u.ep) updateDoc(fRef(), { epargne: increment(-u.ep) }); if (stocke(u.prov)) updateDoc(fRef(), { [fondsPath(u.prov)]: increment(u.m) }); toast = null; flash('Annulé'); },
   // échéances
   occok: el => confirmOcc(el.dataset.r, el.dataset.d),
