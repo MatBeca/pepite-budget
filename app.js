@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.42.0';
+const VERSION = 'v2.42.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -373,7 +373,9 @@ function marches() {
   const E = F.escalier || {}, bm = besoin(), ep = epargne(), nMois = F.reglages.moisCoussin || 3;
   const objM2 = bm, objM3 = bm * nMois;
   const serie = B.serieMax(OPS, joursSerie());
-  const P = provCh(), chOk = !!P && (P.charges || []).length > 0, nx = chOk ? chEntre(today(), B.addDays(today(), 400), P).find(x => !x.paye) : null;
+  // Prochaines charges à couvrir : celles pas encore payées (y compris en retard) qui tombent dans le mois qui suit la première.
+  const P = provCh(), chOk = !!P && (P.charges || []).length > 0, nxL = chOk ? chEntre(B.addDays(today(), -45), B.addDays(today(), 400), P).filter(x => !x.paye) : [];
+  const nxF = nxL[0], nxG = nxF ? nxL.filter(x => x.d <= B.addDays(nxF.d < today() ? today() : nxF.d, 31)) : [], nxM = nxG.reduce((t, x) => t + x.montant, 0);
   const M = [
     { n: 1, k: 'm1', titre: 'Y voir clair', but: 'Savoir où passe votre argent.', actions: [
       { id: 'revenus', t: 'Renseigner ce qui rentre', auto: RECS.some(r => r.sens === 'entree') },
@@ -388,7 +390,7 @@ function marches() {
       { id: 'liste', t: 'Lister ce que paie votre provision pour charges', manual: 'provch', auto: chOk },
       { id: 'vir', t: 'Programmer le virement automatique vers votre provision', manual: 'chvir', auto: chOk && isAuto(P) },
       { id: 'paye', t: 'Payer une charge avec votre provision, sans toucher au quotidien', auto: !!P && OPS.some(o => o.chg && o.provision === P.id) },
-      { id: 'avance', t: 'Avoir de côté de quoi payer la prochaine charge', auto: !!nx && cagnotte(P.id) >= nx.montant, prog: nx ? `${eu(Math.max(0, cagnotte(P.id)), true)} / ${eu(nx.montant, true)}` : '' }
+      { id: 'avance', t: nxG.length > 1 ? `Avoir de côté de quoi payer les prochaines charges (${et(nxG.map(x => esc(x.c.l)))})` : 'Avoir de côté de quoi payer la prochaine charge', auto: nxM > 0 && cagnotte(P.id) >= nxM, prog: nxM ? `${eu(Math.max(0, cagnotte(P.id)), true)} / ${eu(nxM, true)}` : '' }
     ] },
     { n: 3, k: 'm2', titre: 'Un mois d\'avance', but: `Mettre de côté un mois de dépenses essentielles, soit ${eu(objM2, true)}, pour ne plus dépendre du découvert.`, obj: objM2, actions: [
       { id: 'auto', t: 'Mettre de côté chaque mois, automatiquement ou en cochant « C\'est fait »', auto: epCoches().length > 0 || lignesEp().some(isAuto) },
