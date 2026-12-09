@@ -154,4 +154,14 @@ assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, q
   const c = B.chiffreDuMois({ rev: 300000, prel: 100000, epargne: 50000, ops, today: '2026-12-07' });
   assert.equal(c.depenses, 2000); assert.equal(c.entrees, 1000); assert.equal(c.reste, 150000 + 1000 - 2000);
 }
+// Avances : hors quotidien tant qu'attendues ; leur remboursement n'est pas un revenu ; perdue, le reste revient.
+{
+  const base = { rev: 300000, prel: 100000, epargne: 50000, today: '2026-12-09' };
+  const av = { sens: 'sortie', categorie: 'sorties', montant: 6000, date: '2026-12-03', avance: 'Julien' };
+  assert.equal(B.chiffreDuMois({ ...base, ops: [av] }).depenses, 0);
+  const r = { sens: 'entree', categorie: 'rembourse', montant: 4000, avM: 4000, date: '2026-12-08' };
+  assert.equal(B.chiffreDuMois({ ...base, ops: [{ ...av, rendu: 4000 }, r] }).entrees, 0);
+  assert.equal(B.chiffreDuMois({ ...base, ops: [{ ...av, rendu: 4000, perdu: true }, r] }).depenses, 2000);
+  assert.ok(B.avOuverte({ ...av, rendu: 4000 }) && !B.avOuverte({ ...av, rendu: 6000 }));
+}
 console.log('ok, tous les tests passent');

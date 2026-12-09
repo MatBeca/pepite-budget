@@ -43,6 +43,7 @@ export const CATS_IN = {
   allocations: { label: 'Allocations', ic: '👪' },
   prime: { label: 'Prime', ic: '⭐' },
   rembourse: { label: 'Remboursement reçu', ic: '↩️' },
+  cadeau: { label: 'Cadeau ou don', ic: '🎁' },
   loyers: { label: 'Loyers perçus', ic: '🔑' },
   autre: { label: 'Autre revenu', ic: '➕' }
 };
@@ -328,8 +329,11 @@ export function repartitionPour(d, pct) {
 // Un remboursement rattaché à un poste (sécu et mutuelle pour la santé, article rendu…) vient en déduction de ce poste.
 export const estRemb = o => o.sens === 'entree' && !!o.pour && !!CATS[o.pour];
 export const catDep = o => estRemb(o) ? o.pour : o.categorie;
-export const valDep = o => o.sens === 'sortie' ? o.montant : estRemb(o) ? -o.montant : 0;
-export const estNotee = o => !o.recurrenceId && !o.provision && o.via !== 'auto' && o.via !== 'mois' && o.via !== 'rituel' && o.categorie !== 'ajustement';
+// Avance à se faire rembourser (resto pour un ami, frais pour l'employeur) : hors quotidien tant qu'elle est attendue ;
+// si elle ne sera pas remboursée, ce qui manque revient sur le quotidien du mois de la dépense.
+export const avOuverte = o => o.sens === 'sortie' && !!o.avance && !o.perdu && (o.rendu || 0) < o.montant;
+export const valDep = o => o.sens === 'sortie' ? (o.avance ? (o.perdu ? o.montant - (o.rendu || 0) : 0) : o.montant) : estRemb(o) ? -o.montant : 0;
+export const estNotee = o => !o.recurrenceId && !o.provision && o.via !== 'auto' && o.via !== 'mois' && o.via !== 'rituel' && o.categorie !== 'ajustement' && !(o.avance && !o.perdu);
 // Quotidien du mois = revenus − prélèvements − épargne prévue, + rentrées exceptionnelles − ce qui a été noté.
 // Le mois de l'inscription est compté au prorata des jours restants.
 export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', catsRevenus = [] }) {
@@ -340,7 +344,7 @@ export function chiffreDuMois({ rev, prel, epargne, ops, today, depuis = '', cat
     if (o.date < start || o.date >= next || o.date < depuis || !estNotee(o)) continue;
     if (o.sens === 'sortie' || estRemb(o)) depenses += valDep(o);
     else if (o.sens === 'epargne') epExtra += o.montant;
-    else if (o.sens === 'entree' && !catsRevenus.includes(o.categorie)) entrees += o.montant;
+    else if (o.sens === 'entree' && !catsRevenus.includes(o.categorie)) entrees += o.montant - (o.avM || 0); // la part qui solde une avance n'est pas un revenu
   }
   const plein = rev - prel - epargne;
   const part = depuis > start ? Math.max(0, diffDays(depuis, next)) / jm : 1;
