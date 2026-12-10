@@ -21,6 +21,7 @@ export const CATS = {
   sorties: { label: 'Restaurants et sorties', ic: '🍽️', env: 'plaisir' },
   loisirs: { label: 'Loisirs', ic: '🎨', env: 'plaisir' },
   shopping: { label: 'Shopping', ic: '🛍️', env: 'plaisir' },
+  beaute: { label: 'Hygiène et beauté', ic: '💇', env: 'plaisir' },
   cadeaux: { label: 'Cadeaux', ic: '🎁', env: 'plaisir' },
   abonnements: { label: 'Abonnements', ic: '📺', env: 'plaisir' },
   admin: { label: 'Frais administratifs et juridiques', ic: '📄', env: 'essentiel' },
@@ -401,7 +402,7 @@ export function avis(x) {
 export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv === 'orange').sort((p, q) => (p.niv === q.niv ? 0 : p.niv === 'rouge' ? -1 : 1) || PRIORITE.indexOf(p.id) - PRIORITE.indexOf(q.id)).slice(0, n);
 
 /* ---------- postes du quotidien qu'on peut baisser dans « Y arriver » ---------- */
-export const POSTES_BAISSE = ['courses', 'midi', 'sorties', 'shopping', 'loisirs', 'transport', 'cadeaux', 'divers'];
+export const POSTES_BAISSE = ['courses', 'midi', 'sorties', 'shopping', 'beaute', 'loisirs', 'transport', 'cadeaux', 'divers'];
 export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (estNotee(o) && catDep(o) === cat && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
 
 /* ---------- import d'une capture bancaire (texte lu sur le téléphone) ---------- */
@@ -482,7 +483,8 @@ const MOTS = [
   ['enfants', /creche|cantine|periscolaire|nounou|garderie|centre de loisirs/],
   ['logement', /loyer|syndic|foncia|nexity|citya|bricomarche/],
   ['loisirs', /steam|playstation|nintendo|cultura|decathlon|fnac spectacles|ticketmaster|piscine|salle de sport|basic fit|fitness/],
-  ['shopping', /bijou|amazon|fnac|darty|zara|h ?& ?m\b|kiabi|ikea|leroy|castorama|\baction\b|primark|vinted|cdiscount|boulanger\b|sephora|galeries|uniqlo|jules|celio|la redoute|shein|temu|aliexpress/],
+  ['beaute', /coiff|barbier|manucure|ongle|esthetique|institut de beaute|onglerie|epilation|spa\b|sephora|nocibe|marionnaud|yves rocher|kiko|parfumerie|lush\b/],
+  ['shopping', /bijou|amazon|fnac|darty|zara|h ?& ?m\b|kiabi|ikea|leroy|castorama|\baction\b|primark|vinted|cdiscount|boulanger\b|galeries|uniqlo|jules|celio|la redoute|shein|temu|aliexpress/],
   ['admin', /avocat|notaire|huissier|frais|commission|cotisation/],
   ['divers', /retrait/]
 ];
@@ -512,7 +514,7 @@ export function lignesMots(mots) {
 
 /* ---------- « Y arriver » : l'écart entre l'objectif d'épargne et le plan, et où le trouver ---------- */
 // Effort raisonnable par poste, pour la proposition de Pépite (la personne reste libre d'aller plus loin, jusqu'à zéro).
-export const EFFORT_MAX = { midi: 0.3, sorties: 0.25, shopping: 0.25, loisirs: 0.2, cadeaux: 0.2, divers: 0.2, courses: 0.1, transport: 0.1 };
+export const EFFORT_MAX = { midi: 0.3, sorties: 0.25, shopping: 0.25, beaute: 0.2, loisirs: 0.2, cadeaux: 0.2, divers: 0.2, courses: 0.1, transport: 0.1 };
 // objectif : ce que la personne veut mettre de côté chaque mois (épargne, placements, provisions) ;
 // quot : son quotidien de référence (dépenses réelles moyennes, sinon budgets) ; postes : [{ cat, base }].
 export function planObjectif({ objectif, rev, prel, quot, postes = [] }) {
