@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.1';
+const VERSION = 'v2.45.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -712,21 +712,25 @@ function avAppliquer(b, qui, m, ids) {
   return { avM: m - r, avIds: parts };
 }
 async function avRendre(qui, m, { ids, date, note } = {}) {
-  const avant = avParQui().find(g => g.qui === qui)?.t || 0, b = writeBatch(db), lien = avAppliquer(b, qui, m, ids), ref = doc(col('operations'));
-  b.set(ref, { sens: 'entree', montant: m, categorie: 'rembourse', date: date || today(), note: (note || `Avance remboursée : ${qui}`).slice(0, 140), avQui: qui, ...lien, provision: null, auteur: user.uid, creeLe: Date.now(), via: 'pave' });
+  const avant = avOuvertes().filter(o => ids ? ids.includes(o.id) : o.avance === qui).reduce((x, o) => x + avReste(o), 0), b = writeBatch(db), lien = avAppliquer(b, qui, m, ids), ref = doc(col('operations'));
+  b.set(ref, { sens: 'entree', montant: m, categorie: 'rembourse', date: date || today(), note: (note || `Avance remboursée : ${ids && ids.length === 1 ? avTitre(OPS.find(o => o.id === ids[0]) || { avance: qui }) : qui}`).slice(0, 140), avQui: qui, ...lien, provision: null, auteur: user.uid, creeLe: Date.now(), via: 'pave' });
   await b.commit();
   const reste = avant - lien.avM;
-  flash(`Avance remboursée · ${eu(m)}`, lien.avM < m ? `${eu(lien.avM)} soldent l'avance de ${qui}, ${eu(m - lien.avM)} comptés en rentrée.` : reste > 0 ? `Il reste ${eu(reste)} à récupérer auprès de ${qui}.` : `${qui} ne vous doit plus rien.`, { act: 'undo', id: ref.id, avIds: lien.avIds });
+  flash(`Avance remboursée · ${eu(m)}`, lien.avM < m ? `${eu(lien.avM)} soldent l'avance, ${eu(m - lien.avM)} comptés en rentrée.` : reste > 0 ? `Il reste ${eu(reste)} à récupérer sur cette avance.` : 'Avance soldée.', { act: 'undo', id: ref.id, avIds: lien.avIds });
 }
 async function avDefaire(avIds) { if (!avIds) return; const b = writeBatch(db); let n = 0; for (const [id, p] of Object.entries(avIds)) if (OPS.some(x => x.id === id)) { b.update(doc(col('operations'), id), { rendu: increment(-p) }); n++; } if (n) await b.commit(); }
+// Une ligne par avance : chacune est remboursée à son rythme.
+const AV_ANON = 'Quelqu\'un';
+const avTitre = o => o.avance !== AV_ANON ? o.avance : (o.note || catLbl(o).label);
+const avSous = o => [o.avance !== AV_ANON && o.note ? esc(o.note) : '', `du ${dShort(o.date)}`, o.rendu ? `${eu(o.rendu, true)} déjà remboursés` : '', B.diffDays(o.date, today()) >= 30 ? `depuis ${B.diffDays(o.date, today())} jours` : ''].filter(Boolean).join(' · ');
 function avCard() {
-  const G = avParQui(); if (!G.length) return '';
-  const tot = G.reduce((x, g) => x + g.t, 0), age = d => B.diffDays(d, today());
-  return `<section class="card"><h3>↪️ À récupérer : ${eu(tot, true)}</h3>${G.map(g => `<div class="ppl"><span class="cic">↪️</span><span><b>${esc(g.qui)} · ${eu(g.t, true)}</b><small>${g.L.map(o => `${esc(o.note || catLbl(o).label)} du ${dShort(o.date)}`).join(', ')}${age(g.L[0].date) >= 30 ? ` · depuis ${age(g.L[0].date)} jours` : ''}</small></span><button class="btn sm" data-act="avok" data-q="${esc(g.qui)}">Remboursé</button></div>`).join('')}<p class="soft small">Ces avances ne comptent pas dans votre quotidien. <button class="link" data-act="avs">Remboursé en partie ou jamais ?</button></p></section>`;
+  const L = avOuvertes(); if (!L.length) return '';
+  const tot = L.reduce((x, o) => x + avReste(o), 0);
+  return `<section class="card"><h3>↪️ À récupérer : ${eu(tot, true)}</h3>${L.map(o => `<div class="ppl"><span class="cic">↪️</span><span><b>${esc(avTitre(o))} · ${eu(avReste(o), true)}</b><small>${avSous(o)}</small></span><button class="btn sm" data-act="avun" data-id="${o.id}">Remboursé</button></div>`).join('')}<p class="soft small">Ces avances ne comptent pas dans votre quotidien. <button class="link" data-act="avs">Remboursé en partie ou jamais ?</button></p></section>`;
 }
 function avSheet() {
   const L = avOuvertes(); if (!L.length) return simpleSheet('À récupérer', '<p>Plus rien à récupérer.</p>');
-  return simpleSheet('À récupérer', `<p class="soft small">Remboursé en partie : notez la rentrée, Pépite la déduit de l'avance. Jamais remboursé : la somme revient sur le quotidien du mois de la dépense.</p>${L.map(o => `<div class="ppl"><span class="cic">${catLbl(o).ic}</span><span><b>${esc(o.avance)} · ${eu(avReste(o), true)}</b><small>${esc(o.note || catLbl(o).label)} du ${dShort(o.date)}${o.rendu ? ` · ${eu(o.rendu, true)} déjà remboursés` : ''}</small></span></div><div class="row"><button class="btn ghost sm" data-act="avpart" data-q="${esc(o.avance)}">En partie</button><button class="btn ghost sm danger" data-act="avperdu" data-id="${o.id}">${arm === 'avperdu' + o.id ? 'Confirmer' : 'Jamais remboursée'}</button><button class="btn sm" data-act="avun" data-id="${o.id}">Remboursée</button></div>`).join('')}`);
+  return simpleSheet('À récupérer', `<p class="soft small">Remboursé en partie : notez la rentrée, Pépite la déduit de l'avance. Jamais remboursé : la somme revient sur le quotidien du mois de la dépense.</p>${L.map(o => `<div class="ppl"><span class="cic">${catLbl(o).ic}</span><span><b>${esc(avTitre(o))} · ${eu(avReste(o), true)}</b><small>${avSous(o)}</small></span></div><div class="row"><button class="btn ghost sm" data-act="avpart" data-id="${o.id}">En partie</button><button class="btn ghost sm danger" data-act="avperdu" data-id="${o.id}">${arm === 'avperdu' + o.id ? 'Confirmer' : 'Jamais remboursée'}</button><button class="btn sm" data-act="avun" data-id="${o.id}">Remboursée</button></div>`).join('')}`);
 }
 // Cadeau ou don reçu : on décide tout de suite de sa place, avant qu'il se dilue dans le mois.
 function cadeauSheet() {
@@ -751,7 +755,7 @@ async function savePad(cat) {
       else if (old && sens === 'epargne') updateDoc(fRef(), { epargne: increment(m - (old.sens === 'epargne' ? old.montant : 0)) });
       sheet = null; flash('Modifié');
     } else if (sens === 'entree' && padS.avQui) {
-      sheet = null; await avRendre(padS.avQui, m, { date: padS.date, note: padS.note.trim() || undefined });
+      sheet = null; await avRendre(padS.avQui, m, { ids: padS.avIds, date: padS.date, note: padS.note.trim() || undefined });
     } else if (prov === 'tickets' && m > ticketsJour(padS.date)) {
       // Plus cher que le solde ou que le plafond du jour : la part en titres, le reste sur le quotidien.
       const t = ticketsJour(padS.date), base = { ...data, auteur: user.uid, creeLe: Date.now(), via: padS.via };
@@ -794,8 +798,10 @@ function trieLigne(o) {
   const rec = RECS.find(r => r.actif !== false && r.sens === o.sens && Math.abs(r.montant - o.montant) <= Math.max(100, Math.round(r.montant * 0.02)));
   const raison = dup ? (dup.recurrenceId ? 'Déjà cochée dans votre plan' : 'Déjà notée') : rec ? `Déjà dans votre plan : ${rec.libelle}` : RX_INT.test(t) ? 'Virement entre vos comptes : ni dépense ni revenu' : o.sens === 'sortie' && RX_EP.test(t) ? 'Mise de côté : elle se gère dans votre plan' : o.sens === 'entree' && o.montant >= 100000 ? 'Gros montant : vérifiez que ce n\'est pas un revenu déjà prévu' : !enRodage() && date < debutSuivi() ? 'Avant le début de votre suivi' : '';
   // Rentrée du montant exact d'avances attendues : c'est leur remboursement.
-  const g = o.sens === 'entree' && !raison ? avParQui().find(x => x.t === o.montant || x.L.some(a => avReste(a) === o.montant)) : null;
-  return { ...o, date, cat: g ? 'rembourse' : cat, cat0: g ? 'rembourse' : cat, avQ: g ? g.qui : null, ok: !raison, raison };
+  const a1 = o.sens === 'entree' && !raison ? avOuvertes().find(a => avReste(a) === o.montant) : null;
+  const g = o.sens === 'entree' && !raison && !a1 ? avParQui().find(x => x.qui !== AV_ANON && x.t === o.montant) : null;
+  const avQ = a1 ? a1.avance : g ? g.qui : null;
+  return { ...o, date, cat: avQ ? 'rembourse' : cat, cat0: avQ ? 'rembourse' : cat, avQ, avIds: a1 ? [a1.id] : null, ok: !raison, raison };
 }
 async function importer(files) {
   files = [...(files || [])].filter(f => /^image\//.test(f.type));
@@ -825,13 +831,13 @@ function impSheet() {
   const lbl = [nd && `${nd} dépense${nd > 1 ? 's' : ''}`, ne && `${ne} rentrée${ne > 1 ? 's' : ''}`].filter(Boolean).join(' et ');
   return `<div class="sheet"><header><h3>Vérifiez avant d'ajouter</h3><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${L.length ? `<p class="soft small">${L.length} opération${L.length > 1 ? 's' : ''} lue${L.length > 1 ? 's' : ''}. Cochez ce qu'il faut ajouter et corrigez la catégorie si besoin : Pépite retient vos corrections pour la prochaine fois.</p>` : '<p>Aucune opération reconnue. Essayez une capture où la liste des opérations est bien visible, avec les montants.</p>'}
-${L.map((o, i) => `<div class="impl${o.ok ? ' on' : ''}"><button class="ppc" data-act="impok" data-i="${i}" aria-pressed="${o.ok}" aria-label="${o.ok ? 'Ne pas ajouter' : 'Ajouter'}">${o.ok ? '✓' : ''}</button><span class="opt"><b>${esc(o.libelle)}</b><small>${dShort(o.date)}${o.sansDate ? ' (date à vérifier)' : ''}${o.avQ && o.cat === 'rembourse' ? ` · rembourse l'avance de ${esc(o.avQ)}` : ''}${o.raison ? ` · ${esc(o.raison)}` : ''}</small><select data-f="imp.${i}.cat" aria-label="Catégorie">${opts(o)}</select></span><span class="opm${o.sens === 'entree' ? ' g' : ''}">${o.sens === 'entree' ? '+' : '−'}${money(o.montant)}</span></div>`).join('')}
+${L.map((o, i) => `<div class="impl${o.ok ? ' on' : ''}"><button class="ppc" data-act="impok" data-i="${i}" aria-pressed="${o.ok}" aria-label="${o.ok ? 'Ne pas ajouter' : 'Ajouter'}">${o.ok ? '✓' : ''}</button><span class="opt"><b>${esc(o.libelle)}</b><small>${dShort(o.date)}${o.sansDate ? ' (date à vérifier)' : ''}${o.avQ && o.cat === 'rembourse' ? ` · rembourse l'avance ${esc(o.avIds ? avTitre(OPS.find(a => a.id === o.avIds[0]) || { avance: o.avQ }) : o.avQ)}` : ''}${o.raison ? ` · ${esc(o.raison)}` : ''}</small><select data-f="imp.${i}.cat" aria-label="Catégorie">${opts(o)}</select></span><span class="opm${o.sens === 'entree' ? ' g' : ''}">${o.sens === 'entree' ? '+' : '−'}${money(o.montant)}</span></div>`).join('')}
 <div class="row">${impInput('Une autre capture', 'btn ghost sm')}${ok.length ? `<button class="btn sm" data-act="impgo">Ajouter ${lbl}</button>` : ''}</div></div>`;
 }
 async function impEnregistre() {
   const L = (sheet?.L || []).filter(o => o.ok); if (!L.length) return;
   const b = writeBatch(db), now = Date.now(), appris = {};
-  L.forEach((o, i) => b.set(doc(col('operations')), { sens: o.sens, montant: o.montant, categorie: o.cat.split(':')[0], ...(o.sens === 'entree' && o.cat.includes(':') ? { pour: o.cat.split(':')[1] } : {}), ...(o.avQ && o.cat === 'rembourse' ? { avQui: o.avQ, ...avAppliquer(b, o.avQ, o.montant) } : {}), date: o.date, note: o.libelle.slice(0, 140), provision: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
+  L.forEach((o, i) => b.set(doc(col('operations')), { sens: o.sens, montant: o.montant, categorie: o.cat.split(':')[0], ...(o.sens === 'entree' && o.cat.includes(':') ? { pour: o.cat.split(':')[1] } : {}), ...(o.avQ && o.cat === 'rembourse' ? { avQui: o.avQ, ...avAppliquer(b, o.avQ, o.montant, o.avIds) } : {}), date: o.date, note: o.libelle.slice(0, 140), provision: null, env: null, auteur: user.uid, creeLe: now + i, via: 'capture' }));
   sheet.L.forEach(o => { const k = B.cleLibelle(o.libelle); if (k && o.cat !== o.cat0) appris[`importCats.${k}`] = o.cat; });
   if (Object.keys(appris).length) b.update(fRef(), appris);
   try { await b.commit(); sheet = null; flash(`${L.length} opération${L.length > 1 ? 's' : ''} ajoutée${L.length > 1 ? 's' : ''}`, 'Depuis votre capture'); usage('saisies', { capture: increment(L.length) }); }
@@ -1500,7 +1506,7 @@ function notifsAVenir() {
     add(`ech-${k}`, k, 18, 0, 'echeances', `${dans} : ${X.length > 1 ? `${X.length} échéances` : X[0].r.libelle}`, `${noms}. C'est prévu dans votre plan : rien à faire${coche ? ', sauf la valider une fois payée' : ', juste à le savoir'}.`);
   }
   // Avances : un rappel discret 30 jours après la plus ancienne, si elle est toujours attendue.
-  for (const g of avParQui()) add(`av-${g.L[0].id}`, B.addDays(g.L[0].date, 30), 18, 30, 'echeances', `${g.qui} vous doit encore ${eu(g.t, true)}`, `Avance du ${dShort(g.L[0].date)}. Une fois remboursée, touchez « Remboursé » dans l'appli.`);
+  for (const o of avOuvertes()) add(`av-${o.id}`, B.addDays(o.date, 30), 18, 30, 'echeances', o.avance !== AV_ANON ? `${o.avance} vous doit encore ${eu(avReste(o), true)}` : `Avance toujours attendue : ${eu(avReste(o), true)}`, `${avTitre(o)}, du ${dShort(o.date)}. Une fois remboursée, touchez « Remboursé » dans l'appli.`);
   // Charges de la provision, 3 jours avant : elle les paie, il suffira de valider.
   const P = provCh();
   if (P) for (const x of chEntre(t, fin, P)) if (!x.paye) add(`chg-${x.c.id}-${x.d}`, B.addDays(x.d, -3), 18, 0, 'echeances', `Dans 3 jours : ${x.c.l}`, `${x.c.l} (${eu(x.c.m, true)}, le ${jo(x.d)}) sera payée par votre provision pour charges. Validez-la dans l'appli quand elle passe, même en avance.`);
@@ -1793,7 +1799,7 @@ ${p.editId ? '' : impInput('📷 Importer une capture de ma banque', 'impbtn')}<
 <input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${entree ? '' : `<div class="pills provp"><button class="pill" data-act="padav" aria-pressed="${!!p.av}">↪️ Avance à me faire rembourser</button></div>${p.av ? `<input class="note" placeholder="Qui vous remboursera ? (ex. mon employeur)" data-f="pad.qui" value="${esc(p.qui || '')}" maxlength="40" list="avnoms"><datalist id="avnoms">${[...avNoms(), 'Mon employeur'].filter((x, i, a) => a.indexOf(x) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}`}${!entree && !p.av && (lignesProv().length || (F.epargne || 0) > 0 || ticketsOn()) ? `<div class="pills provp"><span class="small">Payé avec :</span><button class="pill" data-act="padprov" data-v="" aria-pressed="${!p.prov}">Mon quotidien</button>${ticketsOn() ? `<button class="pill" data-act="padprov" data-v="tickets" aria-pressed="${p.prov === 'tickets'}">🍽️ Titres-restaurant · ${eu(Math.max(0, ticketsSolde() + (p.editId && OPS.find(o => o.id === p.editId)?.provision === 'tickets' ? OPS.find(o => o.id === p.editId).montant : 0)), true)}</button>` : ''}${lignesProv().map(r => `<button class="pill" data-act="padprov" data-v="${r.id}" aria-pressed="${p.prov === r.id}">🏖️ ${esc(r.libelle)} · ${eu(cagnotte(r.id), true)}</button>`).join('')}${(F.epargne || 0) > 0 ? `<button class="pill" data-act="padprov" data-v="precaution" aria-pressed="${p.prov === 'precaution'}">🛟 Épargne de précaution · ${eu(F.epargne, true)}</button>` : ''}</div>${p.prov === 'precaution' ? '<p class="soft small">Pour un vrai imprévu : la dépense ne pèse pas sur votre quotidien, elle est prise sur votre coussin. Pensez à le reconstituer.</p>' : ''}` : ''}${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
 <div class="keys">${keys.map(k => `<button data-act="key" data-k="${k}" aria-label="${k === 'del' ? 'Effacer' : k}">${k === 'del' ? I.del : k}</button>`).join('')}</div>
 ${entree && p.pick ? `<p class="soft small center">Remboursement de quoi ? Il viendra en déduction de ce poste, sans gonfler vos rentrées.</p>
-<div class="cats">${avParQui().map(g => `<button class="catb" data-act="padavq" data-q="${esc(g.qui)}"><span>↪️</span><b>Avance · ${esc(g.qui)} (${eu(g.t, true)})</b></button>`).join('')}${['sante', ...B.suggest(OPS, new Date(), 6).filter(k => k !== 'sante')].slice(0, 6).map(k => `<button class="catb ${p.pour === k ? 'on' : ''}" data-act="padpour" data-k="${k}"><span>${B.CATS[k].ic}</span><b>${B.CATS[k].label}</b></button>`).join('')}<button class="catb ${p.cat === 'rembourse' && !p.pour && p.editId ? 'on' : ''}" data-act="padpour" data-k=""><span>➕</span><b>Rien de précis</b></button></div>` : `<p class="soft small center">${p.editId ? 'Choisissez la catégorie ou enregistrez' : 'Touchez une catégorie pour enregistrer'}</p>
+<div class="cats">${avOuvertes().filter(o => !p.avId || o.id === p.avId).map(o => `<button class="catb" data-act="padavq" data-id="${o.id}"><span>↪️</span><b>Avance · ${esc(avTitre(o))} (${eu(avReste(o), true)})</b></button>`).join('')}${['sante', ...B.suggest(OPS, new Date(), 6).filter(k => k !== 'sante')].slice(0, 6).map(k => `<button class="catb ${p.pour === k ? 'on' : ''}" data-act="padpour" data-k="${k}"><span>${B.CATS[k].ic}</span><b>${B.CATS[k].label}</b></button>`).join('')}<button class="catb ${p.cat === 'rembourse' && !p.pour && p.editId ? 'on' : ''}" data-act="padpour" data-k=""><span>➕</span><b>Rien de précis</b></button></div>` : `<p class="soft small center">${p.editId ? 'Choisissez la catégorie ou enregistrez' : 'Touchez une catégorie pour enregistrer'}</p>
 <div class="cats">${entree ? Object.entries(B.CATS_IN).map(([k, c]) => catBtn(k, c)).join('') : sugg.map(k => catBtn(k, B.CATS[k])).join('') + (p.all ? Object.entries(B.CATS).filter(([k]) => !sugg.includes(k)).map(([k, c]) => catBtn(k, c)).join('') + catBtn('epargne', B.CAT_EPARGNE) : `<button class="catb more" data-act="padall"><span>⋯</span><b>Autres</b></button>`)}</div>`}
 ${p.editId ? `<div class="row"><button class="btn danger sm" data-act="opdel">${arm === 'opdel' ? 'Confirmer la suppression' : 'Supprimer'}</button><button class="btn sm" data-act="padsave">Enregistrer</button></div>` : ''}</div>`;
 }
@@ -2078,11 +2084,10 @@ const ACT = {
   padpour: el => { padS.pour = el.dataset.k || null; padS.pick = false; return savePad('rembourse'); },
   padprov: el => { padS.prov = el.dataset.v || null; },
   padav: () => { padS.av = !padS.av; if (padS.av) padS.prov = null; },
-  padavq: el => { padS.avQui = el.dataset.q; padS.pick = false; return savePad('rembourse'); },
-  avok: el => { const g = avParQui().find(x => x.qui === el.dataset.q); if (g) return avRendre(g.qui, g.t); },
+  padavq: el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; padS.avQui = o.avance; padS.avIds = [o.id]; padS.pick = false; return savePad('rembourse'); },
   avun: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) { sheet = null; return avRendre(o.avance, avReste(o), { ids: [o.id] }); } },
   avs: () => { sheet = { t: 'avs' }; },
-  avpart: el => openPad({ sens: 'entree', cat: 'rembourse', pick: true }),
+  avpart: el => openPad({ sens: 'entree', cat: 'rembourse', pick: true, avId: el.dataset.id }),
   avperdu: async el => { const k = 'avperdu' + el.dataset.id; if (arm !== k) { arm = k; return; } arm = null; const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; await updateDoc(doc(col('operations'), o.id), { perdu: true }); flash('Noté', `${eu(avReste(o))} comptés sur votre quotidien ${deMois(B.debutMois(o.date))}.`); if (!avOuvertes().length) sheet = null; },
   cadeau: async el => {
     const m = sheet.m, v = el.dataset.v, x = v === 'tout' ? m : v === 'moitie' ? Math.round(m / 200) * 100 : 0; sheet = null;
