@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.2';
+const VERSION = 'v2.45.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1997,7 +1997,11 @@ function render() {
 /* ---------- actions ---------- */
 async function sha(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pepite-budget:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 function exportCSV() {
-  const rows = [['date', 'sens', 'categorie', 'enveloppe', 'montant', 'note']].concat(OPS.map(o => [o.date, o.sens, catLbl(o).label, B.envOf(o, envMap()) || '', (o.sens === 'entree' ? 1 : -1) * o.montant / 100, o.note || '']));
+  const recL = id => (RECS.find(r => r.id === id) || {}).libelle || 'supprimé';
+  const rows = [['date', 'sens', 'categorie', 'enveloppe', 'montant', 'note', 'payé avec', 'avance', 'prélèvement lié', 'origine']].concat([...OPS].sort((a, b) => a.date.localeCompare(b.date)).map(o => [o.date, o.sens, catLbl(o).label, B.envOf(o, envMap()) || '', (o.sens === 'entree' ? 1 : -1) * o.montant / 100, o.note || '', o.provision ? fondsLbl(o.provision) : '', o.avance ? `${o.avance}${o.perdu ? ' (perdue)' : o.rendu ? ` (${o.rendu / 100} rendus)` : ''}` : o.avM ? `remboursement ${o.avM / 100}` : '', o.recurrenceId ? recL(o.recurrenceId) : o.chg ? 'provision pour charges' : '', o.via || '']))
+    // Le plan, pour comparer avec un relevé : ce qui rentre et part chaque mois, avec le jour.
+    .concat([[], ['PLAN', 'sens', 'categorie', 'fréquence', 'montant', 'libellé', 'jour', 'automatique', 'actif', '']], RECS.map(r => ['plan', r.sens, (B.CATS[r.categorie] || B.CATS_IN[r.categorie] || {}).label || r.categorie, r.frequence || 'mensuelle', (r.sens === 'entree' ? 1 : -1) * r.montant / 100, r.libelle || '', r.jour || '', isAuto(r) ? 'oui' : 'à cocher', r.actif === false ? 'non' : 'oui', '']))
+    .concat([[], ['RÉGLAGES', 'épargne de précaution', F.epargne / 100, 'titres-restaurant', ticketsOn() ? ticketsSolde() / 100 : '', 'provisions', JSON.stringify(F.provisions || {}), '', '', '']]);
   const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace('.', typeof v === 'number' ? ',' : '.').replace(/"/g, '""')}"`).join(';')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `pepite-budget-${today()}.csv`; a.click();
 }
