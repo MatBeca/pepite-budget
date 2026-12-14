@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.11';
+const VERSION = 'v2.45.12';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1266,7 +1266,8 @@ function heroState(c) {
   if (c.part < 1 && B.diffDays(debutSuivi(), today()) < 14) return { e: 'clin-doeil', p: 'point', txt: `Bienvenue ! ${cap(mois)} était déjà entamé : votre quotidien est compté à partir du ${debutJ}, soit ${eu(c.budget, true)} pour ${Math.round(c.part * B.diffDays(c.start, c.next))} jours.` };
   if (sansSaisie >= 3) return { e: 'endormie', txt: `Pas de dépense notée depuis ${sansSaisie} jours. Un petit rattrapage ?` };
   const ry = rythme(c);
-  if (ry.prevu > 0 && ry.ecart > 0) { const fort = ry.ecart > ry.prevu * 0.1; return { e: fort ? 'inquiete' : 'etonnee', p: fort ? undefined : 'mouth', txt: `${fort ? 'Vous dépensez plus vite que prévu' : 'Un peu en avance sur le prévu'} : ${eu(ry.ecart, true)} de plus qu'à ce stade du mois. ${avanceCause(c, ry)}` }; }
+  // Quelques euros d'avance ne sont pas un signal : on tolère 3 % du mois (20 € au moins) avant d'en parler.
+  if (ry.prevu > 0 && ry.ecart > Math.max(2000, ry.prevu * 0.03)) { const fort = ry.ecart > ry.prevu * 0.1; return { e: fort ? 'inquiete' : 'etonnee', p: fort ? undefined : 'mouth', txt: `${fort ? 'Vous dépensez plus vite que prévu' : 'Un peu en avance sur le prévu'} : ${eu(ry.ecart, true)} de plus qu'à ce stade du mois. ${avanceCause(c, ry)}` }; }
   const sr = B.serieActuelle(OPS, today(), joursSerie());
   if (sr >= 3) return { e: 'fiere', p: 'rest', txt: `${sr} jours d'affilée à noter vos dépenses. Continuez !` };
   const top = B.priorites(avisData().x, 1)[0];
