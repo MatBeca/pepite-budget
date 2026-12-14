@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.10';
+const VERSION = 'v2.45.11';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -312,6 +312,17 @@ async function rattacher(ch) {
     const c = ch.find(x => nom(x.l) === nom(o.note)); if (!c) continue;
     await updateDoc(doc(col('operations'), o.id), { recurrenceId: deleteField(), chg: c.id, occ: occProche(chRec(c), o.occ || o.date) });
   }
+}
+// Dépense d'un poste sans budget, que l'on garde sur le quotidien : en faire un poste du quotidien, ou la laisser rare.
+function horsSheet() {
+  const o = OPS.find(x => x.id === sheet.id); if (!o) return '';
+  const C = B.CATS[o.categorie] || B.CATS.divers, lb = posteLbl(o.categorie);
+  return simpleSheet(`${C.ic} ${lb}`, `<p class="small">Ce poste n'a pas de budget dans votre quotidien : chaque dépense y tombe « hors budget ». C'est pour cela que Pépite vous proposait de la payer avec votre épargne de précaution.</p>
+<p class="small"><b>Vous en avez régulièrement ?</b> Donnez-lui un budget mensuel : il comptera dans votre quotidien chaque mois, et ses dépenses ne seront plus signalées.</p>
+<label>Budget par mois<span class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v || '')}"><b>€</b></span></label>
+<button class="btn full" data-act="hqbud">Ajouter à mon quotidien</button>
+<p class="small"><b>C'est rare ?</b> Gardez cette dépense sur le quotidien de ce mois, sans créer de budget. Si une autre arrive, Pépite vous reposera la question.</p>
+<button class="btn ghost full" data-act="hqrare">C'est rare, pas de budget</button>`);
 }
 function chManSheet() {
   const P = provCh(), c = ((P && P.charges) || []).find(x => x.id === sheet.c); if (!c) return '';
@@ -1988,6 +1999,7 @@ function sheetView() {
   else if (t === 'notifs') h = notifsSheet();
   else if (t === 'chman') h = chManSheet();
   else if (t === 'avs') h = avSheet();
+  else if (t === 'hq') h = horsSheet();
   else if (t === 'cadeau') h = cadeauSheet();
   else if (t === 'tickets') h = simpleSheet('Titres-restaurant', `<p class="small">Indiquez ce que vous recevez chaque mois sur votre carte ou en tickets, part de l'employeur et la vôtre comprises. Votre part est déjà retirée de votre salaire : ne la comptez pas en plus.</p><div class="field"><span>Montant reçu chaque mois</span><div class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? (F.reglages.tickets ? inEuro(F.reglages.tickets) : ''))}" placeholder="180"><b>€</b></div></div><div class="field"><span>Solde actuel de votre carte</span><div class="amt"><input inputmode="decimal" data-f="sheet.s" value="${esc(sheet.s ?? (ticketsOn() ? inEuro(Math.max(0, ticketsSolde())) || '0' : ''))}" placeholder="90"><b>€</b></div></div><p class="soft small">Le montant affiché dans l'appli de votre carte. Ensuite, Pépite ajoute votre crédit chaque 1er du mois et retire ce que vous payez avec. Un écart ? Revenez ici corriger le solde.</p><div class="field"><span>Plafond d'utilisation par jour</span><div class="amt"><input inputmode="decimal" data-f="sheet.j" value="${esc(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500))}"><b>€</b></div></div><p class="soft small">25 € par jour en France pour la plupart des titres. Au-delà, l'appli compte la différence sur votre quotidien, comme le fait le terminal de paiement.</p><p class="soft small">Ensuite, au moment de noter un repas, choisissez « Payé avec : Titres-restaurant ». Il ne compte pas dans votre quotidien : votre budget « Midi » ne couvre plus que ce que vous payez en plus. Ce qui n'est pas dépensé reste disponible le mois suivant.</p>`, `<button class="btn full" data-act="ticketsave">Enregistrer</button>${ticketsOn() ? '<button class="link center" data-act="ticketsoff">Je n\'ai plus de titres-restaurant</button>' : ''}`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
@@ -2134,7 +2146,14 @@ const ACT = {
   opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.avIds) avDefaire(o.avIds); if (o?.sens === 'epargne' && !epFige(o)) updateDoc(fRef(), { epargne: increment(-o.montant) }); { const cp = epCochePath(o); if (cp && !(cp === 'epargne' && epFige(o))) updateDoc(fRef(), { [cp]: increment(-o.montant) }); } if (stocke(o?.provision) && !(o.provision === 'precaution' && epFige(o))) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
   // Une dépense déjà notée passe en partie (ou en entier) sur les titres-restaurant, dans la limite du solde et du plafond du jour.
   // Dépense hors budget que l'on garde sur le quotidien : on ne la propose plus, et on invite à budgéter son poste.
-  horsquot: async el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; await updateDoc(doc(col('operations'), o.id), { quot: true }); const lb = posteLbl(o.categorie); ACT.quot(); flash('Elle reste sur votre quotidien', `Donnez un budget au poste ${lb.toLowerCase()} : il ne sera plus hors budget.`); },
+  horsquot: el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; const moy = (moyennes() || {})[o.categorie]; sheet = { t: 'hq', id: o.id, v: inEuro(moy && moy > 0 ? Math.ceil(moy / 1000) * 1000 : Math.ceil(o.montant / 1000) * 1000) }; },
+  hqbud: async () => {
+    const o = OPS.find(x => x.id === sheet.id), v = parseEuro(sheet.v); if (!o) return; if (!v) return flash('Indiquez un montant');
+    const nv = { ...(F.reglages.budgetsCat || {}), [o.categorie]: v };
+    await updateDoc(fRef(), { 'reglages.budgetsCat': nv, 'reglages.vieCourante': VIECATS.reduce((x, c) => x + (nv[c] || 0), 0) || null, ...majHabituels(nv) });
+    sheet = null; flash(`${posteLbl(o.categorie)} : ${eu(v, true)} par mois`, 'Ce poste compte désormais dans votre quotidien : ses dépenses ne seront plus hors budget.');
+  },
+  hqrare: async () => { const o = OPS.find(x => x.id === sheet.id); if (!o) return; await updateDoc(doc(col('operations'), o.id), { quot: true }); sheet = null; flash('Gardée sur votre quotidien', 'Sans budget pour ce poste. À la prochaine dépense de ce genre, Pépite vous reposera la question.'); },
   tkno: () => { clearTimeout(toastT); toast = null; flash('Noté', 'Payée sans titres-restaurant : elle compte dans votre quotidien.'); },
   tkuse: async () => {
     const u = toast?.undo, o = u && OPS.find(x => x.id === u.id); if (!o) return; toast = null;
