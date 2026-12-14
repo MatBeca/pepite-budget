@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.6';
+const VERSION = 'v2.45.7';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -701,6 +701,11 @@ function editOp(op) {
 }
 // D'où sort l'argent d'une dépense hors quotidien : une provision, ou l'épargne de précaution (pour un imprévu).
 const fondsPath = k => k === 'precaution' ? 'epargne' : `provisions.${k}`;
+// Épargne cochée (précaution ou provision) : son montant est déjà dans le solde de côté. La modifier ou la supprimer le corrige.
+function epCochePath(o) {
+  const r = o && o.recurrenceId && RECS.find(x => x.id === o.recurrenceId); if (!r || !B.estEpargne(r)) return null;
+  return (B.FAMILLES[r.categorie] || {}).precaution ? 'epargne' : r.categorie === 'provision' ? `provisions.${r.id}` : null;
+}
 // Titres-restaurant : un porte-monnaie à part, crédité chaque mois. Son solde se calcule (crédits depuis l'activation
 // moins dépenses payées avec), rien n'est stocké : une dépense payée avec ne pèse pas sur le quotidien.
 const stocke = k => k && k !== 'tickets';
@@ -771,7 +776,8 @@ async function savePad(cat) {
       { const net = {}; if (old?.provision) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k)).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up); }
       if (old && old.sens === 'epargne' && sens !== 'epargne') updateDoc(fRef(), { epargne: increment(-old.montant) });
       else if (old && sens === 'epargne') updateDoc(fRef(), { epargne: increment(m - (old.sens === 'epargne' ? old.montant : 0)) });
-      sheet = null; flash('Modifié');
+      const cp = epCochePath(old); if (cp && m !== old.montant) updateDoc(fRef(), { [cp]: increment(m - old.montant) });
+      sheet = null; flash('Modifié', cp && m !== old.montant ? `${cp === 'epargne' ? 'Votre épargne de précaution' : 'Votre provision'} est ajustée de ${m > old.montant ? '+' : '−'}${eu(Math.abs(m - old.montant), true)}.` : '');
     } else if (sens === 'entree' && padS.avQui) {
       sheet = null; await avRendre(padS.avQui, m, { ids: padS.avIds, date: padS.date, note: padS.note.trim() || undefined });
     } else if (prov === 'tickets' && m > ticketsJour(padS.date)) {
@@ -2121,7 +2127,7 @@ const ACT = {
   padcat: el => { if (padS.sens === 'entree' && el.dataset.k === 'rembourse') { padS.cat = 'rembourse'; padS.pick = true; return; } if (padS.editId) { padS.cat = el.dataset.k; return savePad(padS.cat); } return savePad(el.dataset.k); },
   padsave: () => savePad(padS.cat || (padS.sens === 'entree' ? 'autre' : 'divers')),
   editop: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) editOp(o); },
-  opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.avIds) avDefaire(o.avIds); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); if (stocke(o?.provision)) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
+  opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.avIds) avDefaire(o.avIds); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); { const cp = epCochePath(o); if (cp) updateDoc(fRef(), { [cp]: increment(-o.montant) }); } if (stocke(o?.provision)) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
   // Une dépense déjà notée passe en partie (ou en entier) sur les titres-restaurant, dans la limite du solde et du plafond du jour.
   tkuse: async () => {
     const u = toast?.undo, o = u && OPS.find(x => x.id === u.id); if (!o) return; toast = null;
