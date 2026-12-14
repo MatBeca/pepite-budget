@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.7';
+const VERSION = 'v2.45.8';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -701,6 +701,9 @@ function editOp(op) {
 }
 // D'où sort l'argent d'une dépense hors quotidien : une provision, ou l'épargne de précaution (pour un imprévu).
 const fondsPath = k => k === 'precaution' ? 'epargne' : `provisions.${k}`;
+// Épargne déclarée (« Mettre à jour ») : elle tient déjà compte de tout ce qui a été noté avant. Corriger ou supprimer
+// une opération plus ancienne corrige l'historique, pas ce solde.
+const epFige = o => !!(o && F.epargneT && (o.creeLe || 0) < F.epargneT);
 // Épargne cochée (précaution ou provision) : son montant est déjà dans le solde de côté. La modifier ou la supprimer le corrige.
 function epCochePath(o) {
   const r = o && o.recurrenceId && RECS.find(x => x.id === o.recurrenceId); if (!r || !B.estEpargne(r)) return null;
@@ -773,10 +776,11 @@ async function savePad(cat) {
     if (padS.editId) {
       const old = OPS.find(o => o.id === padS.editId);
       await updateDoc(doc(col('operations'), padS.editId), data);
-      { const net = {}; if (old?.provision) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k)).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up); }
-      if (old && old.sens === 'epargne' && sens !== 'epargne') updateDoc(fRef(), { epargne: increment(-old.montant) });
+      { const net = {}; if (old?.provision) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k) && !(k === 'precaution' && epFige(old))).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up); }
+      if (epFige(old)) { /* solde déclaré après coup : on n'y touche pas */ }
+      else if (old && old.sens === 'epargne' && sens !== 'epargne') updateDoc(fRef(), { epargne: increment(-old.montant) });
       else if (old && sens === 'epargne') updateDoc(fRef(), { epargne: increment(m - (old.sens === 'epargne' ? old.montant : 0)) });
-      const cp = epCochePath(old); if (cp && m !== old.montant) updateDoc(fRef(), { [cp]: increment(m - old.montant) });
+      const cp0 = epCochePath(old), cp = cp0 === 'epargne' && epFige(old) ? null : cp0; if (cp && m !== old.montant) updateDoc(fRef(), { [cp]: increment(m - old.montant) });
       sheet = null; flash('Modifié', cp && m !== old.montant ? `${cp === 'epargne' ? 'Votre épargne de précaution' : 'Votre provision'} est ajustée de ${m > old.montant ? '+' : '−'}${eu(Math.abs(m - old.montant), true)}.` : '');
     } else if (sens === 'entree' && padS.avQui) {
       sheet = null; await avRendre(padS.avQui, m, { ids: padS.avIds, date: padS.date, note: padS.note.trim() || undefined });
@@ -2127,7 +2131,7 @@ const ACT = {
   padcat: el => { if (padS.sens === 'entree' && el.dataset.k === 'rembourse') { padS.cat = 'rembourse'; padS.pick = true; return; } if (padS.editId) { padS.cat = el.dataset.k; return savePad(padS.cat); } return savePad(el.dataset.k); },
   padsave: () => savePad(padS.cat || (padS.sens === 'entree' ? 'autre' : 'divers')),
   editop: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) editOp(o); },
-  opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.avIds) avDefaire(o.avIds); if (o?.sens === 'epargne') updateDoc(fRef(), { epargne: increment(-o.montant) }); { const cp = epCochePath(o); if (cp) updateDoc(fRef(), { [cp]: increment(-o.montant) }); } if (stocke(o?.provision)) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
+  opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.avIds) avDefaire(o.avIds); if (o?.sens === 'epargne' && !epFige(o)) updateDoc(fRef(), { epargne: increment(-o.montant) }); { const cp = epCochePath(o); if (cp && !(cp === 'epargne' && epFige(o))) updateDoc(fRef(), { [cp]: increment(-o.montant) }); } if (stocke(o?.provision) && !(o.provision === 'precaution' && epFige(o))) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
   // Une dépense déjà notée passe en partie (ou en entier) sur les titres-restaurant, dans la limite du solde et du plafond du jour.
   tkuse: async () => {
     const u = toast?.undo, o = u && OPS.find(x => x.id === u.id); if (!o) return; toast = null;
@@ -2143,7 +2147,7 @@ const ACT = {
   occskip: () => { const { r, d } = sheet; sheet = null; return confirmOcc(r.id, d, 0); },
   occsave: () => { const v = parseEuro(sheet.v); if (v == null) return flash('Montant invalide'); const { r, d } = sheet; sheet = null; return confirmOcc(r.id, d, v); },
   epedit: () => { sheet = { t: 'ep' }; },
-  epsave: async () => { const v = parseEuro(sheet.v ?? inEuro(epargne())); if (v == null) return flash('Montant invalide'); await updateDoc(fRef(), { epargne: v }); sheet = null; flash('Épargne mise à jour'); },
+  epsave: async () => { const v = parseEuro(sheet.v ?? inEuro(epargne())); if (v == null) return flash('Montant invalide'); await updateDoc(fRef(), { epargne: v, epargneT: Date.now() }); sheet = null; flash('Épargne mise à jour'); },
   // historique
   htab: el => { histTab = el.dataset.v; },
   fenv: el => { filt.env = el.dataset.v; },
