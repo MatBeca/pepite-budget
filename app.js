@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.4';
+const VERSION = 'v2.45.5';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -285,7 +285,7 @@ function chRappel() {
   if (!(P.charges || []).length) return `<section class="card pcc"><h3>🧾 Que paie votre provision pour charges ?</h3><p class="small">Indiquez les charges qu'elle paie (taxe foncière, copropriété, assurance annuelle…) : Pépite calcule ce qu'il faut y mettre chaque mois et vous prévient quand elles tombent.</p><div class="row"><button class="btn sm" data-act="recedit" data-id="${P.id}" data-b="plan">Indiquer mes charges</button></div></section>`;
   if (!P.montant || (isAuto(P) && (P.virM == null || P.virM === P.montant))) return '';
   const aj = isAuto(P);
-  return `<section class="card pcc"><h3>🧾 ${aj ? 'Ajustez votre virement pour charges' : 'Programmez votre virement pour charges'}</h3><p class="small">${aj ? `Vos charges ont changé : passez votre virement automatique à <b>${eu(P.montant, true)}</b> par mois.` : `Dans votre banque, un virement automatique de <b>${eu(P.montant, true)}</b> par mois vers un livret réservé à ces charges, juste après votre paie. Il passe avant toute autre épargne.`} Une fois fait, Pépite ne vous le redemande plus.</p><div class="row"><button class="btn sm" data-act="chvir">C'est fait</button></div></section>`;
+  return `<section class="card pcc"><h3>🧾 ${aj ? 'Ajustez votre virement pour charges' : 'Programmez votre virement pour charges'}</h3><p class="small">${aj ? `Vos charges ont changé : passez votre virement automatique à <b>${eu(P.montant, true)}</b> par mois.` : `Dans votre banque, un virement automatique de <b>${eu(P.montant, true)}</b> par mois vers un livret réservé à ces charges, juste après votre paie${!epActif(P, B.debutMois(today())) ? `, à partir ${deMois(epDebut(P))} : ce mois-ci, vos charges sont déjà payées` : ''}. Il passe avant toute autre épargne.`} Une fois fait, Pépite ne vous le redemande plus.</p><div class="row"><button class="btn sm" data-act="chvir">C'est fait</button></div></section>`;
 }
 // Les charges de la provision qui tombent ce mois-ci ou dans les 10 jours : on les valide quand elles passent, même en avance.
 function chCard() {
@@ -337,10 +337,20 @@ const lignesEp = () => RECS.filter(r => B.estEpargne(r) && r.actif !== false);
 const lignesProv = () => lignesEp().filter(r => r.categorie === 'provision');
 const cagnotte = rid => ((F.provisions || {})[rid] || 0);
 const epPlan = () => lignesEp().reduce((x, r) => x + B.mensuel(r), 0);
+// Une provision pour charges ne peut pas se remplir le mois où elle paie déjà ses charges : son premier versement
+// est pour le mois suivant (sinon ce mois-là compterait deux fois les charges).
+function epDebut(r) {
+  if (r.debut) return r.debut;
+  if (!estCh(r) || !r.creeLe) return null;
+  const k = B.debutMois(B.key(new Date(r.creeLe)));
+  return chEntre(k, B.moisSuivant(k), r).length ? B.moisSuivant(k) : null;
+}
+const epActif = (r, k) => { const d = epDebut(r); return !d || k >= d; };
 // Sur un mois : prévu, réellement fait (automatique ou coché), et montant qui compte dans le plan.
 function epBilan(m) {
   let prevu = 0, fait = 0, aCocher = 0, compte = 0;
   for (const r of lignesEp()) {
+    if (!epActif(r, m.start)) continue;
     if (isAuto(r)) { const v = B.mensuel(r); prevu += v; fait += v; compte += v; continue; }
     for (const d of B.occurrences(r, m.start, m.next)) {
       prevu += r.montant; const o = OPS.find(f => f.recurrenceId === r.id && f.occ === d);
@@ -1253,7 +1263,7 @@ function premiersPas(c) {
 }
 // Ce qu'il y a à cocher : l'épargne du mois, et ce qu'on règle soi-même (argent de poche).
 function todoCard() {
-  const due = B.pending(RECS.filter(r => r.sens === 'sortie' && !isAuto(r)), OPS, B.moisPrecedent(B.debutMois(today())), B.moisSuivant(today()), B.depuisOf(F)).filter(x => x.d <= today() && x.d >= debutSuivi());
+  const due = B.pending(RECS.filter(r => r.sens === 'sortie' && !isAuto(r)), OPS, B.moisPrecedent(B.debutMois(today())), B.moisSuivant(today()), B.depuisOf(F)).filter(x => x.d <= today() && x.d >= debutSuivi() && epActif(x.r, B.debutMois(x.d)));
   const items = [];
   for (const x of due.slice(0, 6)) items.push(`<div class="todo"><span class="cic">${(B.CATS[x.r.categorie] || B.CATS.divers).ic}</span><span class="opt"><b>${esc(x.r.libelle)}</b><small>${B.estEpargne(x.r) ? `${B.CATS[x.r.categorie].label} · ` : ''}${eu(x.r.montant)} · ${dShort(x.d)} · <button class="link" data-act="occedit" data-r="${x.r.id}" data-d="${x.d}">${B.estEpargne(x.r) ? 'autre montant' : 'modifier'}</button></small></span><button class="btn gr sm" data-act="occok" data-r="${x.r.id}" data-d="${x.d}">C'est fait</button></div>`);
   { const m = moisDe(B.debutMois(today())), aj = ajustEp(m); if (aj && lignesEp().length) items.unshift(`<p class="small aj">💡 Ce mois-ci, mettez <b>${eu(Math.abs(aj), true)} ${aj < 0 ? 'de moins' : 'de plus'}</b> de côté que d'habitude (${aj < 0 ? 'mois chargé' : 'rattrapage du mois chargé'}).</p>`); }
@@ -1371,7 +1381,7 @@ ${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, cr
 ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, pour les imprévus. C\'est par là qu\'on commence.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="livret">+ Ajouter une épargne de précaution</button>
 <h4>Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
-${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
+${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDebut(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="provision" data-l="Vacances">+ Ajouter une provision</button>${provCh() ? '' : '<button class="link" data-act="chgo">+ Provision pour charges (taxe foncière, copropriété…)</button>'}
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
 ${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
@@ -2200,7 +2210,7 @@ const ACT = {
   ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };
     const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
     if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
-    if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(isAuto); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
+    if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(r => isAuto(r) && epActif(r, k)); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
     const ch = ptChoisis(ajusts());
     if (ch.length) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of ch) bc[a.k] = a.prop; Object.assign(up, majHabituels(bc)); up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); ptSel = {}; flash(ch.length ? `${ch.length > 1 ? `${ch.length} budgets ajustés` : 'Budget ajusté'}` : 'Point du mois fait', 'À dans un mois.'); },
