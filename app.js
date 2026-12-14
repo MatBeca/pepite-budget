@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.8';
+const VERSION = 'v2.45.10';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1167,7 +1167,7 @@ function maybeGuide() { if (!sheet && unlocked && F && ls.get('pb-guide6', '') !
 /* ---------- toast ---------- */
 function flash(msg, small = '', undo = null) {
   toast = { msg, small, undo }; clearTimeout(toastT);
-  toastT = setTimeout(() => { toast = null; render(); }, undo ? 5000 : 2600);
+  toastT = setTimeout(() => { toast = null; render(); }, undo?.tk ? 9000 : undo ? 5000 : 2600);
   render();
 }
 
@@ -1227,10 +1227,10 @@ function avanceCause(c, ry) {
     return `Ce n'est pas un dérapage : ${et(chq.map(o => `${nom(o)} (${eu(o.montant, true)})`))}, ${pl ? 'des charges trimestrielles payées' : 'une charge trimestrielle payée'} avant que votre provision pour charges soit remplie. ${pre ? `Prenez-${pl ? 'les' : 'la'} sur votre épargne de précaution : virez ${eu(C, true)} de votre livret vers votre compte, puis dites-le ici. Votre quotidien retrouve ces ${eu(C, true)}.` : 'Elle pèse sur votre quotidien ce mois-ci seulement : une fois la provision remplie, plus aucun mois ne sera chargé.'}`;
   }
   // 1. Une dépense hors de vos budgets du quotidien (administratif, imprévu, poste à zéro) : c'est elle, on le dit.
-  const hors = dep.filter(o => !(bc[o.categorie] > 0)).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
+  const hors = dep.filter(o => !(bc[o.categorie] > 0) && !o.quot).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
   if (H >= ry.ecart * 0.5) {
     const o = hors[0], pre = (F.epargne || 0) >= o.montant;
-    if (pre) heroAct = `<div class="row"><button class="btn sm" data-act="precop" data-id="${o.id}">C'est fait : payée avec ma précaution</button></div>`;
+    heroAct = `<div class="row">${pre ? `<button class="btn sm" data-act="precop" data-id="${o.id}">C'est fait : payée avec ma précaution</button>` : ''}<button class="btn ghost sm" data-act="horsquot" data-id="${o.id}">Non, c'est du quotidien</button></div>`;
     return `${hors.length > 1 ? `Surtout des dépenses hors budget (${eu(H, true)}), dont ${nom(o)}` : `C'est votre dépense non prévue ${nom(o)}`} : ${eu(o.montant, true)}. ${pre ? `Si elle est exceptionnelle, payez-la avec votre épargne de précaution : virez ${eu(o.montant, true)} de votre livret vers votre compte, puis dites-le ici. Votre quotidien ne la portera plus.` : 'Vos autres postes devront la compenser d\'ici la fin du mois.'}`;
   }
   // 2. Sinon, le poste qui va le plus vite par rapport à son budget.
@@ -2016,7 +2016,7 @@ function render() {
   else if (!fLoaded) h = `<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}<p class="soft">Chargement…</p></main>`;
   else if (!F) h = ob ? (commun() ? topbar() : '') + obView() + (commun() ? `<button class="link backc" data-act="espace" data-v="${commun().id}">‹ Revenir au foyer commun</button>` : '') + sheetView() : `${commun() ? topbar() : ''}<main class="view splash">${MASCOT('contente', 'big', 'rest', 'wide')}</main>`;
   else h = ({ home: homeView, plan: planView, diag: diagView, objectif: objView, hist: histView, escalier: escalierView, reglages: reglagesView, pepites: pepitesView, admin: adminView }[view] || homeView)() + sheetView();
-  if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo?.tk ? `<button data-act="tkuse">Oui, ${eu(toast.undo.tk, true)}</button>` : ''}${toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
+  if (toast) h += `<div class="toast" role="status"><span>${esc(toast.msg)}${toast.small ? `<small>${esc(toast.small)}</small>` : ''}</span>${toast.undo?.tk ? `<button data-act="tkuse">Oui, ${eu(toast.undo.tk, true)}</button><button data-act="tkno">Non</button>` : toast.undo ? '<button data-act="undo">Annuler</button>' : ''}</div>`;
   Idiomorph.morph($app, typo(h), { morphStyle: 'innerHTML' });
   if (F && NP && NP.prefs && NP.prefs.on) planNotifs();
   document.body.classList.toggle('noscroll', !!sheet);
@@ -2133,6 +2133,9 @@ const ACT = {
   editop: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) editOp(o); },
   opdel: async () => { if (arm !== 'opdel') { arm = 'opdel'; return; } const o = OPS.find(x => x.id === padS.editId); await deleteDoc(doc(col('operations'), padS.editId)); if (o?.avIds) avDefaire(o.avIds); if (o?.sens === 'epargne' && !epFige(o)) updateDoc(fRef(), { epargne: increment(-o.montant) }); { const cp = epCochePath(o); if (cp && !(cp === 'epargne' && epFige(o))) updateDoc(fRef(), { [cp]: increment(-o.montant) }); } if (stocke(o?.provision) && !(o.provision === 'precaution' && epFige(o))) updateDoc(fRef(), { [fondsPath(o.provision)]: increment(o.montant) }); arm = null; sheet = null; flash('Supprimé'); },
   // Une dépense déjà notée passe en partie (ou en entier) sur les titres-restaurant, dans la limite du solde et du plafond du jour.
+  // Dépense hors budget que l'on garde sur le quotidien : on ne la propose plus, et on invite à budgéter son poste.
+  horsquot: async el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; await updateDoc(doc(col('operations'), o.id), { quot: true }); const lb = posteLbl(o.categorie); ACT.quot(); flash('Elle reste sur votre quotidien', `Donnez un budget au poste ${lb.toLowerCase()} : il ne sera plus hors budget.`); },
+  tkno: () => { clearTimeout(toastT); toast = null; flash('Noté', 'Payée sans titres-restaurant : elle compte dans votre quotidien.'); },
   tkuse: async () => {
     const u = toast?.undo, o = u && OPS.find(x => x.id === u.id); if (!o) return; toast = null;
     const t = Math.min(o.montant, ticketsJour(o.date)); if (!t) return flash('Plus de titres-restaurant utilisables aujourd\'hui.');
