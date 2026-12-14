@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.5';
+const VERSION = 'v2.45.6';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -285,7 +285,7 @@ function chRappel() {
   if (!(P.charges || []).length) return `<section class="card pcc"><h3>🧾 Que paie votre provision pour charges ?</h3><p class="small">Indiquez les charges qu'elle paie (taxe foncière, copropriété, assurance annuelle…) : Pépite calcule ce qu'il faut y mettre chaque mois et vous prévient quand elles tombent.</p><div class="row"><button class="btn sm" data-act="recedit" data-id="${P.id}" data-b="plan">Indiquer mes charges</button></div></section>`;
   if (!P.montant || (isAuto(P) && (P.virM == null || P.virM === P.montant))) return '';
   const aj = isAuto(P);
-  return `<section class="card pcc"><h3>🧾 ${aj ? 'Ajustez votre virement pour charges' : 'Programmez votre virement pour charges'}</h3><p class="small">${aj ? `Vos charges ont changé : passez votre virement automatique à <b>${eu(P.montant, true)}</b> par mois.` : `Dans votre banque, un virement automatique de <b>${eu(P.montant, true)}</b> par mois vers un livret réservé à ces charges, juste après votre paie${!epActif(P, B.debutMois(today())) ? `, à partir ${deMois(epDebut(P))} : ce mois-ci, vos charges sont déjà payées` : ''}. Il passe avant toute autre épargne.`} Une fois fait, Pépite ne vous le redemande plus.</p><div class="row"><button class="btn sm" data-act="chvir">C'est fait</button></div></section>`;
+  return `<section class="card pcc"><h3>🧾 ${aj ? 'Ajustez votre virement pour charges' : 'Programmez votre virement pour charges'}</h3><p class="small">${aj ? `Vos charges ont changé : passez votre virement automatique à <b>${eu(P.montant, true)}</b> par mois.` : `Dans votre banque, un virement automatique de <b>${eu(P.montant, true)}</b> par mois vers un livret réservé à ces charges, juste après votre paie${!epActif(P, B.debutMois(today())) ? `, à partir ${deMois(epDes(P))} : ce mois-ci, vos charges sont déjà payées` : ''}. Il passe avant toute autre épargne.`} Une fois fait, Pépite ne vous le redemande plus.</p><div class="row"><button class="btn sm" data-act="chvir">C'est fait</button></div></section>`;
 }
 // Les charges de la provision qui tombent ce mois-ci ou dans les 10 jours : on les valide quand elles passent, même en avance.
 function chCard() {
@@ -345,7 +345,15 @@ function epDebut(r) {
   const k = B.debutMois(B.key(new Date(r.creeLe)));
   return chEntre(k, B.moisSuivant(k), r).length ? B.moisSuivant(k) : null;
 }
-const epActif = (r, k) => { const d = epDebut(r); return !d || k >= d; };
+// Même règle, quelle que soit la date de création : tant que la provision n'a encore rien payé, un mois dont les charges
+// ont été payées autrement (précaution, quotidien) ne lui demande pas de versement.
+function epActif(r, k) {
+  const d = epDebut(r); if (d && k < d) return false;
+  if (!estCh(r) || OPS.some(o => o.provision === r.id && o.chg)) return true;
+  return !chEntre(k, B.moisSuivant(k), r).some(x => x.paye);
+}
+// Premier mois où la provision demande un versement, à partir du mois en cours.
+const epDes = r => { let k = B.debutMois(today()); for (let i = 0; i < 13 && !epActif(r, k); i++) k = B.moisSuivant(k); return k; };
 // Sur un mois : prévu, réellement fait (automatique ou coché), et montant qui compte dans le plan.
 function epBilan(m) {
   let prevu = 0, fait = 0, aCocher = 0, compte = 0;
@@ -1381,7 +1389,7 @@ ${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, cr
 ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, pour les imprévus. C\'est par là qu\'on commence.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="livret">+ Ajouter une épargne de précaution</button>
 <h4>Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
-${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDebut(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
+${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="provision" data-l="Vacances">+ Ajouter une provision</button>${provCh() ? '' : '<button class="link" data-act="chgo">+ Provision pour charges (taxe foncière, copropriété…)</button>'}
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
 ${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
