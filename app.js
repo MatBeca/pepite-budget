@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.3';
+const VERSION = 'v2.45.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -302,7 +302,7 @@ async function chPayer(P, c, d, manque, src) {
   if (a > 0) { await addDoc(col('operations'), { ...base, montant: a, provision: P.id }); await updateDoc(fRef(), { [`provisions.${P.id}`]: increment(-a) }); }
   if (manque > 0) { const pr = src === 'precaution' ? 'precaution' : null; await addDoc(col('operations'), { ...base, montant: manque, provision: pr }); if (pr) await updateDoc(fRef(), { epargne: increment(-manque) }); }
   sheet = null;
-  flash(`${c.l} · ${eu(c.m)}`, manque > 0 ? `${a > 0 ? `${eu(a)} payés par votre provision, ` : ''}${eu(manque)} ${src === 'precaution' ? 'pris sur votre épargne de précaution' : 'sur votre quotidien'}.` : 'Payée par votre provision : votre quotidien n\'en porte rien.');
+  flash(`${c.l} · ${eu(c.m)}`, manque > 0 ? `${a > 0 ? `${eu(a)} payés par votre provision, ` : ''}${eu(manque)} ${src === 'precaution' ? 'pris sur votre épargne de précaution : virez-les de votre livret vers votre compte' : 'sur votre quotidien'}.` : 'Payée par votre provision : votre quotidien n\'en porte rien.');
 }
 // Paiements d'une charge déjà notés avant qu'elle soit dans la provision (même nom, prélèvement supprimé) : rattachés à elle.
 async function rattacher(ch) {
@@ -317,7 +317,7 @@ function chManSheet() {
   const P = provCh(), c = ((P && P.charges) || []).find(x => x.id === sheet.c); if (!c) return '';
   const dispo = Math.max(0, cagnotte(P.id)), mq = sheet.manque, k = B.debutMois(today()), q = quotMois(k), prec = epargne();
   const opt = (s2, t, sub) => `<button class="opt-c" data-act="chpaye" data-c="${c.id}" data-d="${sheet.d}" data-s="${s2}"><b>${t}</b><small>${sub}</small></button>`;
-  return simpleSheet(`${esc(c.l)} · ${eu(c.m, true)}`, `<p class="small">${dispo ? `Votre provision n'a que <b>${eu(dispo, true)}</b>` : 'Votre provision est encore vide'} : il manque <b>${eu(mq, true)}</b>. C'est normal au début, le temps qu'elle se remplisse. D'où vient le reste ?</p>${prec >= mq ? opt('precaution', 'De mon épargne de précaution', `Il vous restera ${eu(prec - mq, true)} de côté.`) : ''}${opt('quot', 'De mon quotidien', `Votre quotidien de ${nomMois(k)} passe à ${eu(q - mq, true)}.`)}`);
+  return simpleSheet(`${esc(c.l)} · ${eu(c.m, true)}`, `<p class="small">${dispo ? `Votre provision n'a que <b>${eu(dispo, true)}</b>` : 'Votre provision est encore vide'} : il manque <b>${eu(mq, true)}</b>. C'est normal au début, le temps qu'elle se remplisse. D'où vient le reste ?</p>${prec >= mq ? opt('precaution', 'De mon épargne de précaution', `Virez ${eu(mq, true)} de votre livret vers votre compte. Il vous restera ${eu(prec - mq, true)} de côté.`) : ''}${opt('quot', 'De mon quotidien', `Votre quotidien de ${nomMois(k)} passe à ${eu(q - mq, true)}.`)}`);
 }
 function moisChargeCard() {
   const t = today(), cur = B.debutMois(t), nx = B.moisSuivant(cur);
@@ -772,7 +772,7 @@ async function savePad(cat) {
       sheet = null;
       if (sens === 'entree' && cat === 'cadeau') { sheet = { t: 'cadeau', m }; render(); return; }
       const tk = !prov && !av && sens === 'sortie' && ticketsOn() && TICKCATS.includes(cat) ? Math.min(m, ticketsJour(data.date)) : 0;
-      flash(`${lbl} · ${eu(m)}`, av ? `Avance à récupérer auprès de ${av} : elle ne compte pas dans votre quotidien.` : data.pour ? `Déduit de votre poste ${posteLbl(data.pour).toLowerCase()} ce mois-ci.` : prov ? `Payé avec ${fondsLbl(prov)}` : tk ? `Payé en partie avec vos titres-restaurant ?` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m, tk });
+      flash(`${lbl} · ${eu(m)}`, av ? `Avance à récupérer auprès de ${av} : elle ne compte pas dans votre quotidien.` : data.pour ? `Déduit de votre poste ${posteLbl(data.pour).toLowerCase()} ce mois-ci.` : prov ? `Payé avec ${fondsLbl(prov)}${prov === 'precaution' ? ` : virez ${eu(m)} de votre livret vers votre compte` : ''}` : tk ? `Payé en partie avec vos titres-restaurant ?` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m, tk });
     }
   } catch (e) { console.error(e); flash('Enregistrement impossible.'); }
   render();
