@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.48.4';
+const VERSION = 'v2.48.5';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1032,7 +1032,7 @@ const AV = {
     reco: i => i.niv === 'rouge' ? `Il faudrait ${eu(i.exces, true)} de mensualités en moins pour repasser sous 35 %. Pistes : changer d'assurance emprunteur (possible à tout moment), rembourser d'abord les crédits à la consommation.` : i.niv === 'orange' ? 'Pas de nouveau crédit pour l\'instant. Une assurance emprunteur moins chère peut faire baisser vos mensualités.' : '' },
   coussin: { t: 'Épargne de précaution', v: (i, d) => i.v == null ? 'Renseignez vos dépenses pour la calculer.' : `${nb(i.v)} mois de dépenses essentielles de côté (${eu(d.coussin, true)})`, rep: d => `3 à 6 mois de dépenses courantes, selon la plupart des banques et des conseillers. Votre objectif : ${d.moisCoussin} mois, soit ${eu(d.besoin * d.moisCoussin, true)}.`,
     vert: 'Votre filet de sécurité est en place.', orange: 'C\'est un début : un imprévu un peu lourd vous mettrait en difficulté.', rouge: 'Une panne ou une perte de revenu passerait par le découvert ou par un crédit.',
-    reco: (i, d) => i.manque > 0 ? `Il manque ${eu(i.manque, true)}. ${i.delai ? `Au rythme actuel (${eu(d.prec, true)} par mois), comptez ${i.delai} mois.` : 'Prévoyez une ligne d\'épargne de précaution dans votre plan.'}` : '' },
+    reco: (i, d) => i.manque > 0 ? `Objectif : accumuler ${d.moisCoussin} mois de dépenses essentielles, soit ${eu(d.besoin * d.moisCoussin, true)}. Il en manque ${eu(i.manque, true)}. ${i.delai ? `Au rythme actuel (${eu(d.prec, true)} par mois), comptez ${i.delai} mois.` : 'Prévoyez une ligne d\'épargne de précaution dans votre plan.'}` : '' },
   ordre: { t: 'L\'ordre des étapes', v: i => i.coussinOk ? 'Précaution faite : vous pouvez investir' : i.placRisque ? `${eu(i.placRisque, true)} par mois placés avec un risque de perte, précaution incomplète` : 'Pas de placement à risque tant que la précaution n\'est pas faite', rep: 'd\'abord l\'épargne de précaution, ensuite les placements qui peuvent baisser.',
     vert: 'Vous construisez dans le bon ordre.', orange: 'Si un imprévu tombe, vous pourriez devoir revendre un placement au mauvais moment, voire à perte.',
     reco: i => i.niv === 'orange' ? `Orientez ${eu(i.redir, true)} par mois de vos placements vers votre épargne de précaution, le temps de la compléter.` : '' },
