@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.48.5';
+const VERSION = 'v2.49.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -48,7 +48,7 @@ const DEFPOSE = { 'cest-pepite': 'flag', etonnee: 'mouth', peur: 'bite', 'clin-d
 const ARM = (pose = 'rest') => { if (pose === 'none') return ''; const [x, y, r, k] = POSES[pose] || POSES.rest; return `<g class="marm p-${pose}">${PROPS[pose] || ''}<g transform="translate(${x} ${y}) rotate(${r}) scale(${k}) translate(-52.5 -146)">${MINI}</g></g>`; };
 const MASCOT = (expr = 'contente', cls = '', pose, vb = 'full') => {
   const p = pose || DEFPOSE[expr] || 'rest', v = WIDE.includes(p) && vb !== 'wide' ? 'wide' : vb;
-  return `<svg class="masc ${cls}" viewBox="${MVB[v]}" aria-hidden="true">${MASC[expr] || MASC.contente}${ARM(p)}</svg>`;
+  return `<svg class="masc m-${expr} ${cls}" viewBox="${MVB[v]}" aria-hidden="true">${MASC[expr] || MASC.contente}${ARM(p)}</svg>`;
 };
 
 /* ---------- état ---------- */
@@ -1354,7 +1354,18 @@ function avanceCause(c, ry) {
   const cs = coefMois(top.cat, c.start), sai = cs >= 1.2 ? ` C'est de saison (${B.NOM_SAISON[B.moisNum(c.start)] || 'la saison'}) : d'habitude, ce poste monte ce mois-ci.` : '';
   return `Surtout ${posteLbl(top.cat).toLowerCase()} : ${eu(top.v, true)} sur ${eu(bc[top.cat], true)} pour le mois.${sai}${sai ? '' : top.cat === 'courses' ? ' Si c\'était un gros plein, il vous couvre pour plusieurs jours.' : ' Levez le pied sur ce poste.'}`;
 }
-function heroState(c) {
+// Le visage de Pépite ne dit qu'une chose : où en sont les dépenses par rapport au trait. Le texte, lui, peut parler
+// d'autre chose (série, priorité, bienvenue). Seule exception : rien de noté depuis 3 jours, le trait ne veut alors rien dire.
+function visage(c) {
+  const ry = rythme(c);
+  if (c.reste < 0) return { e: 'inquiete', p: 'bite' };
+  if (ry.prevu > 0 && ry.ecart > ry.prevu * 0.1) return { e: 'inquiete', p: undefined };
+  if (ry.prevu > 0 && ry.ecart > Math.max(2000, ry.prevu * 0.03)) return { e: 'etonnee', p: 'mouth' };
+  if (ry.prevu > 0 && ry.ecart < -ry.prevu * 0.05) return { e: 'fiere', p: 'rest' };
+  return { e: 'contente', p: ls.get('pb-wave', '') === today() ? 'rest' : 'wave' };
+}
+function heroState(c) { const r = heroMsg(c); return r.e === 'endormie' ? r : { ...r, ...visage(c) }; }
+function heroMsg(c) {
   heroAct = '';
   const last = OPS.find(o => o.sens === 'sortie' && B.estNotee(o));
   const z = (F.jours0 || []).slice().sort().at(-1), lastD = [last?.date, z].filter(Boolean).sort().at(-1);
