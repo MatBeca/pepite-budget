@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.46.8';
+const VERSION = 'v2.47.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -737,6 +737,22 @@ const fondsPath = k => k === 'precaution' ? 'epargne' : `provisions.${k}`;
 // Épargne déclarée (« Mettre à jour ») : elle tient déjà compte de tout ce qui a été noté avant. Corriger ou supprimer
 // une opération plus ancienne corrige l'historique, pas ce solde.
 const epFige = o => !!(o && F.epargneT && (o.creeLe || 0) < F.epargneT);
+// Une dépense passée sur la précaution après la déclaration du solde (provT) a bien été déduite : on peut la rendre.
+const precFige = o => epFige(o) && !o.provT;
+// Reprises sur la précaution d'un mois, pas encore virées du livret vers le compte.
+const precAVirer = m => OPS.filter(o => o.provision === 'precaution' && o.sens === 'sortie' && o.date >= m.start && o.date < m.next && o.date >= debutSuivi() && !o.precVir);
+// Rendre à la précaution des dépenses qu'on lui avait fait payer : elles reviennent sur le quotidien, et on ne le redemande plus.
+async function precRendre(L) {
+  let t = 0;
+  for (const o of L) { if (o.provT || o.chg || !epFige(o)) t += o.montant; await updateDoc(doc(col('operations'), o.id), { provision: null, provT: deleteField(), precVir: deleteField(), quot: true }); }
+  if (t) await updateDoc(fRef(), { epargne: increment(t) });
+  return t;
+}
+function precCard() {
+  const L = precAVirer(curMois()); if (!L.length) return '';
+  const t = L.reduce((x, o) => x + o.montant, 0), nom = o => o.note ? `« ${esc(o.note)} »` : (B.CATS[o.categorie] || B.CATS.divers).label;
+  return `<section class="card"><h3>💸 ${eu(t, true)} à virer de votre précaution</h3><p class="small">Ces dépenses sont payées avec votre épargne de précaution : votre quotidien ne les porte pas. L'argent doit donc passer de votre livret à votre compte, sinon votre compte aura ${eu(t, true)} de moins que prévu.</p>${L.map(o => `<div class="ppl"><span class="cic">${(B.CATS[o.categorie] || B.CATS.divers).ic}</span><span><b>${nom(o)}</b><small>${dShort(o.date)} · ${eu(o.montant, true)}</small></span><button class="btn ghost sm" data-act="precrend" data-id="${o.id}">Garder sur mon quotidien</button></div>`).join('')}<div class="row"><button class="btn sm" data-act="precvir">Virement fait</button></div></section>`;
+}
 // Épargne cochée (précaution ou provision) : son montant est déjà dans le solde de côté. La modifier ou la supprimer le corrige.
 function epCochePath(o) {
   const r = o && o.recurrenceId && RECS.find(x => x.id === o.recurrenceId); if (!r || !B.estEpargne(r)) return null;
@@ -809,7 +825,9 @@ async function savePad(cat) {
     if (padS.editId) {
       const old = OPS.find(o => o.id === padS.editId);
       await updateDoc(doc(col('operations'), padS.editId), data);
-      { const net = {}; if (old?.provision) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k) && !(k === 'precaution' && epFige(old))).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up); }
+      { const fg = old?.provision === 'precaution' && precFige(old), net = {}; if (old?.provision && !fg) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov && !(fg && prov === 'precaution')) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k)).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up);
+        if (prov === 'precaution' && old?.provision !== 'precaution') await updateDoc(doc(col('operations'), padS.editId), { provT: Date.now() });
+        else if (prov !== 'precaution' && old?.provision === 'precaution') await updateDoc(doc(col('operations'), padS.editId), { provT: deleteField(), precVir: deleteField() }); }
       if (epFige(old)) { /* solde déclaré après coup : on n'y touche pas */ }
       else if (old && old.sens === 'epargne' && sens !== 'epargne') updateDoc(fRef(), { epargne: increment(-old.montant) });
       else if (old && sens === 'epargne') updateDoc(fRef(), { epargne: increment(m - (old.sens === 'epargne' ? old.montant : 0)) });
@@ -1113,9 +1131,9 @@ function attenduCompte(reste = {}) {
     if (r.sens === 'entree') for (const d of B.occurrences(r, m.start, m.next)) { if (Number(d.slice(8)) >= 20) { if (d <= t) rNext += r.montant; } else if (d > t) rIn += r.montant; }
   }
   for (const r of lignesEp()) { if (!epActif(r, m.start) || isAuto(r)) continue; for (const d of B.occurrences(r, m.start, m.next)) if (!OPS.some(o => o.recurrenceId === r.id && o.occ === d)) e += r.montant; }
-  const av = avOuvertes().reduce((x, o) => x + avReste(o), 0);
+  const av = avOuvertes().reduce((x, o) => x + avReste(o), 0), pv = precAVirer(m).reduce((x, o) => x + o.montant, 0);
   pl.sort((a, b) => a.d.localeCompare(b.d));
-  return { att: c.reste + p + e - rIn + rNext - av, reste: c.reste, p, pl, e, rIn, rNext, av, tol: CPT_TOL(c) };
+  return { att: c.reste + p + e - rIn + rNext - av - pv, reste: c.reste, p, pl, e, rIn, rNext, av, pv, tol: CPT_TOL(c) };
 }
 const cptReste = () => Object.fromEntries(Object.entries(sheet.ra || {}).map(([id, v]) => [id, parseEuro(v) ?? 0]));
 function cptSheet() {
@@ -1124,7 +1142,7 @@ function cptSheet() {
   if (!A) return simpleSheet('Comparer avec mon compte', `<p class="small">Pépite calcule ce que votre compte devrait afficher aujourd'hui d'après votre plan, et vous dit s'il y a un écart.</p>${form}${rp ? `<p class="soft small">Ce mois-ci, ${eu(rp, true)} d'écart sont déjà retirés de votre quotidien. <button class="link" data-act="cptundo">Annuler ce report</button></p>` : ''}`);
   const sg = x => `${x >= 0 ? '+' : '−'}${eu(Math.abs(x), true)}`, z = A.s - A.att, ok = Math.abs(z) <= A.tol;
   const li = (l, v, small = '') => v ? `<div><dt>${l}${small ? `<small>${small}</small>` : ''}</dt><dd>${sg(v)}</dd></div>` : '';
-  const dl = `<dl class="calc"><div><dt>Il vous reste pour le quotidien</dt><dd>${money(A.reste, '', true)}</dd></div>${li('Prélèvements et virements encore à venir', A.p, 'détail ci-dessous')}${li('Épargne à cocher pas encore faite', A.e)}${li('Rentrées du mois pas encore arrivées', -A.rIn)}${li('Revenus déjà arrivés pour le mois prochain', A.rNext)}${li('Avances en attente de remboursement', -A.av)}<div><dt><b>Votre compte devrait afficher</b></dt><dd><b>${money(A.att, '', true)}</b></dd></div><div><dt>Il affiche</dt><dd>${money(A.s, '', true)}</dd></div><div><dt><b>Écart</b></dt><dd><b>${sg(z)}</b></dd></div></dl>`;
+  const dl = `<dl class="calc"><div><dt>Il vous reste pour le quotidien</dt><dd>${money(A.reste, '', true)}</dd></div>${li('Prélèvements et virements encore à venir', A.p, 'détail ci-dessous')}${li('Épargne à cocher pas encore faite', A.e)}${li('Rentrées du mois pas encore arrivées', -A.rIn)}${li('Revenus déjà arrivés pour le mois prochain', A.rNext)}${li('Avances en attente de remboursement', -A.av)}${li('Pris sur la précaution, pas encore viré du livret', -A.pv)}<div><dt><b>Votre compte devrait afficher</b></dt><dd><b>${money(A.att, '', true)}</b></dd></div><div><dt>Il affiche</dt><dd>${money(A.s, '', true)}</dd></div><div><dt><b>Écart</b></dt><dd><b>${sg(z)}</b></dd></div></dl>`;
   let v;
   if (ok) v = `<p class="small">✓ Ça colle, à ${eu(Math.abs(z), true)} près : votre compte suit votre plan.</p>`;
   else if (z > 0) v = `<p class="small"><b>Votre compte a ${eu(z, true)} de plus que prévu.</b> Le plus souvent : un paiement par carte noté mais pas encore passé, une épargne cochée mais pas encore virée, ou une dépense notée en double. Rien à corriger dans l'urgence.</p>`;
@@ -1302,11 +1320,12 @@ function avanceCause(c, ry) {
   if (!dep.length) return '';
   const nom = o => o.note ? `« ${esc(o.note)} »` : `${(B.CATS[o.categorie] || B.CATS.divers).label.toLowerCase()}`;
   // 0. Des charges trimestrielles payées sur le quotidien, faute de provision remplie : ce n'est pas un dérapage, on le dit.
-  const chq = dep.filter(o => o.chg), C = chq.reduce((t, o) => t + o.montant, 0);
+  const chq = dep.filter(o => o.chg && !o.quot), C = chq.reduce((t, o) => t + o.montant, 0);
   if (chq.length && C >= ry.ecart * 0.5) {
     const pre = (F.epargne || 0) >= C, pl = chq.length > 1;
-    if (pre) heroAct = `<div class="row"><button class="btn sm" data-act="precop" data-id="${chq.map(o => o.id).join(',')}">C'est fait : ${pl ? 'payées' : 'payée'} avec ma précaution</button></div>`;
-    return `Ce n'est pas un dérapage : ${et(chq.map(o => `${nom(o)} (${eu(o.montant, true)})`))}, ${pl ? 'des charges trimestrielles payées' : 'une charge trimestrielle payée'} avant que votre provision pour charges soit remplie. ${pre ? `Prenez-${pl ? 'les' : 'la'} sur votre épargne de précaution : virez ${eu(C, true)} de votre livret vers votre compte, puis dites-le ici. Votre quotidien retrouve ces ${eu(C, true)}.` : 'Elle pèse sur votre quotidien ce mois-ci seulement : une fois la provision remplie, plus aucun mois ne sera chargé.'}`;
+    const ids = chq.map(o => o.id).join(',');
+    heroAct = `<div class="row">${pre ? `<button class="btn sm" data-act="precop" data-id="${ids}">${pl ? 'Les prendre' : 'La prendre'} sur ma précaution</button>` : ''}<button class="btn ghost sm" data-act="chqquot" data-id="${ids}">Non, je ${pl ? 'les' : 'la'} garde sur mon quotidien</button></div>`;
+    return `Ce n'est pas un dérapage : ${et(chq.map(o => `${nom(o)} (${eu(o.montant, true)})`))}, ${pl ? 'des charges trimestrielles payées' : 'une charge trimestrielle payée'} avant que votre provision pour charges soit remplie. ${pre ? `Vous pouvez ${pl ? 'les' : 'la'} prendre sur votre épargne de précaution (il faudra virer ${eu(C, true)} de votre livret vers votre compte) : votre quotidien retrouve ces ${eu(C, true)}. Ou ${pl ? 'les' : 'la'} garder sur votre quotidien, comme vous l'avez fait jusqu'ici.` : 'Elle pèse sur votre quotidien ce mois-ci seulement : une fois la provision remplie, plus aucun mois ne sera chargé.'}`;
   }
   // 1. Une dépense hors de vos budgets du quotidien (administratif, imprévu, poste à zéro) : c'est elle, on le dit.
   const hors = dep.filter(o => !(bc[o.categorie] > 0) && !o.quot).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
@@ -1451,7 +1470,7 @@ ${santeJour(c, ry)}
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(Math.max(0, ry.dep), true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
 ${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}${reportDe(c) ? `<small>dont ${eu(reportDe(c), true)} d'écart avec votre compte</small>` : ''}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +. <button class="link" data-act="cpt">Comparer avec mon compte</button></p>` : ''}
 </section>
-${(() => { const F2 = [chDblCard(), pointCard(), cptCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
+${(() => { const F2 = [chDblCard(), precCard(), pointCard(), cptCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 
 ${avCard()}
 ${quotCard(c)}
@@ -1955,7 +1974,7 @@ function recEditSheet() {
   return `<div class="sheet"><header><h3>${isCh ? 'Provision pour charges' : r.id ? 'Modifier' : ep ? 'Épargne ou placement' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'plan' ? 'close' : sheet.back === 'abos' ? 'abos' : 'recs'}" data-v="${r.sens}" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
 ${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>`}
-${r.categorie === 'logement' || r.categorie === 'immolocatif' ? `<p class="hint">${LOGRULE}</p>` : ''}${isCh ? '<p class="soft small">Mise de côté chaque mois sur un livret réservé, elle paie vos charges quand elles tombent : votre quotidien ne les voit pas passer.</p>' : `<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}`}
+${r.sens === 'sortie' && (r.categorie === 'immolocatif' || (r.categorie === 'logement' && /cr[ée]dit|pr[êe]t|emprunt|immo|pinel|lmnp/i.test(r.libelle || ''))) ? `<p class="hint">${LOGRULE}</p>` : ''}${isCh ? '<p class="soft small">Mise de côté chaque mois sur un livret réservé, elle paie vos charges quand elles tombent : votre quotidien ne les voit pas passer.</p>' : `<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}`}
 ${isCh ? chEditor(r) : `<label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ...(charge && !enBloc(r) ? [] : [['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']])].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>${charge && !enBloc(r) ? `<p class="soft small">Trimestrielle ou annuelle ? <button class="link" data-act="chgo">Ajoutez-la à votre provision pour charges</button> : elle ne pèsera plus sur un seul mois.</p>` : ''}`}
 ${isCh ? `<label>Jour du virement vers votre livret<small class="soft">chaque mois ; le 1er ou le 2, quand la paie est déjà arrivée</small><select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>` : r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
 ${!isCh && enBloc(r) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || new Date().getMonth() + 1)).join('')}</select></label>${charge && r.id ? `<p class="small">Cette charge ne tombe pas tous les mois : sa place est dans votre provision pour charges. <button class="link" data-act="chmig">L'y ranger</button></p>` : ''}` : ''}
@@ -2218,10 +2237,13 @@ const ACT = {
   precop: async el => {
     const L = el.dataset.id.split(',').map(id => OPS.find(x => x.id === id)).filter(o => o && !o.provision); if (!L.length) return;
     const t = L.reduce((x, o) => x + o.montant, 0);
-    for (const o of L) await updateDoc(doc(col('operations'), o.id), { provision: 'precaution' });
+    for (const o of L) await updateDoc(doc(col('operations'), o.id), { provision: 'precaution', provT: Date.now() });
     await updateDoc(fRef(), { epargne: increment(-t) });
-    flash(L.length > 1 ? 'Payées avec votre précaution' : 'Payée avec votre précaution', `${eu(t, true)} repris sur votre épargne de précaution : votre quotidien n'en porte plus rien, et ce que vous mettez de côté ce mois-ci est ajusté.`);
+    flash(L.length > 1 ? 'Payées avec votre précaution' : 'Payée avec votre précaution', `${eu(t, true)} repris sur votre épargne de précaution : virez-les de votre livret vers votre compte. Votre quotidien n'en porte plus rien.`, { prec: L.map(o => o.id) });
   },
+  precrend: async el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; const t = await precRendre([o]); flash('Gardée sur votre quotidien', t ? `${eu(t, true)} rendus à votre épargne de précaution.` : ''); },
+  precvir: async () => { const L = precAVirer(curMois()); for (const o of L) await updateDoc(doc(col('operations'), o.id), { precVir: today() }); flash('Virement noté', 'Votre compte et votre plan sont alignés.'); },
+  chqquot: async el => { for (const id of el.dataset.id.split(',')) await updateDoc(doc(col('operations'), id), { quot: true }); flash('Gardées sur votre quotidien', 'Pépite ne vous le proposera plus pour ces charges.'); },
   padpour: el => { padS.pour = el.dataset.k || null; padS.pick = false; return savePad('rembourse'); },
   padprov: el => { padS.prov = el.dataset.v || null; },
   padav: () => { padS.av = !padS.av; if (padS.av) padS.prov = null; },
@@ -2259,7 +2281,7 @@ const ACT = {
     else { await updateDoc(doc(col('operations'), o.id), { montant: o.montant - t }); await addDoc(col('operations'), { sens: 'sortie', montant: t, categorie: o.categorie, date: o.date, note: o.note || '', provision: 'tickets', env: o.env || null, auteur: user.uid, creeLe: Date.now(), via: o.via || 'pave' }); }
     flash(`${eu(t)} en titres-restaurant`, t === o.montant ? 'Votre quotidien n\'en porte rien.' : `${eu(o.montant - t)} restent sur votre quotidien.`);
   },
-  undo: async () => { const u = toast?.undo; if (!u) return; await deleteDoc(doc(col('operations'), u.id)); if (u.avIds) avDefaire(u.avIds); if (u.ep) updateDoc(fRef(), { epargne: increment(-u.ep) }); if (stocke(u.prov)) updateDoc(fRef(), { [fondsPath(u.prov)]: increment(u.m) }); toast = null; flash('Annulé'); },
+  undo: async () => { const u = toast?.undo; if (!u) return; if (u.prec) { toast = null; await precRendre(u.prec.map(id => OPS.find(o => o.id === id)).filter(Boolean)); return flash('Annulé', 'Ces dépenses restent sur votre quotidien.'); } await deleteDoc(doc(col('operations'), u.id)); if (u.avIds) avDefaire(u.avIds); if (u.ep) updateDoc(fRef(), { epargne: increment(-u.ep) }); if (stocke(u.prov)) updateDoc(fRef(), { [fondsPath(u.prov)]: increment(u.m) }); toast = null; flash('Annulé'); },
   // échéances
   occok: el => confirmOcc(el.dataset.r, el.dataset.d),
   occedit: el => { const r = RECS.find(x => x.id === el.dataset.r); sheet = { t: 'occ', r, d: el.dataset.d, v: inEuro(r.montant) }; },
