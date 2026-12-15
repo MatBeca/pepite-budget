@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.48.3';
+const VERSION = 'v2.48.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -422,7 +422,8 @@ const calc = () => calcDe(curMois(), today());
 const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
 const points = () => F.points || {};
 // Dépenses essentielles d'un mois : charges hors plaisir et quotidien essentiel (sans l'épargne).
-const besoin = () => { const t = diagIn(); return t.prelEss + t.quotEss; };
+// Même calcul que le diagnostic (budgets du quotidien seulement), pour que l'objectif de précaution soit partout le même.
+const besoin = () => avisData().besoin;
 const epargne = () => F.epargne || 0;
 
 /* ---------- l'escalier ---------- */
@@ -1001,7 +1002,8 @@ function avisCalc({ rev, sorties, budgets = {}, coussin = 0, besoin: bes = null,
   const prel = S(ch), quot = quotEss + quotPl, epTot = S(eps) - provT, prec = S(eps, x => B.FAMILLES[x.categorie].precaution);
   const fam = {}; for (const x of eps) if (x.categorie !== 'provision') fam[x.categorie] = (fam[x.categorie] || 0) + x.m;
   const famP = Object.entries(fam).filter(([k]) => !B.FAMILLES[k].precaution).sort((a, b) => b[1] - a[1]);
-  const libre = rev - prel - quot - epTot - provT, besoinM = bes ?? (prelEss + quotEss);
+  // Moins d'un euro d'écart : des centimes, pas un plan qui ne tient pas.
+  const libre0 = rev - prel - quot - epTot - provT, libre = libre0 < 0 && libre0 > -100 ? 0 : libre0, besoinM = bes ?? (prelEss + quotEss);
   const x = B.avis({ rev, libre, mis: epTot + provT, decouvert: dec, credits, coussin, besoin: besoinM, moisCoussin, prec, placRisque: S(eps, y => B.FAMILLES[y.categorie].perte), epTot, logement, essentiels: prelEss + quotEss, plaisir: prelPl + quotPl + provT, crypto: fam.crypto || 0, plac: epTot - prec, famMax: famP.length ? { k: famP[0][0], v: famP[0][1] } : null });
   return { x, lgQ, rev, logement, creditsHL, autres: prel - logement - creditsHL, prel, quot, provT, epTot, libre, fam, prec, coussin, besoin: besoinM, moisCoussin, ess: prelEss + quotEss, pl: prelPl + quotPl };
 }
