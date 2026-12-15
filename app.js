@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.46.6';
+const VERSION = 'v2.46.7';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1810,7 +1810,9 @@ function objCalc() {
 const misDeCote = m => epBilan(m).fait + OPS.reduce((x, o) => x + (o.sens === 'epargne' && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
 function objLigne() {
   const c = objCalc(); if (!c) return '';
-  return `<button class="pl sub obj${c.ecart ? ' manque' : ''}" data-act="go" data-v="objectif"><span><b>🎯 Mon objectif : ${eu(c.O, true)} par mois</b><small>${c.ecart ? `Il manque ${eu(c.ecart, true)} par mois : voir comment y arriver` : 'Votre plan le permet : il reste à le tenir'}</small></span>${I.chev}</button>`;
+  // La provision pour charges n'est pas de l'épargne choisie : on la montre à part, même si elle passe avant.
+  const P = provCh(), pc = P && P.actif !== false ? B.mensuel(P) : 0;
+  return `<button class="pl sub obj${c.ecart ? ' manque' : ''}" data-act="go" data-v="objectif"><span><b>🎯 Mon objectif : ${eu(c.O - pc, true)} par mois</b>${pc ? `<small>plus ${eu(pc, true)} pour vos charges trimestrielles, qui passent en premier</small>` : ''}<small>${c.ecart ? `Il manque ${eu(c.ecart, true)} par mois : voir comment y arriver` : 'Votre plan le permet : il reste à le tenir'}</small></span>${I.chev}</button>`;
 }
 // Où trouver l'écart : chaque poste du quotidien se baisse librement, jusqu'à zéro. La proposition de Pépite n'est qu'un premier jet.
 let objD = null;
