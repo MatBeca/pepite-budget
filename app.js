@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.46.2';
+const VERSION = 'v2.46.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -178,7 +178,9 @@ const blocRecs = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false
 /* ---------- provision pour charges ----------
    Une charge trimestrielle ou annuelle n'est pas un prélèvement du mois : elle vit dans une ligne d'épargne « provision »
    (r.charges), alimentée chaque mois de sa part mensuelle, qui la paie quand elle tombe. Le quotidien n'en voit rien. */
-const provCh = () => lignesProv().find(r => r.pourCharges) || lignesProv().find(r => /charge/i.test(r.libelle || '')) || null;
+// Même en pause, la ligne reste la provision pour charges (ses charges tombent quand même) : on ne la recrée pas.
+const provChL = () => { const L = RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision').sort((a, b) => (b.actif !== false) - (a.actif !== false)); return L.find(r => r.pourCharges) || L.find(r => /charge/i.test(r.libelle || '')) || null; };
+const provCh = () => provChL();
 const chRec = c => ({ frequence: c.f === 'annuelle' ? 'annuelle' : 'trimestrielle', mois: Number(c.mo) || 1, jour: Number(c.j) || 1, montant: c.m });
 const recCh = r => ({ id: r.id, l: r.libelle, m: r.montant, f: r.frequence === 'annuelle' ? 'annuelle' : 'trimestrielle', mo: r.mois || 1, j: r.jour || 1, cat: r.categorie || 'divers' });
 const chMens = L => (L || []).reduce((x, c) => x + Math.round((c.m || 0) / (c.f === 'annuelle' ? 12 : 3)), 0);
@@ -1463,6 +1465,7 @@ ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, 
 <h4>Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
 ${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="provision" data-l="Vacances">+ Ajouter une provision</button>${provCh() ? '' : '<button class="link" data-act="chgo">+ Provision pour charges (taxe foncière, copropriété…)</button>'}
+${(() => { const P = RECS.filter(r => B.estEpargne(r) && r.actif === false); return P.length ? `<h4>En pause</h4><p class="soft small">Ces lignes ne comptent plus dans votre plan. Touchez-en une pour la reprendre.</p>${P.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">⏸️</span><span class="opt"><b>${esc(r.libelle)}</b><small>en pause${r.categorie === 'provision' ? ` · cagnotte : ${eu(cagnotte(r.id), true)}` : ''}</small></span><span class="opm">${money(r.montant, '', true)}</span></button>`).join('')}` : ''; })()}
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
 ${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
 ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
