@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.47.4';
+const VERSION = 'v2.47.5';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -369,6 +369,8 @@ const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false
 const lignesEp = () => RECS.filter(r => B.estEpargne(r) && r.actif !== false);
 const lignesProv = () => lignesEp().filter(r => r.categorie === 'provision');
 const cagnotte = rid => ((F.provisions || {})[rid] || 0);
+// Cumul des cagnottes des provisions (vacances, charges…) : réservé, compté à part de l'épargne disponible.
+const provTotal = () => RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision').reduce((x, r) => x + Math.max(0, cagnotte(r.id)), 0);
 const epPlan = () => lignesEp().reduce((x, r) => x + B.mensuel(r), 0);
 // Une provision pour charges ne peut pas se remplir le mois où elle paie déjà ses charges : son premier versement
 // est pour le mois suivant (sinon ce mois-là compterait deux fois les charges).
@@ -1510,6 +1512,7 @@ ${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b=
 <button class="link" data-act="provnew">+ Ajouter une provision</button>
 ${(() => { const P = RECS.filter(r => B.estEpargne(r) && r.actif === false); return P.length ? `<h4>En pause</h4><p class="soft small">Ces lignes ne comptent plus dans votre plan. Touchez-en une pour la reprendre.</p>${P.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">⏸️</span><span class="opt"><b>${esc(r.libelle)}</b><small>en pause${r.categorie === 'provision' ? ` · cagnotte : ${eu(cagnotte(r.id), true)}` : ''}</small></span><span class="opm">${money(r.montant, '', true)}</span></button>`).join('')}` : ''; })()}
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
+${(() => { const t = provTotal(); return t ? `<div class="pl sub"><span><b>Dans mes provisions</b><small>réservé à des dépenses prévues : ${et(RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision' && cagnotte(r.id) > 0).map(r => `${esc(r.libelle)} ${eu(cagnotte(r.id), true)}`))}</small></span><span class="iv">${money(t, '', true)}</span></div>` : ''; })()}
 ${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
 ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
 <div class="row"><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>`;
@@ -1561,7 +1564,7 @@ function escalierView() {
   const M = marches(), mc = marcheCourante(M), bm = besoin(), ep = epargne();
   const fut = [[5, 'Les dettes chères'], [6, 'Les projets'], [7, 'Faire travailler son épargne']];
   return `${topbar()}<main class="view"><h2>Mes progrès</h2><p class="soft">L'escalier Pépite : sept marches, de la fin du mois tendue à l'épargne qui travaille. Une à la fois.</p>
-${pepCard()}<section class="card epcard"><div><small>Épargne disponible déclarée</small><b>${money(ep)}</b><small>${bm ? `soit ${nb(Math.floor(ep / bm * 10) / 10)} mois de dépenses essentielles` : ''}</small></div><button class="btn ghost sm" data-act="epedit">Mettre à jour</button></section>
+${pepCard()}<section class="card epcard"><div><small>Épargne disponible déclarée</small><b>${money(ep)}</b><small>${bm ? `soit ${nb(Math.floor(ep / bm * 10) / 10)} mois de dépenses essentielles` : ''}</small>${provTotal() ? `<small>+ ${eu(provTotal(), true)} dans vos provisions</small>` : ''}</div><button class="btn ghost sm" data-act="epedit">Mettre à jour</button></section>
 <ol class="path">${M.map(m => { const cur = mc && m.k === mc.k, state = m.ok ? 'ok' : cur ? 'cur' : 'next'; const done = m.actions.filter(a => a.done).length;
     return `<li class="mar ${state}"><div class="marh"><span class="num">${m.ok ? I.check : m.n}</span><div><small>Marche ${m.n}</small><h3>${m.titre}</h3></div><span class="cnt">${done} / ${m.actions.length}</span></div>
 ${cur || m.ok ? `<p class="soft small">${m.but}${m.parEpargne ? ' <b class="g">Acquise grâce à votre épargne.</b>' : ''}</p>${m.obj ? `<div class="gauge" style="--c:var(--grow)"><i style="width:${Math.min(100, m.obj ? Math.round(ep / m.obj * 100) : 0)}%"></i></div><p class="small soft">${money(ep, '', true)} sur ${eu(m.obj, true)}</p>` : ''}
@@ -1846,9 +1849,7 @@ function objCalc() {
 const misDeCote = m => epBilan(m).fait + OPS.reduce((x, o) => x + (o.sens === 'epargne' && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
 function objLigne() {
   const c = objCalc(); if (!c) return '';
-  // La provision pour charges n'est pas de l'épargne choisie : on la montre à part, même si elle passe avant.
-  const P = provCh(), pc = P && P.actif !== false ? B.mensuel(P) : 0;
-  return `<button class="pl sub obj${c.ecart ? ' manque' : ''}" data-act="go" data-v="objectif"><span><b>🎯 Mon objectif : ${eu(c.O - pc, true)} par mois</b>${pc ? `<small>plus ${eu(pc, true)} pour vos charges trimestrielles, qui passent en premier</small>` : ''}<small>${c.ecart ? `Il manque ${eu(c.ecart, true)} par mois : voir comment y arriver` : 'Votre plan le permet : il reste à le tenir'}</small></span>${I.chev}</button>`;
+  return `<button class="pl sub obj${c.ecart ? ' manque' : ''}" data-act="go" data-v="objectif"><span><b>🎯 Mon objectif : ${eu(c.O, true)} par mois</b><small>${c.ecart ? `Il manque ${eu(c.ecart, true)} par mois : voir comment y arriver` : 'Votre plan le permet : il reste à le tenir'}</small></span>${I.chev}</button>`;
 }
 // Où trouver l'écart : chaque poste du quotidien se baisse librement, jusqu'à zéro. La proposition de Pépite n'est qu'un premier jet.
 let objD = null;
