@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.49.0';
+const VERSION = 'v2.50.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1352,7 +1352,28 @@ function avanceCause(c, ry) {
   const top = Object.entries(par).filter(([cat]) => bc[cat] > 0).map(([cat, v]) => ({ cat, v, av: v - bc[cat] * k })).sort((x, y) => y.av - x.av)[0];
   if (!top || top.av <= 0) return '';
   const cs = coefMois(top.cat, c.start), sai = cs >= 1.2 ? ` C'est de saison (${B.NOM_SAISON[B.moisNum(c.start)] || 'la saison'}) : d'habitude, ce poste monte ce mois-ci.` : '';
-  return `Surtout ${posteLbl(top.cat).toLowerCase()} : ${eu(top.v, true)} sur ${eu(bc[top.cat], true)} pour le mois.${sai}${sai ? '' : top.cat === 'courses' ? ' Si c\'était un gros plein, il vous couvre pour plusieurs jours.' : ' Levez le pied sur ce poste.'}`;
+  // Un poste vital (santé, enfants) ne se rogne pas : on indique plutôt où compenser, parmi les postes plaisir qui ont encore de la marge.
+  const marge = Object.keys(bc).filter(k => envDe(k) === 'plaisir' && bc[k] - (par[k] || 0) > 0).map(k => ({ k, r: bc[k] - (par[k] || 0) })).sort((x, y) => y.r - x.r)[0];
+  const comp = marge ? ` Si besoin, compensez plutôt sur ${posteLbl(marge.k).toLowerCase()} (encore ${eu(marge.r, true)}).` : '';
+  return `Surtout ${posteLbl(top.cat).toLowerCase()} : ${eu(top.v, true)} sur ${eu(bc[top.cat], true)} pour le mois.${sai || conseilPoste(top.cat, c, comp)}`;
+}
+// Un conseil qui colle au poste : ce qu'on peut faire concrètement, ou rien si le poste ne se discute pas.
+function conseilPoste(cat, c, comp) {
+  const suiv = nomMois(B.moisSuivant(c.start));
+  const T = {
+    sante: ` Ce poste ne se rogne pas : vos soins passent avant. Notez les remboursements de la Sécurité sociale et de la mutuelle quand ils arrivent, ils le feront redescendre.${comp} Si c'est souvent le cas, relevez votre budget santé dans Mon plan.`,
+    enfants: ` Les besoins des enfants ne se reportent pas toujours. Si c'est un achat ponctuel (vêtements, activité, matériel), c'est normal.${comp}`,
+    courses: ` Si c'était un gros plein, il vous couvre pour plusieurs jours : cuisinez ce qui est déjà dans les placards avant de racheter.`,
+    midi: ` Un repas apporté de temps en temps suffit souvent à le recaler, et vos titres-restaurant aussi s'il vous en reste.`,
+    transport: ` Un plein fait tôt tient souvent jusqu'à la fin du mois. Sinon, regroupez vos trajets.${comp}`,
+    sorties: ` Un ou deux repas à la maison d'ici la fin du mois suffisent souvent à revenir dans le rythme.`,
+    loisirs: ` Les sorties gratuites (balade, médiathèque, jeux à la maison) peuvent prendre le relais d'ici la fin du mois.`,
+    shopping: ` Ce qui n'est pas urgent peut attendre ${suiv} : notez-le, et achetez-le alors si l'envie est toujours là.`,
+    beaute: ` Un rendez-vous peut souvent glisser de quelques jours, sur ${suiv}.`,
+    cadeaux: ` Fixez un montant par cadeau avant d'acheter les suivants.`,
+    divers: ` Regardez ce qui est rangé dans Divers : une partie appartient peut-être à un autre poste.`
+  };
+  return T[cat] || ` Levez le pied sur ce poste d'ici la fin du mois.${comp}`;
 }
 // Le visage de Pépite ne dit qu'une chose : où en sont les dépenses par rapport au trait. Le texte, lui, peut parler
 // d'autre chose (série, priorité, bienvenue). Seule exception : rien de noté depuis 3 jours, le trait ne veut alors rien dire.
