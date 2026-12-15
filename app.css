@@ -381,3 +381,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .aboutic img{width:40px;height:40px;border-radius:50%;object-fit:cover;display:block;margin-right:10px}.item .aboutic{flex:none}
 .ajl{border-bottom:1px dashed var(--line);padding:8px 0}.ajl p{margin:0 0 6px}.ajl small{display:block;color:var(--soft);font-size:13px}.ajl .pills{margin:0}
 .cptl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin:8px 0;padding-bottom:8px;border-bottom:1px dashed var(--line)}.cptl .btn{flex:none}.cptl>span:first-child{flex:1 1 100%;min-width:0}.cptl .amt{margin-left:auto}.cptl small{display:block;color:var(--soft)}.cptl .amt{flex:none;width:7.5em}
+.chd{margin:8px 0 0 32px;font-size:13px;color:var(--soft)}
