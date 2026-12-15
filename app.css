@@ -356,7 +356,7 @@ details.card summary{font-weight:700;cursor:pointer}
 .pills.col{flex-direction:column;align-items:stretch}.pills.col .pill{text-align:left;white-space:normal}
 .pl.total.manque{align-items:center;gap:10px}.pl.total.manque b{color:var(--red,#d64545)}.pl.total.manque .btn{flex:none}.pl.obj.manque small{color:var(--red,#d64545)}
 .cdjb .lbl.cn{display:block;margin-top:6px;font-size:13px;line-height:1.35;color:var(--ink);background:light-dark(#fff6e0,#2c2840);border-radius:10px;padding:6px 8px;text-align:left}
-.card.charge .opt-c{display:block;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff);font:inherit;color:var(--ink);cursor:pointer}.card.charge .opt-c b{display:block}.card.charge .opt-c small{display:block;color:var(--soft);margin-top:2px}.card.charge .opt-c .tag{font-size:11px;vertical-align:middle}
+.opt-c{display:block;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff);font:inherit;color:var(--ink);cursor:pointer}.opt-c b{display:block}.opt-c small{display:block;color:var(--soft);margin-top:2px}.opt-c .tag{font-size:11px;vertical-align:middle}
 .aj{background:light-dark(#fff6e0,#2c2840);border-radius:10px;padding:6px 8px;margin:0 0 6px}
 .sfmini{display:flex;align-items:center;gap:8px;margin:2px auto 8px;padding:6px 10px;border-radius:999px;border:0;background:light-dark(#fff,#2a2745);font:inherit;font-size:13px;color:var(--soft);cursor:pointer}.sfmini .dots{display:inline-flex;gap:3px}.sfmini .dots i{width:9px;height:9px;border-radius:50%;background:var(--grow)}.sfmini .dots i.orange{background:#F5A623}.sfmini .dots i.rouge{background:var(--red,#d64545)}.sfmini svg{width:14px;height:14px}
 .link.more{display:block;margin:0 auto 12px}
@@ -380,3 +380,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .about blockquote{margin:14px 0;padding:12px 14px;border-left:4px solid var(--gold,#f2b630);background:var(--glass);border-radius:0 14px 14px 0;font:600 18px/1.4 Fredoka,sans-serif}.about .note{font-size:13px;color:var(--soft)}
 .aboutic img{width:40px;height:40px;border-radius:50%;object-fit:cover;display:block;margin-right:10px}.item .aboutic{flex:none}
 .ajl{border-bottom:1px dashed var(--line);padding:8px 0}.ajl p{margin:0 0 6px}.ajl small{display:block;color:var(--soft);font-size:13px}.ajl .pills{margin:0}
+.cptl{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}.cptl>span:first-child{flex:1;min-width:0}.cptl small{display:block;color:var(--soft)}.cptl .amt{flex:none;width:7.5em}

@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.46.0';
+const VERSION = 'v2.46.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1080,35 +1080,37 @@ ${v.colle ? '<p class="small">✓ Ça colle : vos notes reflètent bien votre co
    sortir ce mois-ci (Pépite l'a déjà retiré), moins les rentrées du mois pas encore arrivées. Un revenu versé à partir du 20
    finance le mois suivant : déjà arrivé, il est sur le compte en plus. Les avances en cours sont sorties du compte. */
 const CPT_TOL = c => Math.max(3000, Math.round((c.budget || 0) * 0.02));
-function attenduCompte() {
+// reste : pour chaque prélèvement à venir, ce qui doit encore partir (s'il est passé plus tôt ou en partie, on le corrige).
+function attenduCompte(reste = {}) {
   const t = today(), m = curMois(), c = calc(), dem = B.addDays(t, 1);
   let p = 0, e = 0, rIn = 0, rNext = 0; const pl = [];
   for (const r of RECS) {
     if (r.actif === false) continue;
-    if (r.sens === 'sortie' && !B.estEpargne(r)) { const n = B.occurrences(r, dem, m.next).length; if (n) { p += n * r.montant; pl.push(r.libelle); } }
+    if (r.sens === 'sortie' && !B.estEpargne(r)) { const n = B.occurrences(r, dem, m.next).length; if (n) { const plein = n * r.montant, v = reste[r.id] != null ? Math.max(0, Math.min(plein, reste[r.id])) : plein; p += v; pl.push({ id: r.id, l: r.libelle, plein, v }); } }
     if (r.sens === 'entree') for (const d of B.occurrences(r, m.start, m.next)) { if (Number(d.slice(8)) >= 20) { if (d <= t) rNext += r.montant; } else if (d > t) rIn += r.montant; }
   }
   for (const r of lignesEp()) { if (!epActif(r, m.start)) continue; for (const d of B.occurrences(r, m.start, m.next)) if (isAuto(r) ? d > t : !OPS.some(o => o.recurrenceId === r.id && o.occ === d)) e += r.montant; }
   const av = avOuvertes().reduce((x, o) => x + avReste(o), 0);
   return { att: c.reste + p + e - rIn + rNext - av, reste: c.reste, p, pl, e, rIn, rNext, av, tol: CPT_TOL(c) };
 }
+const cptReste = () => Object.fromEntries(Object.entries(sheet.ra || {}).map(([id, v]) => [id, parseEuro(v) ?? 0]));
 function cptSheet() {
-  const A = sheet.res, k = B.debutMois(today()), rp = (F.reports || {})[k] || 0;
+  const A = sheet.res ? { ...attenduCompte(cptReste()), s: sheet.res.s } : null, k = B.debutMois(today()), rp = (F.reports || {})[k] || 0;
   const form = `<p class="soft small">Le solde actuel de votre compte courant, tel que l'affiche votre banque (pas le « solde à venir »).</p><label>Solde aujourd'hui<span class="amt"><input inputmode="decimal" data-f="sheet.m" value="${esc(sheet.m || '')}" placeholder="1 250"><b>€</b></span></label><div class="pills"><button class="pill" data-act="soldeneg" aria-pressed="${!!sheet.neg}">À découvert (solde négatif)</button></div>${sheet.err ? `<p class="err">${sheet.err}</p>` : ''}<button class="btn full" data-act="cptgo">Comparer</button>`;
   if (!A) return simpleSheet('Comparer avec mon compte', `<p class="small">Pépite calcule ce que votre compte devrait afficher aujourd'hui d'après votre plan, et vous dit s'il y a un écart.</p>${form}${rp ? `<p class="soft small">Ce mois-ci, ${eu(rp, true)} d'écart sont déjà retirés de votre quotidien. <button class="link" data-act="cptundo">Annuler ce report</button></p>` : ''}`);
   const sg = x => `${x >= 0 ? '+' : '−'}${eu(Math.abs(x), true)}`, z = A.s - A.att, ok = Math.abs(z) <= A.tol;
   const li = (l, v, small = '') => v ? `<div><dt>${l}${small ? `<small>${small}</small>` : ''}</dt><dd>${sg(v)}</dd></div>` : '';
-  const pl = A.pl.slice(0, 3).map(esc).join(', ') + (A.pl.length > 3 ? '…' : '');
-  const dl = `<dl class="calc"><div><dt>Il vous reste pour le quotidien</dt><dd>${money(A.reste, '', true)}</dd></div>${li('Encore à prélever ce mois-ci', A.p, pl)}${li('Épargne pas encore virée', A.e)}${li('Rentrées du mois pas encore arrivées', -A.rIn)}${li('Revenus déjà arrivés pour le mois prochain', A.rNext)}${li('Avances en attente de remboursement', -A.av)}<div><dt><b>Votre compte devrait afficher</b></dt><dd><b>${money(A.att, '', true)}</b></dd></div><div><dt>Il affiche</dt><dd>${money(A.s, '', true)}</dd></div><div><dt><b>Écart</b></dt><dd><b>${sg(z)}</b></dd></div></dl>`;
+  const dl = `<dl class="calc"><div><dt>Il vous reste pour le quotidien</dt><dd>${money(A.reste, '', true)}</dd></div>${li('Encore à prélever ce mois-ci', A.p, 'détail ci-dessous')}${li('Épargne pas encore virée', A.e)}${li('Rentrées du mois pas encore arrivées', -A.rIn)}${li('Revenus déjà arrivés pour le mois prochain', A.rNext)}${li('Avances en attente de remboursement', -A.av)}<div><dt><b>Votre compte devrait afficher</b></dt><dd><b>${money(A.att, '', true)}</b></dd></div><div><dt>Il affiche</dt><dd>${money(A.s, '', true)}</dd></div><div><dt><b>Écart</b></dt><dd><b>${sg(z)}</b></dd></div></dl>`;
   let v;
   if (ok) v = `<p class="small">✓ Ça colle, à ${eu(Math.abs(z), true)} près : votre compte suit votre plan.</p>`;
   else if (z > 0) v = `<p class="small"><b>Votre compte a ${eu(z, true)} de plus que prévu.</b> Le plus souvent : un paiement par carte noté mais pas encore passé, une épargne cochée mais pas encore virée, ou une dépense notée en double. Rien à corriger dans l'urgence.</p>`;
   else {
     const d = -z, prec = epargne();
     v = `<p class="small"><b>Votre compte a ${eu(d, true)} de moins que prévu.</b> Les causes habituelles : une dépense pas notée, un prélèvement plus élevé que dans votre plan, une dépense payée « avec la précaution » sans virement depuis le livret, ou, au démarrage, un retard d'avant votre suivi. Si votre quotidien ne le sait pas, vous dépenserez de l'argent qui n'est plus là.</p>
-${prec >= d ? `<button class="opt-c" data-act="cptfix" data-v="precaution"><b>Le combler avec ma précaution</b><small>Virez ${eu(d, true)} de votre livret vers votre compte. Votre quotidien ne bouge pas.</small></button>` : ''}<button class="opt-c" data-act="cptfix" data-v="report"><b>Le retirer de mon quotidien ${deMois(k)}</b><small>${A.reste - d >= 0 ? `Il vous restera ${eu(A.reste - d, true)} jusqu'au ${B.diffDays(k, B.moisSuivant(k))}.` : `Votre quotidien passera à −${eu(d - A.reste, true)} : mieux vaut le combler avec votre précaution.`}</small></button><button class="opt-c" data-act="close"><b>Je cherche d'abord</b><small>Pépite vous le rappellera sur l'accueil.</small></button>`;
+${prec >= d ? `<button class="opt-c" data-act="cptfix" data-v="precaution"><b>Le combler avec ma précaution</b><small>Virez ${eu(d, true)} de votre livret vers votre compte. Votre quotidien ne bouge pas.</small></button>` : ''}<button class="opt-c" data-act="cptfix" data-v="report"><b>Le retirer de mon quotidien ${deMois(k)}</b><small>${A.reste - d >= 0 ? `Il vous restera ${eu(A.reste - d, true)} jusqu'au ${B.diffDays(k, B.moisSuivant(k))}.` : `Votre quotidien passera à −${eu(d - A.reste, true)} : mieux vaut le combler avec votre précaution.`}</small></button><button class="opt-c" data-act="cptwait"><b>Je cherche d'abord</b><small>Pépite vous le rappellera sur l'accueil.</small></button>`;
   }
-  return simpleSheet('Comparer avec mon compte', `${dl}${v}<p class="soft small">Les paiements par carte des derniers jours peuvent ne pas être encore passés. <button class="link" data-act="cptre">Refaire avec un autre solde</button></p>`);
+  const plH = A.pl.length ? `<h4>Encore à prélever ce mois-ci</h4><p class="soft small">D'après votre plan. Un prélèvement déjà passé, en tout ou en partie ? Corrigez ce qui reste à partir.</p>${A.pl.map(x => `<label class="cptl"><span>${esc(x.l)}<small>prévu : ${eu(x.plein, true)}</small></span><span class="amt"><input inputmode="decimal" data-f="sheet.ra.${x.id}" value="${esc(sheet.ra?.[x.id] ?? inEuro(x.plein))}" aria-label="Reste à prélever"><b>€</b></span></label>`).join('')}` : '';
+  return simpleSheet('Comparer avec mon compte', `${dl}${plH}${v}<p class="soft small">Les paiements par carte des derniers jours peuvent ne pas être encore passés. <button class="link" data-act="cptre">Refaire avec un autre solde</button></p>`);
 }
 // Sur l'accueil : l'écart trouvé et pas encore réglé, ou une invitation à comparer (au démarrage, puis chaque mois).
 function cptCard() {
@@ -2129,17 +2131,19 @@ const ACT = {
   installhow: () => { sheet = { t: 'installhow' }; },
   solde: el => { const v = solde(el.dataset.d); sheet = { t: 'solde', d: el.dataset.d, m: v != null ? inEuro(Math.abs(v)) : '', neg: v < 0 }; },
   soldeneg: () => { sheet.neg = !sheet.neg; },
-  cpt: () => { sheet = { t: 'cpt', m: '' }; },
-  cptre: () => { sheet = { t: 'cpt', m: inEuro(Math.abs(sheet.res?.s || 0)), neg: (sheet.res?.s || 0) < 0 }; },
+  cpt: () => { sheet = { t: 'cpt', m: '', ra: {} }; },
+  cptre: () => { sheet = { t: 'cpt', m: inEuro(Math.abs(sheet.res?.s || 0)), neg: (sheet.res?.s || 0) < 0, ra: sheet.ra || {} }; },
   cptlater: () => { ls.set('pb-cpt-later', B.debutMois(today())); },
-  cptvoir: () => { const V = F.verif; sheet = { t: 'cpt', res: { ...attenduCompte(), s: V.s } }; },
+  cptvoir: () => { const V = F.verif; sheet = { t: 'cpt', res: { s: V.s }, ra: {} }; },
   cptgo: async () => {
     const v = parseEuro(sheet.m); if (v == null || sheet.m === '') { sheet.err = 'Indiquez un montant.'; return; }
     const s = sheet.neg ? -v : v, A = attenduCompte(); sheet.res = { ...A, s }; sheet.err = '';
     await updateDoc(fRef(), { verif: { d: today(), s, att: A.att, tol: A.tol } });
   },
+  cptwait: async () => { const A = attenduCompte(cptReste()); await updateDoc(fRef(), { verif: { d: today(), s: sheet.res.s, att: A.att, tol: A.tol } }); sheet = null; },
   cptfix: async el => {
-    const A = sheet.res, d = A.att - A.s, k = B.debutMois(today()); if (!(d > 0)) return;
+    const A = { ...attenduCompte(cptReste()), s: sheet.res.s }, d = A.att - A.s, k = B.debutMois(today()); if (!(d > 0)) return;
+    await updateDoc(fRef(), { verif: { d: today(), s: A.s, att: A.att, tol: A.tol } });
     if (el.dataset.v === 'precaution') { await updateDoc(fRef(), { epargne: increment(-d), 'verif.regle': 'precaution' }); sheet = null; flash(`${eu(d)} pris sur votre précaution`, `Virez-les de votre livret vers votre compte. Votre quotidien ne bouge pas.`); }
     else { await updateDoc(fRef(), { [`reports.${k}`]: increment(d), 'verif.regle': 'report' }); sheet = null; flash(`${eu(d)} retirés de votre quotidien`, A.reste - d >= 0 ? `Il vous reste ${eu(A.reste - d)} ce mois-ci : c'est ce que votre compte peut vraiment supporter.` : `Votre quotidien est à −${eu(d - A.reste)} : il faudra le rattraper d'ici la fin du mois.`); }
   },
@@ -2412,7 +2416,7 @@ function update(el, commit) {
   if (root === 'quot') { sheet.q[rest[0]] = v; if (commit) render(); return; }
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
   if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }
-  if (root === 'sheet') { sheet[rest[0]] = v; if (live) render(); return; }
+  if (root === 'sheet') { if (rest.length > 1) { setPath(sheet, rest.join('.'), v); if (live || commit) render(); return; } sheet[rest[0]] = v; if (live) render(); return; }
   if (root === 'objd' && objD) { objD.v[rest[0]] = v; if (commit) render(); return; }
   if (root === 'q') { filt.q = v; render(); return; }
   form[f] = v;
