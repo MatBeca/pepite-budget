@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.47.0';
+const VERSION = 'v2.47.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -314,7 +314,7 @@ function chCard() {
 async function chPayer(P, c, d, manque, src) {
   const date = d <= today() ? d : today(), base = { sens: 'sortie', categorie: c.cat || 'divers', date, note: c.l, chg: c.id, occ: d, auteur: user.uid, creeLe: Date.now(), via: 'echeance' }, a = c.m - manque;
   if (a > 0) { await addDoc(col('operations'), { ...base, montant: a, provision: P.id }); await updateDoc(fRef(), { [`provisions.${P.id}`]: increment(-a) }); }
-  if (manque > 0) { const pr = src === 'precaution' ? 'precaution' : null; await addDoc(col('operations'), { ...base, montant: manque, provision: pr }); if (pr) await updateDoc(fRef(), { epargne: increment(-manque) }); }
+  if (manque > 0) { const pr = src === 'precaution' ? 'precaution' : null; await addDoc(col('operations'), { ...base, montant: manque, provision: pr, ...(pr ? { provT: Date.now() } : { quot: true }) }); if (pr) await updateDoc(fRef(), { epargne: increment(-manque) }); }
   sheet = null;
   flash(`${c.l} · ${eu(c.m)}`, manque > 0 ? `${a > 0 ? `${eu(a)} payés par votre provision, ` : ''}${eu(manque)} ${src === 'precaution' ? 'pris sur votre épargne de précaution : virez-les de votre livret vers votre compte' : 'sur votre quotidien'}.` : 'Payée par votre provision : votre quotidien n\'en porte rien.');
 }
@@ -1320,7 +1320,7 @@ function avanceCause(c, ry) {
   if (!dep.length) return '';
   const nom = o => o.note ? `« ${esc(o.note)} »` : `${(B.CATS[o.categorie] || B.CATS.divers).label.toLowerCase()}`;
   // 0. Des charges trimestrielles payées sur le quotidien, faute de provision remplie : ce n'est pas un dérapage, on le dit.
-  const chq = dep.filter(o => o.chg && !o.quot), C = chq.reduce((t, o) => t + o.montant, 0);
+  const chq = dep.filter(o => o.chg && !o.quot && o.via !== 'echeance'), C = chq.reduce((t, o) => t + o.montant, 0);
   if (chq.length && C >= ry.ecart * 0.5) {
     const pre = (F.epargne || 0) >= C, pl = chq.length > 1;
     const ids = chq.map(o => o.id).join(',');
