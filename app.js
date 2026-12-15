@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.47.1';
+const VERSION = 'v2.47.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -740,11 +740,11 @@ const epFige = o => !!(o && F.epargneT && (o.creeLe || 0) < F.epargneT);
 // Une dépense passée sur la précaution après la déclaration du solde (provT) a bien été déduite : on peut la rendre.
 const precFige = o => epFige(o) && !o.provT;
 // Reprises sur la précaution d'un mois, pas encore virées du livret vers le compte.
-const precAVirer = m => OPS.filter(o => o.provision === 'precaution' && o.sens === 'sortie' && o.date >= m.start && o.date < m.next && o.date >= debutSuivi() && !o.precVir);
+const precAVirer = m => OPS.filter(o => o.provision === 'precaution' && o.provT && o.sens === 'sortie' && o.date >= m.start && o.date < m.next && o.date >= debutSuivi() && !o.precVir);
 // Rendre à la précaution des dépenses qu'on lui avait fait payer : elles reviennent sur le quotidien, et on ne le redemande plus.
 async function precRendre(L) {
   let t = 0;
-  for (const o of L) { if (o.provT || o.chg || !epFige(o)) t += o.montant; await updateDoc(doc(col('operations'), o.id), { provision: null, provT: deleteField(), precVir: deleteField(), quot: true }); }
+  for (const o of L) { const rend = !!(o.provT || o.chg || !epFige(o)); if (rend) t += o.montant; await updateDoc(doc(col('operations'), o.id), { provision: null, provT: deleteField(), precVir: deleteField(), quot: true, ...(rend ? {} : { precGele: true }) }); }
   if (t) await updateDoc(fRef(), { epargne: increment(t) });
   return t;
 }
@@ -825,8 +825,9 @@ async function savePad(cat) {
     if (padS.editId) {
       const old = OPS.find(o => o.id === padS.editId);
       await updateDoc(doc(col('operations'), padS.editId), data);
-      { const fg = old?.provision === 'precaution' && precFige(old), net = {}; if (old?.provision && !fg) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov && !(fg && prov === 'precaution')) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k)).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up);
-        if (prov === 'precaution' && old?.provision !== 'precaution') await updateDoc(doc(col('operations'), padS.editId), { provT: Date.now() });
+      { const fg = (old?.provision === 'precaution' && precFige(old)) || (old?.precGele && prov === 'precaution'), net = {}; if (old?.provision && !fg) net[old.provision] = (net[old.provision] || 0) + old.montant; if (prov && !(fg && prov === 'precaution')) net[prov] = (net[prov] || 0) - m; const up = Object.fromEntries(Object.entries(net).filter(([k, v]) => v && stocke(k)).map(([k, v]) => [fondsPath(k), increment(v)])); if (Object.keys(up).length) await updateDoc(fRef(), up);
+        if (prov === 'precaution' && old?.precGele) await updateDoc(doc(col('operations'), padS.editId), { precGele: deleteField(), quot: deleteField() });
+        else if (prov === 'precaution' && old?.provision !== 'precaution') await updateDoc(doc(col('operations'), padS.editId), { provT: Date.now() });
         else if (prov !== 'precaution' && old?.provision === 'precaution') await updateDoc(doc(col('operations'), padS.editId), { provT: deleteField(), precVir: deleteField() }); }
       if (epFige(old)) { /* solde déclaré après coup : on n'y touche pas */ }
       else if (old && old.sens === 'epargne' && sens !== 'epargne') updateDoc(fRef(), { epargne: increment(-old.montant) });
@@ -844,7 +845,7 @@ async function savePad(cat) {
       sheet = null;
       flash(`${lbl} · ${eu(m)}`, t ? `Dont ${eu(t)} en titres-restaurant${t === ticketsPlaf() || ticketsSolde() > t ? ` (plafond de ${eu(ticketsPlaf(), true)} par jour)` : ''} et ${eu(m - t)} sur votre quotidien.` : ticketsSolde() > 0 ? `Plafond de ${eu(ticketsPlaf(), true)} par jour atteint : la dépense est comptée sur votre quotidien.` : 'Plus de titres-restaurant disponibles : la dépense est comptée sur votre quotidien.');
     } else {
-      const ref = await addDoc(col('operations'), { ...data, auteur: user.uid, creeLe: Date.now(), via: padS.via });
+      const ref = await addDoc(col('operations'), { ...data, auteur: user.uid, creeLe: Date.now(), via: padS.via, ...(prov === 'precaution' ? { provT: Date.now() } : {}) });
       if (sens === 'epargne') updateDoc(fRef(), { epargne: increment(m) });
       if (stocke(prov)) updateDoc(fRef(), { [fondsPath(prov)]: increment(-m) });
       usage('saisies', padS.via === 'raccourci' ? { raccourci: increment(1) } : {});
@@ -1351,6 +1352,9 @@ function heroState(c) {
   const mois = nomMois(c.start), debutJ = B.parse(debutSuivi()).getDate();
   if (c.budget + c.entrees <= 0) return { e: 'etonnee', p: 'mouth', btn: 'plan', txt: `Votre plan ne laisse rien pour le quotidien : ce qui part tout seul et ce que vous mettez de côté dépassent ce qui rentre. Rééquilibrez-le dans Mon plan.` };
   const libre = B.revenusMensuels(RECS) - prelMois() - VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0) - epPlan();
+  // Des charges trimestrielles réglées sur le quotidien (provision pas encore remplie) expliquent le rouge : on le dit d'abord.
+  const chQ = OPS.filter(o => o.chg && o.sens === 'sortie' && !o.provision && B.estNotee(o) && o.date >= c.start && o.date < c.next && o.date >= debutSuivi()).reduce((x, o) => x + o.montant, 0);
+  if (c.reste < 0 && chQ >= -c.reste * 0.5) return { e: 'etonnee', p: 'mouth', txt: `Votre quotidien ${deMois(c.start)} porte ${eu(chQ, true)} de charges trimestrielles, payées avant que votre provision soit remplie : c'est ce qui le fait passer sous zéro. Sans elles, il vous resterait ${eu(c.reste + chQ, true)}. Ensuite, c'est votre provision qui les paiera.${libre < 0 ? ` Par ailleurs, votre plan met de côté ${eu(-libre, true)} de plus par mois que ce qui reste après votre quotidien : revoyez un montant dans Mon plan.` : ''}`, ...(libre < 0 ? { btn: 'plan' } : {}) };
   if (c.reste < 0 && libre < 0) return { e: 'etonnee', p: 'mouth', btn: 'plan', txt: `Votre plan met de côté ${eu(-libre, true)} de plus par mois que ce qui reste après votre quotidien. Du coup, il reste peu pour vos dépenses. Revoyez un montant dans Mon plan.` };
   if (c.reste < 0) return { e: 'inquiete', p: 'bite', txt: `Vous avez dépensé ${eu(-c.reste, true)} de plus que votre quotidien prévu pour ${mois} (${eu(c.budget + c.entrees, true)}). On lève le pied jusqu'à la fin du mois ?` };
   if (c.part < 1 && B.diffDays(debutSuivi(), today()) < 14) return { e: 'clin-doeil', p: 'point', txt: `Bienvenue ! ${cap(mois)} était déjà entamé : votre quotidien est compté à partir du ${debutJ}, soit ${eu(c.budget, true)} pour ${Math.round(c.part * B.diffDays(c.start, c.next))} jours.` };
