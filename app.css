@@ -380,4 +380,4 @@ details.card summary{font-weight:700;cursor:pointer}
 .about blockquote{margin:14px 0;padding:12px 14px;border-left:4px solid var(--gold,#f2b630);background:var(--glass);border-radius:0 14px 14px 0;font:600 18px/1.4 Fredoka,sans-serif}.about .note{font-size:13px;color:var(--soft)}
 .aboutic img{width:40px;height:40px;border-radius:50%;object-fit:cover;display:block;margin-right:10px}.item .aboutic{flex:none}
 .ajl{border-bottom:1px dashed var(--line);padding:8px 0}.ajl p{margin:0 0 6px}.ajl small{display:block;color:var(--soft);font-size:13px}.ajl .pills{margin:0}
-.cptl{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}.cptl>span:first-child{flex:1;min-width:0}.cptl small{display:block;color:var(--soft)}.cptl .amt{flex:none;width:7.5em}
+.cptl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin:8px 0;padding-bottom:8px;border-bottom:1px dashed var(--line)}.cptl .btn{flex:none}.cptl>span:first-child{flex:1 1 100%;min-width:0}.cptl .amt{margin-left:auto}.cptl small{display:block;color:var(--soft)}.cptl .amt{flex:none;width:7.5em}
