@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.46.3';
+const VERSION = 'v2.46.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -307,12 +307,19 @@ async function chPayer(P, c, d, manque, src) {
   flash(`${c.l} · ${eu(c.m)}`, manque > 0 ? `${a > 0 ? `${eu(a)} payés par votre provision, ` : ''}${eu(manque)} ${src === 'precaution' ? 'pris sur votre épargne de précaution : virez-les de votre livret vers votre compte' : 'sur votre quotidien'}.` : 'Payée par votre provision : votre quotidien n\'en porte rien.');
 }
 // Paiements d'une charge déjà notés avant qu'elle soit dans la provision (même nom, prélèvement supprimé) : rattachés à elle.
-async function rattacher(ch) {
+// Idem pour les paiements d'une provision pour charges supprimée puis recréée : on les retrouve par le nom de la charge.
+async function rattacher(ch, rid) {
   const lim = B.addDays(today(), -120), nom = x => (x || '').trim().toLowerCase();
+  const ids = new Set([...ch.map(c => c.id), ...RECS.flatMap(r => (r.charges || []).map(c => c.id))]);
   for (const o of OPS) {
-    if (!o.recurrenceId || o.chg || o.sens !== 'sortie' || o.date < lim || RECS.some(r => r.id === o.recurrenceId)) continue;
+    if (o.sens !== 'sortie' || o.date < lim) continue;
+    const orphPrel = o.recurrenceId && !o.chg && !RECS.some(r => r.id === o.recurrenceId), orphChg = o.chg && !ids.has(o.chg);
+    if (!orphPrel && !orphChg) continue;
     const c = ch.find(x => nom(x.l) === nom(o.note)); if (!c) continue;
-    await updateDoc(doc(col('operations'), o.id), { recurrenceId: deleteField(), chg: c.id, occ: occProche(chRec(c), o.occ || o.date) });
+    const up = { chg: c.id, occ: occProche(chRec(c), o.occ || o.date) };
+    if (orphPrel) up.recurrenceId = deleteField();
+    if (rid && o.provision && o.provision !== 'precaution' && o.provision !== 'tickets' && !RECS.some(r => r.id === o.provision)) up.provision = rid;
+    await updateDoc(doc(col('operations'), o.id), up);
   }
 }
 // Dépense d'un poste sans budget, que l'on garde sur le quotidien : en faire un poste du quotidien, ou la laisser rare.
@@ -1464,7 +1471,7 @@ ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, 
 <button class="link" data-act="recnew" data-v="epargne" data-c="livret">+ Ajouter une épargne de précaution</button>
 <h4>Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
 ${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
-<button class="link" data-act="recnew" data-v="epargne" data-c="provision" data-l="Vacances">+ Ajouter une provision</button>${provCh() ? '' : '<button class="link" data-act="chgo">+ Provision pour charges (taxe foncière, copropriété…)</button>'}
+<button class="link" data-act="provnew">+ Ajouter une provision</button>
 ${(() => { const P = RECS.filter(r => B.estEpargne(r) && r.actif === false); return P.length ? `<h4>En pause</h4><p class="soft small">Ces lignes ne comptent plus dans votre plan. Touchez-en une pour la reprendre.</p>${P.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">⏸️</span><span class="opt"><b>${esc(r.libelle)}</b><small>en pause${r.categorie === 'provision' ? ` · cagnotte : ${eu(cagnotte(r.id), true)}` : ''}</small></span><span class="opm">${money(r.montant, '', true)}</span></button>`).join('')}` : ''; })()}
 <button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
 ${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
@@ -2056,6 +2063,7 @@ function sheetView() {
   else if (t === 'avs') h = avSheet();
   else if (t === 'hq') h = horsSheet();
   else if (t === 'cpt') h = cptSheet();
+  else if (t === 'provnew') { const P = provCh(); h = simpleSheet('Une provision, pour quoi ?', `<p class="soft small">Une provision met de côté chaque mois l'argent d'une dépense qui viendra, pour qu'elle ne pèse pas sur un seul mois.</p><button class="opt-c" data-act="chgo"><b>${P ? 'Une charge de plus pour ma provision pour charges' : 'Des charges qui ne tombent pas tous les mois'}</b><small>Taxe foncière, copropriété, assurance à l'année… Pépite calcule le versement à partir de leurs montants et vous prévient quand elles tombent.</small></button><button class="opt-c" data-act="recnew" data-v="epargne" data-c="provision" data-l=""><b>Un projet ou une dépense prévue</b><small>Vacances, Noël, voiture, rentrée scolaire… Vous choisissez le montant à mettre de côté chaque mois.</small></button>`); }
   else if (t === 'cadeau') h = cadeauSheet();
   else if (t === 'tickets') h = simpleSheet('Titres-restaurant', `<p class="small">Indiquez ce que vous recevez chaque mois sur votre carte ou en tickets, part de l'employeur et la vôtre comprises. Votre part est déjà retirée de votre salaire : ne la comptez pas en plus.</p><div class="field"><span>Montant reçu chaque mois</span><div class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? (F.reglages.tickets ? inEuro(F.reglages.tickets) : ''))}" placeholder="180"><b>€</b></div></div><div class="field"><span>Solde actuel de votre carte</span><div class="amt"><input inputmode="decimal" data-f="sheet.s" value="${esc(sheet.s ?? (ticketsOn() ? inEuro(Math.max(0, ticketsSolde())) || '0' : ''))}" placeholder="90"><b>€</b></div></div><p class="soft small">Le montant affiché dans l'appli de votre carte. Ensuite, Pépite ajoute votre crédit chaque 1er du mois et retire ce que vous payez avec. Un écart ? Revenez ici corriger le solde.</p><div class="field"><span>Plafond d'utilisation par jour</span><div class="amt"><input inputmode="decimal" data-f="sheet.j" value="${esc(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500))}"><b>€</b></div></div><p class="soft small">25 € par jour en France pour la plupart des titres. Au-delà, l'appli compte la différence sur votre quotidien, comme le fait le terminal de paiement.</p><p class="soft small">Ensuite, au moment de noter un repas, choisissez « Payé avec : Titres-restaurant ». Il ne compte pas dans votre quotidien : votre budget « Midi » ne couvre plus que ce que vous payez en plus. Ce qui n'est pas dépensé reste disponible le mois suivant.</p>`, `<button class="btn full" data-act="ticketsave">Enregistrer</button>${ticketsOn() ? '<button class="link center" data-act="ticketsoff">Je n\'ai plus de titres-restaurant</button>' : ''}`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
@@ -2268,6 +2276,7 @@ const ACT = {
   recs: el => { sheet = { t: 'recs', f: el?.dataset?.v || sheet?.f || 'sortie' }; arm = null; },
   recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); if (!r) return; sheet = { t: 'rec', back: el.dataset.b || 'recs', r: { ...r, m: inEuro(r.montant), ...(estCh(r) ? { charges: (r.charges || []).map(c => ({ ...c, mE: inEuro(c.m) })) } : {}) } }; if (estCh(r) && !(r.charges || []).length) sheet.r.charges = [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }]; },
   chgo: () => { const P = provCh(); if (P) return ACT.recedit({ dataset: { id: P.id, b: 'plan' } }); sheet = { t: 'rec', back: 'plan', r: { sens: 'sortie', libelle: 'Provision pour charges', m: '', categorie: 'provision', frequence: 'mensuelle', jour: F.reglages.jourPaie || 1, actif: true, auto: false, pourCharges: true, init: F.reglages.pc && F.reglages.pc.init ? inEuro(F.reglages.pc.init) : '', charges: [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }] } }; },
+  provnew: () => { sheet = { t: 'provnew' }; },
   chadd: () => { sheet.r.charges = [...(sheet.r.charges || []), { id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'divers' }]; },
   chdel: el => { sheet.r.charges = (sheet.r.charges || []).filter((_, i) => i !== Number(el.dataset.i)); },
   chnon: async () => { await updateDoc(fRef(), { 'escalier.mc.sans': today() }); sheet = null; flash('Noté', 'Si une charge de ce genre arrive, créez votre provision dans Mon plan.'); },
@@ -2306,7 +2315,7 @@ const ACT = {
     let rid = r.id;
     if (r.id) await updateDoc(doc(col('recurrences'), r.id), { ...data, lisse: deleteField() }); else rid = (await addDoc(col('recurrences'), { ...data, creeLe: Date.now() })).id;
     if (isCh && (!r.id || F.reglages.pc)) await updateDoc(fRef(), { ...(!r.id && parseEuro(r.init) ? { [`provisions.${rid}`]: parseEuro(r.init) } : {}), ...(F.reglages.pc ? { 'reglages.pc': deleteField() } : {}) });
-    if (isCh && ch.length) await rattacher(ch);
+    if (isCh && ch.length) await rattacher(ch, rid);
     const G = aboGlobal();
     if (!r.id && G && data.categorie === 'abonnements' && data.libelle !== G.libelle) {
       const reste = G.montant - Math.round(B.mensuel(data));
