@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.47.2';
+const VERSION = 'v2.47.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -192,7 +192,8 @@ function chEntre(a, b, P = provCh()) {
   if (!P) return [];
   return (P.charges || []).flatMap(c => B.occurrences(chRec(c), a, b).map(d => {
     const o = OPS.filter(x => x.chg === c.id && x.occ === d);
-    return { c, d, o, montant: o.length ? o.reduce((x, y) => x + y.montant, 0) : c.m, paye: o.length > 0, quand: o.length ? o[0].date : d };
+    const deja = (P.deja || []).includes(`${c.id}|${d}`);
+    return { c, d, o, deja, montant: o.length ? o.reduce((x, y) => x + y.montant, 0) : c.m, paye: o.length > 0 || deja, quand: o.length ? o[0].date : d };
   })).sort((x, y) => x.d.localeCompare(y.d));
 }
 // Charges payées à un autre montant que prévu (« modifier » dans À cocher) : la différence revient au quotidien du mois.
@@ -307,8 +308,8 @@ function chCard() {
   const t = today(), L = chEntre(B.debutMois(t), B.addDays(t, 11), P); if (!L.some(x => !x.paye)) return '';
   const dispo = Math.max(0, cagnotte(P.id)), du = L.filter(x => !x.paye).reduce((s, x) => s + x.montant, 0);
   const rows = L.map(x => { const C = B.CATS[x.c.cat] || B.CATS.divers, autre = B.debutMois(x.d) !== B.debutMois(t) ? ` ${nomMois(B.debutMois(x.d))}` : '';
-    return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${esc(x.c.l)}</b><small>${x.paye ? `payée le ${jo(x.quand)} · ${eu(x.montant, true)}` : `${x.d < t ? 'prévue le' : 'le'} ${jo(x.d)}${autre} · ${eu(x.montant, true)}`}</small></span>${x.paye ? `<button class="btn ghost sm" data-act="editop" data-id="${x.o[0].id}">Modifier</button>` : `<button class="btn sm" data-act="chpaye" data-c="${x.c.id}" data-d="${x.d}">Payée</button>`}</div>`; }).join('');
-  return `<section class="card"><h3>🧾 Charges à payer avec votre provision</h3><p class="soft small">Validez chacune quand elle passe sur votre compte, même avant sa date. Montant différent ? Corrigez-le ensuite avec « Modifier ».</p>${rows}<p class="small">Dans votre provision : <b>${eu(dispo, true)}</b>.${du > dispo ? ` Il manque ${eu(du - dispo, true)} : vous choisirez d'où il vient au moment de payer.` : ''}</p></section>`;
+    return `<div class="ppl"><span class="cic">${C.ic}</span><span><b>${esc(x.c.l)}</b><small>${x.deja ? `déjà notée dans vos dépenses · ${eu(x.c.m, true)}` : x.paye ? `payée le ${jo(x.quand)} · ${eu(x.montant, true)}` : `${x.d < t ? 'prévue le' : 'le'} ${jo(x.d)}${autre} · ${eu(x.montant, true)}`}</small></span>${x.deja ? `<button class="btn ghost sm" data-act="chdeja" data-c="${x.c.id}" data-d="${x.d}">Annuler</button>` : x.paye ? `<button class="btn ghost sm" data-act="editop" data-id="${x.o[0].id}">Modifier</button>` : `<span class="row"><button class="btn sm" data-act="chpaye" data-c="${x.c.id}" data-d="${x.d}">Payée</button><button class="btn ghost sm" data-act="chdeja" data-c="${x.c.id}" data-d="${x.d}">Déjà notée</button></span>`}</div>`; }).join('');
+  return `<section class="card"><h3>🧾 Charges à payer avec votre provision</h3><p class="soft small">Validez chacune quand elle passe sur votre compte, même avant sa date. Montant différent ? Corrigez-le ensuite avec « Modifier ». Déjà notée dans vos dépenses, même sous un autre nom ? Touchez « Déjà notée » : elle ne sera pas comptée deux fois.</p>${rows}<p class="small">Dans votre provision : <b>${eu(dispo, true)}</b>.${du > dispo ? ` Il manque ${eu(du - dispo, true)} : vous choisirez d'où il vient au moment de payer.` : ''}</p></section>`;
 }
 // Paiement d'une charge : la provision paie ce qu'elle peut, le manque vient du quotidien ou de la précaution.
 async function chPayer(P, c, d, manque, src) {
@@ -2323,6 +2324,7 @@ const ACT = {
   chdel: el => { const k = 'chdel' + el.dataset.i; if (arm !== k) { arm = k; return flash('Touchez encore pour retirer cette charge'); } arm = null; sheet.r.charges = (sheet.r.charges || []).filter((_, i) => i !== Number(el.dataset.i)); },
   chnon: async () => { await updateDoc(fRef(), { 'escalier.mc.sans': today() }); sheet = null; flash('Noté', 'Si une charge de ce genre arrive, créez votre provision dans Mon plan.'); },
   chvir: async () => { const P = provCh(); if (!P) return; await updateDoc(doc(col('recurrences'), P.id), { manuel: false, vir: today(), virM: P.montant }); flash('Virement noté', 'Pépite ne vous le redemandera plus.'); },
+  chdeja: async el => { const P = provCh(); if (!P) return; const k = `${el.dataset.c}|${el.dataset.d}`, L = P.deja || [], on = L.includes(k); await updateDoc(doc(col('recurrences'), P.id), { deja: on ? L.filter(x => x !== k) : [...L, k] }); flash(on ? 'Annulé' : 'Notée comme déjà payée', on ? '' : 'Pépite ne la comptera pas une deuxième fois.'); },
   chpaye: async el => {
     const P = provCh(), c = ((P && P.charges) || []).find(x => x.id === el.dataset.c), d = el.dataset.d; if (!c) return;
     const manque = Math.max(0, c.m - Math.max(0, cagnotte(P.id)));
