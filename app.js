@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.48.1';
+const VERSION = 'v2.48.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -394,7 +394,9 @@ function epBilan(m) {
   let prevu = 0, fait = 0, aCocher = 0, compte = 0;
   for (const r of lignesEp()) {
     if (!epActif(r, m.start)) continue;
-    if (isAuto(r)) { const v = B.mensuel(r); prevu += v; fait += v; compte += v; continue; }
+    // Automatique : le montant prévu, sauf si un versement a été coché pour ce mois-là (montant réel, par exemple
+    // avant le passage en automatique).
+    if (isAuto(r)) { const D = B.occurrences(r, m.start, m.next), v = D.length ? D.reduce((x, d) => { const o = OPS.find(f => f.recurrenceId === r.id && f.occ === d); return x + (o ? o.montant : r.montant); }, 0) : B.mensuel(r); prevu += B.mensuel(r); fait += v; compte += v; continue; }
     for (const d of B.occurrences(r, m.start, m.next)) {
       prevu += r.montant; const o = OPS.find(f => f.recurrenceId === r.id && f.occ === d);
       if (o) { fait += o.montant; compte += o.montant; } else { aCocher++; compte += r.montant; }
