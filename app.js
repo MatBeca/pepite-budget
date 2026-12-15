@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.47.5';
+const VERSION = 'v2.48.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1498,8 +1498,8 @@ function epSection(reste) {
   const fam = {}; for (const r of L) fam[r.categorie] = (fam[r.categorie] || 0) + B.mensuel(r);
   const pc = v => tot ? Math.round(v / tot * 100) : 0, perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
   const cible = besoin() * (F.reglages.moisCoussin || 3);
-  return `<section class="card ep"><h3>2. Ce que je veux mettre de côté</h3>
-<p class="soft small">Il vous reste <b>${eu(reste, true)}</b> par mois. Décidez ce que vous voulez placer, garder en précaution et provisionner : c'est votre objectif, Pépite vous aide à le tenir.</p>
+  return `<section class="card ep"><h3>2. Ce que je mets de côté chaque mois</h3>
+<p class="soft small">Il vous reste <b>${eu(reste, true)}</b> par mois. Décidez ce que vous placez, gardez en précaution et provisionnez chaque mois : c'est votre objectif, Pépite vous aide à le tenir. Tous les montants de ce bloc sont mensuels.</p>
 ${objLigne()}
 <h4>Mes placements <span class="iv">${money(sum(plac), '', true)}</span></h4>
 ${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, crypto… C\'est vous qui choisissez : l\'appli ne recommande aucun placement.</p>'}
@@ -1508,14 +1508,26 @@ ${epLignes(plac) || '<p class="soft small">Bourse, assurance-vie, immobilier, cr
 ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, pour les imprévus. C\'est par là qu\'on commence.</p>'}
 <button class="link" data-act="recnew" data-v="epargne" data-c="livret">+ Ajouter une épargne de précaution</button>
 <h4>Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
-${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(cagnotte(r.id), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
+${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="provnew">+ Ajouter une provision</button>
 ${(() => { const P = RECS.filter(r => B.estEpargne(r) && r.actif === false); return P.length ? `<h4>En pause</h4><p class="soft small">Ces lignes ne comptent plus dans votre plan. Touchez-en une pour la reprendre.</p>${P.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">⏸️</span><span class="opt"><b>${esc(r.libelle)}</b><small>en pause${r.categorie === 'provision' ? ` · cagnotte : ${eu(cagnotte(r.id), true)}` : ''}</small></span><span class="opm">${money(r.montant, '', true)}</span></button>`).join('')}` : ''; })()}
-<button class="pl sub" data-act="epedit"><span><b>Déjà de côté</b><small>${cible ? `objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'en cas d\'imprévu'}</small></span><span class="iv">${money(epargne(), '', true)}</span>${I.chev}</button>
-${(() => { const t = provTotal(); return t ? `<div class="pl sub"><span><b>Dans mes provisions</b><small>réservé à des dépenses prévues : ${et(RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision' && cagnotte(r.id) > 0).map(r => `${esc(r.libelle)} ${eu(cagnotte(r.id), true)}`))}</small></span><span class="iv">${money(t, '', true)}</span></div>` : ''; })()}
 ${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
 ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
-<div class="row"><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>`;
+<div class="row"><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>
+${stockSection(prov)}`;
+}
+// Bloc 3 : ce que j'ai déjà de côté, et à quoi chaque somme sert. Les placements varient : Pépite ne suit pas leur valeur.
+function stockSection(prov) {
+  const ep = epargne(), cible = besoin() * (F.reglages.moisCoussin || 3), PV = RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision' && (r.actif !== false || cagnotte(r.id) > 0)), pt = provTotal();
+  const pct = cible ? Math.min(100, Math.round(ep / cible * 100)) : 0;
+  return `<section class="card ep"><h3>3. Ce que j'ai déjà de côté</h3>
+<p class="soft small">L'argent déjà mis à l'abri, et à quoi il sert.</p>
+<h4>Pour les imprévus <span class="iv">${money(ep, '', true)}</span></h4>
+<button class="pl sub" data-act="epedit"><span><b>Épargne de précaution</b><small>${cible ? `${pct} % de votre objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'disponible à tout moment'}</small></span><span class="iv">${money(ep, '', true)}</span>${I.chev}</button>
+${cible ? `<div class="pace"><div class="bar"><i style="width:${pct}%"></i></div></div>` : ''}
+<h4>Pour des dépenses prévues <span class="iv">${money(pt, '', true)}</span></h4>
+${PV.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${estCh(r) && (r.charges || []).length ? `paie ${et((r.charges || []).map(c => esc(c.l)))}` : 'provision'}${!cagnotte(r.id) && r.actif !== false && !epActif(r, B.debutMois(today())) ? ` · premier versement ${deMois(epDes(r))}` : ''}</small></span><span class="opm">${money(Math.max(0, cagnotte(r.id)), '', true)}</span></button>`).join('') || '<p class="soft small">Aucune provision pour l\'instant.</p>'}
+<div class="pl total"><span><b>Total de côté</b><small>hors placements, dont la valeur varie et n'est pas suivie ici</small></span><span class="iv">${money(ep + pt, '', true)}</span></div></section>`;
 }
 function famillesSheet() {
   return simpleSheet('Les familles de placement', `<p class="soft">Des repères généraux pour comprendre où va votre argent. Ce n'est pas un conseil : chaque placement a ses propres règles.</p>
@@ -1534,7 +1546,7 @@ ${row('quot', '', 'Ce qui va partir au cours du mois', serre() ? `Votre quotidie
 <div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
 ${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
 ${epSection(reste)}
-<h4>3. Mon diagnostic</h4>
+<h4>4. Mon diagnostic</h4>
 ${diagCard(avisData())}
 </main>${tabbar()}`;
 }
