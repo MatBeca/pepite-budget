@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.48.0';
+const VERSION = 'v2.48.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1358,7 +1358,7 @@ function heroState(c) {
   // Des charges trimestrielles réglées sur le quotidien (provision pas encore remplie) expliquent le rouge : on le dit d'abord.
   const chQ = OPS.filter(o => o.chg && o.sens === 'sortie' && !o.provision && B.estNotee(o) && o.date >= c.start && o.date < c.next && o.date >= debutSuivi()).reduce((x, o) => x + o.montant, 0);
   if (c.reste < 0 && chQ >= -c.reste * 0.5) return { e: 'etonnee', p: 'mouth', txt: `Votre quotidien ${deMois(c.start)} porte ${eu(chQ, true)} de charges trimestrielles, payées avant que votre provision soit remplie : c'est ce qui le fait passer sous zéro. Sans elles, il vous resterait ${eu(c.reste + chQ, true)}. Ensuite, c'est votre provision qui les paiera.${libre < 0 ? ` Par ailleurs, votre plan met de côté ${eu(-libre, true)} de plus par mois que ce qui reste après votre quotidien : revoyez un montant dans Mon plan.` : ''}`, ...(libre < 0 ? { btn: 'plan' } : {}) };
-  if (c.reste < 0 && libre < 0) return { e: 'etonnee', p: 'mouth', btn: 'plan', txt: `Votre plan met de côté ${eu(-libre, true)} de plus par mois que ce qui reste après votre quotidien. Du coup, il reste peu pour vos dépenses. Revoyez un montant dans Mon plan.` };
+  if (c.reste < 0 && libre <= -100) return { e: 'etonnee', p: 'mouth', btn: 'plan', txt: `Votre plan met de côté ${eu(-libre, true)} de plus par mois que ce qui reste après votre quotidien. Du coup, il reste peu pour vos dépenses. Revoyez un montant dans Mon plan.` };
   if (c.reste < 0) return { e: 'inquiete', p: 'bite', txt: `Vous avez dépensé ${eu(-c.reste, true)} de plus que votre quotidien prévu pour ${mois} (${eu(c.budget + c.entrees, true)}). On lève le pied jusqu'à la fin du mois ?` };
   if (c.part < 1 && B.diffDays(debutSuivi(), today()) < 14) return { e: 'clin-doeil', p: 'point', txt: `Bienvenue ! ${cap(mois)} était déjà entamé : votre quotidien est compté à partir du ${debutJ}, soit ${eu(c.budget, true)} pour ${Math.round(c.part * B.diffDays(c.start, c.next))} jours.` };
   if (sansSaisie >= 3) return { e: 'endormie', txt: `Pas de dépense notée depuis ${sansSaisie} jours. Un petit rattrapage ?` };
@@ -1511,7 +1511,7 @@ ${epLignes(prec) || '<p class="soft small">Un livret disponible à tout moment, 
 ${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${estCh(r) ? '🧾' : '🏖️'}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="provnew">+ Ajouter une provision</button>
 ${(() => { const P = RECS.filter(r => B.estEpargne(r) && r.actif === false); return P.length ? `<h4>En pause</h4><p class="soft small">Ces lignes ne comptent plus dans votre plan. Touchez-en une pour la reprendre.</p>${P.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">⏸️</span><span class="opt"><b>${esc(r.libelle)}</b><small>en pause${r.categorie === 'provision' ? ` · cagnotte : ${eu(cagnotte(r.id), true)}` : ''}</small></span><span class="opm">${money(r.montant, '', true)}</span></button>`).join('')}` : ''; })()}
-${libre >= 0 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(libre, '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
+${libre > -100 ? `<div class="pl total"><span><b>Encore libre</b><small>${libre > 0 ? 'Reste sur votre compte : vous pouvez le dépenser, ou le placer.' : 'Tout est réparti.'}</small></span><span class="iv">${money(Math.max(0, libre), '', true)}</span></div>` : `<div class="pl total manque"><span><b>Il manque ${eu(-libre, true)} pour y arriver</b><small>Votre objectif dépasse ce qui reste après votre quotidien : la différence est à trouver dans vos budgets ou vos charges.</small></span><button class="btn gr sm" data-act="go" data-v="objectif">Y arriver</button></div>`}
 ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex:${v};background:${FAMCOL[k]}"></i>`).join('')}</div><p class="soft small">${pc(sum(prec))} % disponible à tout moment sans risque de perte, ${pc(perte)} % avec un risque de perte en capital.</p>` : ''}
 <div class="row"><button class="btn ghost sm" data-act="familles">Les familles de placement</button></div></section>
 ${stockSection(prov)}`;
@@ -1855,7 +1855,8 @@ function objCalc() {
   const quot = VIECATS.reduce((x, k) => x + (bc[k] || 0), 0);
   const b0 = F.reglages.base0 || {}, postes = B.POSTES_BAISSE.filter(cat => bc[cat]).map(cat => ({ cat, base: bc[cat], base0: b0[cat] }));
   const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois(), quot, postes });
-  return { ...r, O, quot, moy, prov: lignesProv().reduce((x, l) => x + B.mensuel(l), 0) };
+  // Moins d'un euro d'écart (des centimes) : l'objectif est tenu.
+  return { ...r, ...(r.ecart < 100 ? { ecart: 0, manque: 0 } : {}), O, quot, moy, prov: lignesProv().reduce((x, l) => x + B.mensuel(l), 0) };
 }
 // Mis de côté un mois donné : lignes d'épargne faites, plus l'épargne notée à la main.
 const misDeCote = m => epBilan(m).fait + OPS.reduce((x, o) => x + (o.sens === 'epargne' && o.date >= m.start && o.date < m.next ? o.montant : 0), 0);
@@ -1864,13 +1865,14 @@ function objLigne() {
   return `<button class="pl sub obj${c.ecart ? ' manque' : ''}" data-act="go" data-v="objectif"><span><b>🎯 Mon objectif : ${eu(c.O, true)} par mois</b><small>${c.ecart ? `Il manque ${eu(c.ecart, true)} par mois : voir comment y arriver` : 'Votre plan le permet : il reste à le tenir'}</small></span>${I.chev}</button>`;
 }
 // Où trouver l'écart : chaque poste du quotidien se baisse librement, jusqu'à zéro. La proposition de Pépite n'est qu'un premier jet.
-let objD = null;
+let objD = null, objT = null;
 function objBrouillon(c) {
   const bc = F.reglages.budgetsCat || {}, b0 = F.reglages.base0 || {}, sig = JSON.stringify(bc) + ':' + c.O;
   if (!objD || objD.sig !== sig) objD = { sig, v: Object.fromEntries(VIECATS.filter(k => bc[k] > 0 || b0[k] > 0).map(k => [k, inEuro(bc[k] || 0) || '0'])) };
   const L = Object.entries(objD.v).map(([k, s]) => { const v = parseEuro(s), base = bc[k] || 0; return { k, base, v: v == null ? base : v, ok: v != null }; });
   const trouve = L.reduce((t, x) => t + x.base - x.v, 0);
-  return { L, trouve, manque: Math.max(0, c.ecart - trouve), change: L.some(x => x.v !== x.base) };
+  const mq = c.ecart - trouve;
+  return { L, trouve, manque: mq < 100 ? 0 : mq, change: L.some(x => x.v !== x.base) };
 }
 function objTrouver(c) {
   const { L, trouve, manque, change } = objBrouillon(c), moy = c.moy || {};
@@ -2493,7 +2495,7 @@ function update(el, commit) {
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
   if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }
   if (root === 'sheet') { if (rest.length > 1) { setPath(sheet, rest.join('.'), v); if (live || commit) render(); return; } sheet[rest[0]] = v; if (live) render(); return; }
-  if (root === 'objd' && objD) { objD.v[rest[0]] = v; if (commit) render(); return; }
+  if (root === 'objd' && objD) { objD.v[rest[0]] = v; clearTimeout(objT); if (commit) render(); else objT = setTimeout(render, 350); return; }
   if (root === 'q') { filt.q = v; render(); return; }
   form[f] = v;
 }
