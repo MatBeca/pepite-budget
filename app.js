@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.48.2';
+const VERSION = 'v2.48.3';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -396,7 +396,8 @@ function epBilan(m) {
     if (!epActif(r, m.start)) continue;
     // Automatique : le montant prévu, sauf si un versement a été coché pour ce mois-là (montant réel, par exemple
     // avant le passage en automatique).
-    if (isAuto(r)) { const D = B.occurrences(r, m.start, m.next), v = D.length ? D.reduce((x, d) => { const o = OPS.find(f => f.recurrenceId === r.id && f.occ === d); return x + (o ? o.montant : r.montant); }, 0) : B.mensuel(r); prevu += B.mensuel(r); fait += v; compte += v; continue; }
+    // Le jour de la ligne a pu changer depuis : on retrouve le versement coché dans le mois, pas seulement à la date exacte.
+    if (isAuto(r)) { const D = B.occurrences(r, m.start, m.next), dans = OPS.filter(f => f.recurrenceId === r.id && (f.occ || f.date) >= m.start && (f.occ || f.date) < m.next).sort((a, b) => b.date.localeCompare(a.date)), pris = new Set(), v = D.length ? D.reduce((x, d) => { const o = dans.find(f => f.occ === d && !pris.has(f)) || (D.length === 1 ? dans.find(f => !pris.has(f)) : null); if (o) pris.add(o); return x + (o ? o.montant : r.montant); }, 0) : B.mensuel(r); prevu += B.mensuel(r); fait += v; compte += v; continue; }
     for (const d of B.occurrences(r, m.start, m.next)) {
       prevu += r.montant; const o = OPS.find(f => f.recurrenceId === r.id && f.occ === d);
       if (o) { fait += o.montant; compte += o.montant; } else { aCocher++; compte += r.montant; }
@@ -1164,7 +1165,9 @@ ${prec >= d ? `<button class="opt-c" data-act="cptfix" data-v="precaution"><b>Le
 }
 // Sur l'accueil : l'écart trouvé et pas encore réglé, ou une invitation à comparer (au démarrage, puis chaque mois).
 function cptCard() {
-  const V = F.verif, k = B.debutMois(today());
+  const V0 = F.verif, k = B.debutMois(today());
+  // Comparaison du jour : recalculée avec les données d'aujourd'hui (une correction du plan se voit tout de suite).
+  const V = V0 && V0.d === today() && !V0.regle ? { ...V0, att: attenduCompte(V0.ra || {}).att } : V0;
   if (V && V.d >= k && !V.regle && V.s - V.att < -V.tol) return `<section class="card pcc"><h3>🏦 Votre compte a ${eu(V.att - V.s, true)} de moins que prévu</h3><p class="small">Constaté le ${dShort(V.d)}${dShort(V.d).endsWith('.') ? '' : '.'} Tant que votre quotidien ne le sait pas, vous risquez de dépenser de l'argent qui n'est plus sur le compte.</p><div class="row"><button class="btn sm" data-act="cptvoir">Voir et régler</button></div></section>`;
   if ((V && V.d >= B.addDays(today(), -30)) || ls.get('pb-cpt-later', '') === k) return '';
   return `<section class="card"><h3>🏦 Votre compte colle-t-il à votre plan ?</h3><p class="small">Tapez le solde de votre compte : Pépite vérifie qu'il correspond à ce qu'il vous reste, et vous alerte s'il manque quelque chose. Utile surtout au démarrage.</p><div class="row"><button class="btn sm" data-act="cpt">Comparer</button><button class="btn ghost sm" data-act="cptlater">Plus tard</button></div></section>`;
@@ -2205,7 +2208,7 @@ const ACT = {
   cpt: () => { sheet = { t: 'cpt', m: '', ra: {} }; },
   cptre: () => { sheet = { t: 'cpt', m: inEuro(Math.abs(sheet.res?.s || 0)), neg: (sheet.res?.s || 0) < 0, ra: sheet.ra || {} }; },
   cptlater: () => { ls.set('pb-cpt-later', B.debutMois(today())); },
-  cptvoir: () => { const V = F.verif; sheet = { t: 'cpt', res: { s: V.s }, ra: {} }; },
+  cptvoir: () => { const V = F.verif; sheet = { t: 'cpt', res: { s: V.s }, ra: Object.fromEntries(Object.entries(V.ra || {}).map(([id, v]) => [id, inEuro(v)])) }; },
   cptgo: async () => {
     const v = parseEuro(sheet.m); if (v == null || sheet.m === '') { sheet.err = 'Indiquez un montant.'; return; }
     const s = sheet.neg ? -v : v, A = attenduCompte(); sheet.res = { ...A, s }; sheet.err = '';
@@ -2213,7 +2216,7 @@ const ACT = {
   },
   cptpas: el => { sheet.ra = { ...(sheet.ra || {}), [el.dataset.id]: inEuro(Number(el.dataset.v)) }; },
   cptvp: () => { sheet.vp = !sheet.vp; },
-  cptwait: async () => { const A = attenduCompte(cptReste()); await updateDoc(fRef(), { verif: { d: today(), s: sheet.res.s, att: A.att, tol: A.tol } }); sheet = null; },
+  cptwait: async () => { const A = attenduCompte(cptReste()); await updateDoc(fRef(), { verif: { d: today(), s: sheet.res.s, att: A.att, tol: A.tol, ra: cptReste() } }); sheet = null; },
   cptfix: async el => {
     const A = { ...attenduCompte(cptReste()), s: sheet.res.s }, d = A.att - A.s, k = B.debutMois(today()); if (!(d > 0)) return;
     await updateDoc(fRef(), { verif: { d: today(), s: A.s, att: A.att, tol: A.tol } });
