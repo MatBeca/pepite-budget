@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.46.7';
+const VERSION = 'v2.46.8';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -278,6 +278,18 @@ function moisCharge(m) {
 const listeMois = ks => { const L = ks.map(k => nomMois(k)); return L.length > 1 ? `${L.slice(0, -1).join(', ')} et ${L.at(-1)}` : L[0] || ''; };
 // Rappels de la provision pour charges : ranger les anciennes charges trimestrielles, dire ce qu'elle paie, programmer le virement.
 // Une fois le virement déclaré en place (au bon montant), plus rien.
+// Une même charge à deux endroits : un prélèvement mensuel de « Ce qui part tout seul » qui ressemble à la provision pour
+// charges (même montant à 2 € près, ou un nom de provision) la ferait compter deux fois.
+function chDoublons() {
+  const P = provCh(); if (!P || P.actif === false) return [];
+  const non = (ls.get('pb-dbl-non', '') || '').split(',');
+  return RECS.filter(r => !non.includes(r.id) && r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r) && !enBloc(r) && (Math.abs(B.mensuel(r) - P.montant) <= 200 || /provision/i.test(r.libelle || '')));
+}
+function chDblCard() {
+  const db = chDoublons();
+  if (db.length) return `<section class="card pcc"><h3>⚠️ Vos charges trimestrielles sont comptées deux fois</h3><p class="small">${et(db.map(r => `« ${esc(r.libelle)} » (${eu(B.mensuel(r), true)} par mois)`))} dans ce qui part tout seul ressemble à votre provision pour charges (${eu(provCh().montant, true)} par mois). Les deux pèsent sur votre plan et sur votre objectif. Les charges qui ne tombent pas tous les mois ne doivent être que dans la provision.</p><div class="row">${db.map(r => `<button class="btn sm" data-act="chdbl" data-id="${r.id}">Retirer « ${esc(r.libelle)} »</button>`).join('')}<button class="btn ghost sm" data-act="chdblno">Ce n'est pas la même chose</button></div></section>`;
+  return '';
+}
 function chRappel() {
   const bl = blocRecs(), pl = bl.length > 1;
   if (bl.length) return `<section class="card pcc"><h3>🧾 Rangez vos charges trimestrielles</h3><p class="small">${et(bl.map(r => `« ${esc(r.libelle)} »`))} ne ${pl ? 'tombent' : 'tombe'} pas tous les mois. Pépite ${pl ? 'les' : 'la'} sort de ce qui part tout seul et ${pl ? 'les' : 'la'} range dans une provision pour charges : ${eu(chMens(bl.map(recCh)), true)} mis de côté chaque mois, qui ${pl ? 'les' : 'la'} paie le moment venu. Votre quotidien ne bouge plus d'un mois à l'autre.</p><div class="row"><button class="btn sm" data-act="chmig">Ranger dans ma provision</button></div></section>`;
@@ -1439,7 +1451,7 @@ ${santeJour(c, ry)}
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(Math.max(0, ry.dep), true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
 ${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}${reportDe(c) ? `<small>dont ${eu(reportDe(c), true)} d'écart avec votre compte</small>` : ''}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +. <button class="link" data-act="cpt">Comparer avec mon compte</button></p>` : ''}
 </section>
-${(() => { const F2 = [pointCard(), cptCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
+${(() => { const F2 = [chDblCard(), pointCard(), cptCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 
 ${avCard()}
 ${quotCard(c)}
@@ -1950,7 +1962,7 @@ ${!isCh && enBloc(r) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier 
 <label class="chk"><input type="checkbox" data-f="rec.auto" ${('auto' in r ? r.auto : isAuto(r)) ? 'checked' : ''}><span>${r.sens === 'entree' ? 'Versé automatiquement sur mon compte' : ep ? 'Versé automatiquement (virement programmé ou prélèvement)' : 'Prélevé automatiquement'} : déjà déduit de votre plan. Décochez si vous le réglez vous-même : il apparaîtra dans « À cocher ».</span></label>
 ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.estPaie" ${r.estPaie ? 'checked' : ''}><span>C'est ma paie principale (sa date sert à savoir quel mois votre épargne finance)</span></label>` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.pause" ${r.actif === false ? 'checked' : ''}><span>En pause</span></label>
-${r.id && r.categorie === 'abonnements' && sheet.back !== 'abos' ? '<p class="small"><button class="link" data-act="abos">Voir et détailler tous mes abonnements</button></p>' : ''}<div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
+${r.id && (RECS.find(x => x.id === r.id) || {}).categorie === 'provision' && !B.estEpargne(r) ? `<p class="small warn">⚠️ Avec cette famille, la ligne quitte vos provisions et passe dans ce qui part tout seul : sa cagnotte et ses charges ne seront plus suivies.</p>` : ''}${r.id && isCh && arm === 'recdel' ? `<p class="small warn">⚠️ Supprimer la provision, c'est retirer ${et((r.charges || []).map(c => `« ${esc(c.l)} »`)) || 'vos charges'} de votre plan : elles ne seront plus prévues nulle part, et votre objectif paraîtra plus facile qu'il ne l'est. Pour arrêter les versements un temps, cochez plutôt « En pause ».</p>` : ''}${r.id && r.categorie === 'abonnements' && sheet.back !== 'abos' ? '<p class="small"><button class="link" data-act="abos">Voir et détailler tous mes abonnements</button></p>' : ''}<div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
 }
 
 
@@ -2279,6 +2291,8 @@ const ACT = {
   recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); if (!r) return; sheet = { t: 'rec', back: el.dataset.b || 'recs', r: { ...r, m: inEuro(r.montant), ...(estCh(r) ? { charges: (r.charges || []).map(c => ({ ...c, mE: inEuro(c.m) })) } : {}) } }; if (estCh(r) && !(r.charges || []).length) sheet.r.charges = [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }]; },
   chgo: () => { const P = provCh(); if (P) return ACT.recedit({ dataset: { id: P.id, b: 'plan' } }); sheet = { t: 'rec', back: 'plan', r: { sens: 'sortie', libelle: 'Provision pour charges', m: '', categorie: 'provision', frequence: 'mensuelle', jour: 1, actif: true, auto: false, pourCharges: true, init: F.reglages.pc && F.reglages.pc.init ? inEuro(F.reglages.pc.init) : '', charges: [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }] } }; },
   provnew: () => { sheet = { t: 'provnew' }; },
+  chdbl: async el => { const r = RECS.find(x => x.id === el.dataset.id); if (!r) return; if (arm !== 'chdbl' + r.id) { arm = 'chdbl' + r.id; return flash('Touchez encore pour retirer', `« ${r.libelle} » sortira de ce qui part tout seul.`); } arm = null; await deleteDoc(doc(col('recurrences'), r.id)); flash('Retiré', 'Vos charges trimestrielles ne sont plus comptées qu\'une fois, dans votre provision.'); },
+  chdblno: () => { ls.set('pb-dbl-non', [...(ls.get('pb-dbl-non', '') || '').split(',').filter(Boolean), ...chDoublons().map(r => r.id)].join(',')); },
   chadd: () => { sheet.r.charges = [...(sheet.r.charges || []), { id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'divers' }]; },
   chdel: el => { const k = 'chdel' + el.dataset.i; if (arm !== k) { arm = k; return flash('Touchez encore pour retirer cette charge'); } arm = null; sheet.r.charges = (sheet.r.charges || []).filter((_, i) => i !== Number(el.dataset.i)); },
   chnon: async () => { await updateDoc(fRef(), { 'escalier.mc.sans': today() }); sheet = null; flash('Noté', 'Si une charge de ce genre arrive, créez votre provision dans Mon plan.'); },
