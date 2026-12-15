@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.45.12';
+const VERSION = 'v2.46.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -388,7 +388,8 @@ function epSerie() {
   while (m && m.start >= B.debutMois(debutSuivi()) && epOk(m)) { n++; m = { start: B.moisPrecedent(m.start), next: m.start }; }
   return n;
 }
-const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelDuMois(m) - ecartsPrel(m), epargne: epBilan(m).compte + ajustEp(m), ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
+const reportDe = m => (F.reports || {})[m.start] || 0;
+const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelDuMois(m) - ecartsPrel(m) + reportDe(m), epargne: epBilan(m).compte + ajustEp(m), ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
 const calc = () => calcDe(curMois(), today());
 // Bilan d'un mois terminé, comme s'il était le dernier jour du mois.
 const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
@@ -1074,6 +1075,48 @@ function verifHTML(m, b, e) {
 ${v.colle ? '<p class="small">✓ Ça colle : vos notes reflètent bien votre compte.</p>' : v.ecart < 0 ? `<p class="small"><b>${eu(-v.ecart, true)} sont sortis sans être notés</b>, ou un débit du mois d'avant est passé ce mois-ci. Le plus simple : une capture de votre banque pour retrouver les lignes.</p><div class="row"><button class="btn ghost sm" data-act="ecartadd" data-m="${m.start}" data-v="${-v.ecart}">Ajouter ${eu(-v.ecart, true)} de dépenses non notées</button></div>` : `<p class="small"><b>${eu(v.ecart, true)} de plus que prévu sur le compte</b> : une dépense notée pas encore débitée (chèque, carte à débit différé) ou une rentrée non notée.</p>`}
 <p class="soft small">On suppose que votre épargne et vos provisions sont sur d'autres comptes. ${btn(m.next, 'Corriger un solde')}</p>`;
 }
+/* ---------- comparer avec mon compte, au jour le jour ----------
+   Ce que le compte courant devrait afficher aujourd'hui d'après le plan : ce qu'il reste au quotidien, plus ce qui doit encore
+   sortir ce mois-ci (Pépite l'a déjà retiré), moins les rentrées du mois pas encore arrivées. Un revenu versé à partir du 20
+   finance le mois suivant : déjà arrivé, il est sur le compte en plus. Les avances en cours sont sorties du compte. */
+const CPT_TOL = c => Math.max(3000, Math.round((c.budget || 0) * 0.02));
+function attenduCompte() {
+  const t = today(), m = curMois(), c = calc(), dem = B.addDays(t, 1);
+  let p = 0, e = 0, rIn = 0, rNext = 0; const pl = [];
+  for (const r of RECS) {
+    if (r.actif === false) continue;
+    if (r.sens === 'sortie' && !B.estEpargne(r)) { const n = B.occurrences(r, dem, m.next).length; if (n) { p += n * r.montant; pl.push(r.libelle); } }
+    if (r.sens === 'entree') for (const d of B.occurrences(r, m.start, m.next)) { if (Number(d.slice(8)) >= 20) { if (d <= t) rNext += r.montant; } else if (d > t) rIn += r.montant; }
+  }
+  for (const r of lignesEp()) { if (!epActif(r, m.start)) continue; for (const d of B.occurrences(r, m.start, m.next)) if (isAuto(r) ? d > t : !OPS.some(o => o.recurrenceId === r.id && o.occ === d)) e += r.montant; }
+  const av = avOuvertes().reduce((x, o) => x + avReste(o), 0);
+  return { att: c.reste + p + e - rIn + rNext - av, reste: c.reste, p, pl, e, rIn, rNext, av, tol: CPT_TOL(c) };
+}
+function cptSheet() {
+  const A = sheet.res, k = B.debutMois(today()), rp = (F.reports || {})[k] || 0;
+  const form = `<p class="soft small">Le solde actuel de votre compte courant, tel que l'affiche votre banque (pas le « solde à venir »).</p><label>Solde aujourd'hui<span class="amt"><input inputmode="decimal" data-f="sheet.m" value="${esc(sheet.m || '')}" placeholder="1 250"><b>€</b></span></label><div class="pills"><button class="pill" data-act="soldeneg" aria-pressed="${!!sheet.neg}">À découvert (solde négatif)</button></div>${sheet.err ? `<p class="err">${sheet.err}</p>` : ''}<button class="btn full" data-act="cptgo">Comparer</button>`;
+  if (!A) return simpleSheet('Comparer avec mon compte', `<p class="small">Pépite calcule ce que votre compte devrait afficher aujourd'hui d'après votre plan, et vous dit s'il y a un écart.</p>${form}${rp ? `<p class="soft small">Ce mois-ci, ${eu(rp, true)} d'écart sont déjà retirés de votre quotidien. <button class="link" data-act="cptundo">Annuler ce report</button></p>` : ''}`);
+  const sg = x => `${x >= 0 ? '+' : '−'}${eu(Math.abs(x), true)}`, z = A.s - A.att, ok = Math.abs(z) <= A.tol;
+  const li = (l, v, small = '') => v ? `<div><dt>${l}${small ? `<small>${small}</small>` : ''}</dt><dd>${sg(v)}</dd></div>` : '';
+  const pl = A.pl.slice(0, 3).map(esc).join(', ') + (A.pl.length > 3 ? '…' : '');
+  const dl = `<dl class="calc"><div><dt>Il vous reste pour le quotidien</dt><dd>${money(A.reste, '', true)}</dd></div>${li('Encore à prélever ce mois-ci', A.p, pl)}${li('Épargne pas encore virée', A.e)}${li('Rentrées du mois pas encore arrivées', -A.rIn)}${li('Revenus déjà arrivés pour le mois prochain', A.rNext)}${li('Avances en attente de remboursement', -A.av)}<div><dt><b>Votre compte devrait afficher</b></dt><dd><b>${money(A.att, '', true)}</b></dd></div><div><dt>Il affiche</dt><dd>${money(A.s, '', true)}</dd></div><div><dt><b>Écart</b></dt><dd><b>${sg(z)}</b></dd></div></dl>`;
+  let v;
+  if (ok) v = `<p class="small">✓ Ça colle, à ${eu(Math.abs(z), true)} près : votre compte suit votre plan.</p>`;
+  else if (z > 0) v = `<p class="small"><b>Votre compte a ${eu(z, true)} de plus que prévu.</b> Le plus souvent : un paiement par carte noté mais pas encore passé, une épargne cochée mais pas encore virée, ou une dépense notée en double. Rien à corriger dans l'urgence.</p>`;
+  else {
+    const d = -z, prec = epargne();
+    v = `<p class="small"><b>Votre compte a ${eu(d, true)} de moins que prévu.</b> Les causes habituelles : une dépense pas notée, un prélèvement plus élevé que dans votre plan, une dépense payée « avec la précaution » sans virement depuis le livret, ou, au démarrage, un retard d'avant votre suivi. Si votre quotidien ne le sait pas, vous dépenserez de l'argent qui n'est plus là.</p>
+${prec >= d ? `<button class="opt-c" data-act="cptfix" data-v="precaution"><b>Le combler avec ma précaution</b><small>Virez ${eu(d, true)} de votre livret vers votre compte. Votre quotidien ne bouge pas.</small></button>` : ''}<button class="opt-c" data-act="cptfix" data-v="report"><b>Le retirer de mon quotidien ${deMois(k)}</b><small>${A.reste - d >= 0 ? `Il vous restera ${eu(A.reste - d, true)} jusqu'au ${B.diffDays(k, B.moisSuivant(k))}.` : `Votre quotidien passera à −${eu(d - A.reste, true)} : mieux vaut le combler avec votre précaution.`}</small></button><button class="opt-c" data-act="close"><b>Je cherche d'abord</b><small>Pépite vous le rappellera sur l'accueil.</small></button>`;
+  }
+  return simpleSheet('Comparer avec mon compte', `${dl}${v}<p class="soft small">Les paiements par carte des derniers jours peuvent ne pas être encore passés. <button class="link" data-act="cptre">Refaire avec un autre solde</button></p>`);
+}
+// Sur l'accueil : l'écart trouvé et pas encore réglé, ou une invitation à comparer (au démarrage, puis chaque mois).
+function cptCard() {
+  const V = F.verif, k = B.debutMois(today());
+  if (V && V.d >= k && !V.regle && V.s - V.att < -V.tol) return `<section class="card pcc"><h3>🏦 Votre compte a ${eu(V.att - V.s, true)} de moins que prévu</h3><p class="small">Constaté le ${dShort(V.d)}${dShort(V.d).endsWith('.') ? '' : '.'} Tant que votre quotidien ne le sait pas, vous risquez de dépenser de l'argent qui n'est plus sur le compte.</p><div class="row"><button class="btn sm" data-act="cptvoir">Voir et régler</button></div></section>`;
+  if ((V && V.d >= B.addDays(today(), -30)) || ls.get('pb-cpt-later', '') === k) return '';
+  return `<section class="card"><h3>🏦 Votre compte colle-t-il à votre plan ?</h3><p class="small">Tapez le solde de votre compte : Pépite vérifie qu'il correspond à ce qu'il vous reste, et vous alerte s'il manque quelque chose. Utile surtout au démarrage.</p><div class="row"><button class="btn sm" data-act="cpt">Comparer</button><button class="btn ghost sm" data-act="cptlater">Plus tard</button></div></section>`;
+}
 function soldeSheet() {
   return simpleSheet(`Solde au 1er ${nomMois(sheet.d)}`, `<p class="soft">Le solde de votre compte courant ce jour-là, tel que l'affiche votre banque.</p><label>Solde<span class="amt"><input inputmode="decimal" data-f="sheet.m" value="${esc(sheet.m || '')}" placeholder="1 250"><b>€</b></span></label><div class="pills"><button class="pill" data-act="soldeneg" aria-pressed="${!!sheet.neg}">À découvert (solde négatif)</button></div>${sheet.err ? `<p class="err">${sheet.err}</p>` : ''}`,
     '<div class="row"><button class="btn sm" data-act="soldesave">Enregistrer</button></div>');
@@ -1378,9 +1421,9 @@ function homeView() {
 ${santeJour(c, ry)}
 <button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste ce mois-ci</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}${(() => { const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), hb = ry.prevu - bud; return hb > 0 ? `, dont ${eu(hb, true)} encore libres` : ''; })()}${chargesNote(c).map(t => `<span class="lbl cn">${t}</span>`).join('')}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
 <div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(Math.max(0, ry.dep), true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
-${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +.</p>` : ''}
+${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}${reportDe(c) ? `<small>dont ${eu(reportDe(c), true)} d'écart avec votre compte</small>` : ''}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +. <button class="link" data-act="cpt">Comparer avec mon compte</button></p>` : ''}
 </section>
-${(() => { const F2 = [pointCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
+${(() => { const F2 = [pointCard(), cptCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 
 ${avCard()}
 ${quotCard(c)}
@@ -1655,6 +1698,7 @@ ${it('pin', pinHash ? 'Code d\'accès activé' : 'Code d\'accès', pinHash ? 'To
 <h4>Mes données</h4>
 ${it('guidego', 'Comment ça marche ?', 'La visite guidée en six écrans')}
 ${it('avis', 'Donner mon avis', 'Une idée, un bug, une remarque')}
+${it('cpt', 'Comparer avec mon compte', 'Votre solde du jour face à ce que prévoit Pépite')}
 ${it('csv', 'Exporter mon historique', 'Tableau CSV pour Excel ou Google Sheets')}
 <div class="item sw"><span><b>Statistiques d'usage</b><small>Anonymes, pour améliorer l'appli</small></span><button class="tog" data-act="stats" aria-pressed="${!F.statsOff}"><i></i></button></div>
 <button class="item" data-act="apropos"><span class="aboutic"><img src="img/matthieu.jpg" alt="" width="40" height="40"></span><span><b>Qui a créé Pépite ?</b><small>L'histoire de l'appli</small></span>${I.chev}</button>
@@ -2001,6 +2045,7 @@ function sheetView() {
   else if (t === 'chman') h = chManSheet();
   else if (t === 'avs') h = avSheet();
   else if (t === 'hq') h = horsSheet();
+  else if (t === 'cpt') h = cptSheet();
   else if (t === 'cadeau') h = cadeauSheet();
   else if (t === 'tickets') h = simpleSheet('Titres-restaurant', `<p class="small">Indiquez ce que vous recevez chaque mois sur votre carte ou en tickets, part de l'employeur et la vôtre comprises. Votre part est déjà retirée de votre salaire : ne la comptez pas en plus.</p><div class="field"><span>Montant reçu chaque mois</span><div class="amt"><input inputmode="decimal" data-f="sheet.v" value="${esc(sheet.v ?? (F.reglages.tickets ? inEuro(F.reglages.tickets) : ''))}" placeholder="180"><b>€</b></div></div><div class="field"><span>Solde actuel de votre carte</span><div class="amt"><input inputmode="decimal" data-f="sheet.s" value="${esc(sheet.s ?? (ticketsOn() ? inEuro(Math.max(0, ticketsSolde())) || '0' : ''))}" placeholder="90"><b>€</b></div></div><p class="soft small">Le montant affiché dans l'appli de votre carte. Ensuite, Pépite ajoute votre crédit chaque 1er du mois et retire ce que vous payez avec. Un écart ? Revenez ici corriger le solde.</p><div class="field"><span>Plafond d'utilisation par jour</span><div class="amt"><input inputmode="decimal" data-f="sheet.j" value="${esc(sheet.j ?? inEuro(F.reglages.ticketsJour || 2500))}"><b>€</b></div></div><p class="soft small">25 € par jour en France pour la plupart des titres. Au-delà, l'appli compte la différence sur votre quotidien, comme le fait le terminal de paiement.</p><p class="soft small">Ensuite, au moment de noter un repas, choisissez « Payé avec : Titres-restaurant ». Il ne compte pas dans votre quotidien : votre budget « Midi » ne couvre plus que ce que vous payez en plus. Ce qui n'est pas dépensé reste disponible le mois suivant.</p>`, `<button class="btn full" data-act="ticketsave">Enregistrer</button>${ticketsOn() ? '<button class="link center" data-act="ticketsoff">Je n\'ai plus de titres-restaurant</button>' : ''}`);
   else if (t === 'avis') h = simpleSheet('Donner mon avis', `<p class="soft">Une idée, un bug, une remarque : tout est lu.</p><textarea data-f="sheet.v" rows="6" maxlength="2000">${esc(sheet.v || '')}</textarea>`, `<div class="row"><button class="btn" data-act="avissend">Envoyer</button></div>`);
@@ -2084,6 +2129,21 @@ const ACT = {
   installhow: () => { sheet = { t: 'installhow' }; },
   solde: el => { const v = solde(el.dataset.d); sheet = { t: 'solde', d: el.dataset.d, m: v != null ? inEuro(Math.abs(v)) : '', neg: v < 0 }; },
   soldeneg: () => { sheet.neg = !sheet.neg; },
+  cpt: () => { sheet = { t: 'cpt', m: '' }; },
+  cptre: () => { sheet = { t: 'cpt', m: inEuro(Math.abs(sheet.res?.s || 0)), neg: (sheet.res?.s || 0) < 0 }; },
+  cptlater: () => { ls.set('pb-cpt-later', B.debutMois(today())); },
+  cptvoir: () => { const V = F.verif; sheet = { t: 'cpt', res: { ...attenduCompte(), s: V.s } }; },
+  cptgo: async () => {
+    const v = parseEuro(sheet.m); if (v == null || sheet.m === '') { sheet.err = 'Indiquez un montant.'; return; }
+    const s = sheet.neg ? -v : v, A = attenduCompte(); sheet.res = { ...A, s }; sheet.err = '';
+    await updateDoc(fRef(), { verif: { d: today(), s, att: A.att, tol: A.tol } });
+  },
+  cptfix: async el => {
+    const A = sheet.res, d = A.att - A.s, k = B.debutMois(today()); if (!(d > 0)) return;
+    if (el.dataset.v === 'precaution') { await updateDoc(fRef(), { epargne: increment(-d), 'verif.regle': 'precaution' }); sheet = null; flash(`${eu(d)} pris sur votre précaution`, `Virez-les de votre livret vers votre compte. Votre quotidien ne bouge pas.`); }
+    else { await updateDoc(fRef(), { [`reports.${k}`]: increment(d), 'verif.regle': 'report' }); sheet = null; flash(`${eu(d)} retirés de votre quotidien`, A.reste - d >= 0 ? `Il vous reste ${eu(A.reste - d)} ce mois-ci : c'est ce que votre compte peut vraiment supporter.` : `Votre quotidien est à −${eu(d - A.reste)} : il faudra le rattraper d'ici la fin du mois.`); }
+  },
+  cptundo: async () => { const k = B.debutMois(today()); await updateDoc(fRef(), { [`reports.${k}`]: deleteField() }); sheet = null; flash('Report annulé'); },
   soldesave: async () => { const v = parseEuro(sheet.m); if (v == null) { sheet.err = 'Indiquez un montant.'; return; } await updateDoc(fRef(), { [`soldes.${sheet.d}`]: sheet.neg ? -v : v }); sheet = null; flash('Solde noté'); },
   ecartadd: async el => { const m = { start: el.dataset.m, next: B.moisSuivant(el.dataset.m) }, v = +el.dataset.v; await addDoc(col('operations'), { sens: 'sortie', montant: v, categorie: 'divers', date: B.addDays(m.next, -1), note: 'Écart avec le compte', provision: null, env: null, auteur: user.uid, creeLe: Date.now(), via: 'ecart' }); flash(`${eu(v, true)} ajoutés`, `Dans Divers, au ${B.parse(B.addDays(m.next, -1)).getDate()} ${nomMois(m.start)}.`); },
   depok: () => { ls.set('pb-dep-' + debutSuivi(), '1'); },
