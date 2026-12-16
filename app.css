@@ -384,3 +384,7 @@ details.card summary{font-weight:700;cursor:pointer}
 .chd{margin:8px 0 0 32px;font-size:13px;color:var(--soft)}
 .chm{margin:6px 0 0 32px;font-size:14px}
 p.warn{color:var(--red)}
+.hint p{margin:0 0 6px}.hint .row{margin-top:6px}
+.trois{margin:4px 0 8px;padding-left:0;list-style:none}.trois li{margin:0 0 6px}
+p .link,small .link,.small .link{padding:0;min-height:0;vertical-align:baseline}
+.ppl{flex-wrap:wrap}.ppl>span:nth-child(2){min-width:52%}.ppl>span.row{flex-basis:100%;justify-content:flex-end;margin:0;gap:8px}.ppl>.btn{flex:none;margin-left:auto}
