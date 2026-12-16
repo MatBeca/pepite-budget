@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.50.2';
+const VERSION = 'v2.51.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -173,7 +173,11 @@ const prelMois = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false
 // Prélèvements comptés dans le quotidien d'un mois : équivalent mensuel. Les anciennes charges trimestrielles ou annuelles
 // (d'avant la provision pour charges) restent comptées le mois où elles tombent, le temps d'être rangées dans la provision.
 const enBloc = r => ['trimestrielle', 'annuelle'].includes(r.frequence);
-const prelDuMois = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + (enBloc(r) ? B.occurrences(r, m.start, m.next).length * r.montant : B.mensuel(r)), 0);
+// Les lignes telles qu'elles comptent un mois donné : pas encore commencées (r.debut), ou avec l'ancien montant si le
+// changement ne vaut qu'à partir d'un mois plus tard (r.avant = { montant, des }).
+const RM = (r, m) => r.debut && r.debut > m.start ? null : r.avant && r.avant.des > m.start ? { ...r, montant: r.avant.montant } : r;
+const recsDe = (m, L = RECS) => L.map(r => RM(r, m)).filter(Boolean);
+const prelDuMois = m => recsDe(m).filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r)).reduce((x, r) => x + (enBloc(r) ? B.occurrences(r, m.start, m.next).length * r.montant : B.mensuel(r)), 0);
 const blocRecs = () => RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r) && enBloc(r));
 /* ---------- provision pour charges ----------
    Une charge trimestrielle ou annuelle n'est pas un prélèvement du mois : elle vit dans une ligne d'épargne « provision »
@@ -197,7 +201,7 @@ function chEntre(a, b, P = provCh()) {
   })).sort((x, y) => x.d.localeCompare(y.d));
 }
 // Charges payées à un autre montant que prévu (« modifier » dans À cocher) : la différence revient au quotidien du mois.
-const ecartsPrel = m => OPS.reduce((x, o) => { if (!o.recurrenceId || o.sens !== 'sortie' || o.date < m.start || o.date >= m.next) return x; const r = RECS.find(y => y.id === o.recurrenceId); return r && !B.estEpargne(r) ? x + r.montant - o.montant : x; }, 0);
+const ecartsPrel = m => OPS.reduce((x, o) => { if (!o.recurrenceId || o.sens !== 'sortie' || o.date < m.start || o.date >= m.next) return x; const r0 = RECS.find(y => y.id === o.recurrenceId), r = r0 && RM(r0, m); return r && !B.estEpargne(r) ? x + r.montant - o.montant : x; }, 0);
 // Ce qui change ce mois-ci par rapport à un mois habituel : charges trimestrielles ou annuelles qui tombent (ou pas), montants réels différents.
 function chargesDuMois(m) {
   const bloc = RECS.filter(r => r.sens === 'sortie' && r.actif !== false && !B.estEpargne(r) && enBloc(r));
@@ -392,7 +396,7 @@ const epDes = r => { let k = B.debutMois(today()); for (let i = 0; i < 13 && !ep
 // Sur un mois : prévu, réellement fait (automatique ou coché), et montant qui compte dans le plan.
 function epBilan(m) {
   let prevu = 0, fait = 0, aCocher = 0, compte = 0;
-  for (const r of lignesEp()) {
+  for (const r of recsDe(m, lignesEp())) {
     if (!epActif(r, m.start)) continue;
     // Automatique : le montant prévu, sauf si un versement a été coché pour ce mois-là (montant réel, par exemple
     // avant le passage en automatique).
@@ -416,7 +420,7 @@ function epSerie() {
   return n;
 }
 const reportDe = m => (F.reports || {})[m.start] || 0;
-const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(RECS), prel: prelDuMois(m) - ecartsPrel(m) + reportDe(m), epargne: epBilan(m).compte + ajustEp(m), ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
+const calcDe = (m, jour) => B.chiffreDuMois({ rev: B.revenusMensuels(recsDe(m)), prel: prelDuMois(m) - ecartsPrel(m) + reportDe(m), epargne: epBilan(m).compte + ajustEp(m), ops: OPS, today: jour, depuis: debutSuivi(), catsRevenus: catsRevenus() });
 const calc = () => calcDe(curMois(), today());
 // Bilan d'un mois terminé, comme s'il était le dernier jour du mois.
 const bilanMois = m => calcDe(m, B.addDays(m.next, -1));
@@ -1133,13 +1137,13 @@ const CPT_TOL = c => Math.max(3000, Math.round((c.budget || 0) * 0.02));
 function attenduCompte(reste = {}) {
   const t = today(), m = curMois(), c = calc();
   let p = 0, e = 0, rIn = 0, rNext = 0; const pl = [];
-  for (const r of RECS) {
+  for (const r of recsDe(m)) {
     if (r.actif === false) continue;
     const auto = r.sens === 'sortie' && (!B.estEpargne(r) || (isAuto(r) && epActif(r, m.start)));
     if (auto) { const D = B.occurrences(r, m.start, m.next); if (D.length) { const plein = D.length * r.montant, def = D.filter(d => d > t).length * r.montant, v = reste[r.id] != null ? Math.max(0, Math.min(plein, reste[r.id])) : def; p += v; pl.push({ id: r.id, l: r.libelle, plein, v, d: D[0], ep: B.estEpargne(r) }); } }
     if (r.sens === 'entree') for (const d of B.occurrences(r, m.start, m.next)) { if (Number(d.slice(8)) >= 20) { if (d <= t) rNext += r.montant; } else if (d > t) rIn += r.montant; }
   }
-  for (const r of lignesEp()) { if (!epActif(r, m.start) || isAuto(r)) continue; for (const d of B.occurrences(r, m.start, m.next)) if (!OPS.some(o => o.recurrenceId === r.id && o.occ === d)) e += r.montant; }
+  for (const r of recsDe(m, lignesEp())) { if (!epActif(r, m.start) || isAuto(r)) continue; for (const d of B.occurrences(r, m.start, m.next)) if (!OPS.some(o => o.recurrenceId === r.id && o.occ === d)) e += r.montant; }
   const av = avOuvertes().reduce((x, o) => x + avReste(o), 0), pv = precAVirer(m).reduce((x, o) => x + o.montant, 0);
   pl.sort((a, b) => a.d.localeCompare(b.d));
   return { att: c.reste + p + e - rIn + rNext - av - pv, reste: c.reste, p, pl, e, rIn, rNext, av, pv, tol: CPT_TOL(c) };
@@ -2034,13 +2038,24 @@ function moisPasse(r) {
   if (!d || d > today() || d < debutSuivi()) return null;
   return { d, o: OPS.find(o => o.recurrenceId === r.id && o.sens === 'sortie' && o.date >= m.start && o.date < m.next) };
 }
+// Nouvelle ligne, ou montant changé : ça compte dès ce mois-ci, ou à partir du mois prochain ? Le choix est toujours visible.
+function quandHtml(r, isCh) {
+  if (isCh) return '';
+  const cur = curMois().start, suiv = B.moisSuivant(cur), o0 = r.id ? RECS.find(x => x.id === r.id) : null, v = parseEuro(r.m);
+  // Ligne créée ce mois-ci (ou qui ne commence que plus tard) : on peut encore choisir son premier mois.
+  const nouv = !r.id || !!(o0 && ((o0.debut && o0.debut > cur) || (o0.creeLe && B.key(new Date(o0.creeLe)) >= cur))), chg = o0 && v != null && v !== o0.montant && !moisPasse(r);
+  if (!nouv && !chg) return '';
+  const d = B.occurrences({ ...r, jour: Number(r.jour) || 1, actif: true, debut: null, frequence: r.frequence || 'mensuelle' }, cur, suiv)[0];
+  const q = r.quand || (o0 && nouv ? (o0.debut > cur ? 'suiv' : 'ce') : d && d <= today() ? 'suiv' : 'ce'), opt = (k, l) => `<option value="${k}" ${q === k ? 'selected' : ''}>${l}</option>`;
+  return `<label>${nouv ? 'Commence' : 'Ce nouveau montant compte'}<select data-f="rec.quand">${opt('ce', nouv ? `ce mois-ci (${nomMois(cur)})` : `dès ce mois-ci (${nomMois(cur)})`)}${opt('suiv', `${nouv ? 'en' : 'à partir de'} ${nomMois(suiv)}`)}</select></label><p class="soft small">${q === 'ce' ? `Compté dès ${nomMois(cur)} : votre reste du mois change tout de suite.` : `${cap(nomMois(cur))} n'est pas touché : votre reste du mois ne bouge pas.`}</p>`;
+}
 function recEditSheet() {
   const r = sheet.r, ep = B.estEpargne(r), charge = r.sens === 'sortie' && !ep, isCh = estCh(r), cats = r.sens === 'entree' ? B.CATS_IN : ep ? Object.fromEntries(B.EPARGNE_CATS.map(k => [k, B.CATS[k]])) : Object.fromEntries(Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k)));
   const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
   return `<div class="sheet"><header><h3>${isCh ? 'Provision pour charges' : r.id ? 'Modifier' : ep ? 'Épargne ou placement' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'plan' ? 'close' : sheet.back === 'abos' ? 'abos' : 'recs'}" data-v="${r.sens}" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
-${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>${moisPasse(r) ? `<label>Prélevé en ${nomMois(curMois().start)} (le ${jo(moisPasse(r).d)})<span class="amt"><input inputmode="decimal" data-f="rec.mMois" value="${esc(r.mMois ?? inEuro(moisPasse(r).o ? moisPasse(r).o.montant : r.montant))}"><b>€</b></span></label><p class="soft small">Le prélèvement de ce mois-ci est déjà passé : il garde son montant réel. Le montant au-dessus vaut pour les mois suivants. Pas prélevé ce mois-ci ? Mettez 0.</p>` : ''}`}
-${r.sens === 'sortie' && (r.categorie === 'immolocatif' || (r.categorie === 'logement' && /cr[ée]dit|pr[êe]t|emprunt|immo|pinel|lmnp/i.test(r.libelle || ''))) ? `<p class="hint">${LOGRULE}</p>` : ''}${isCh ? '<p class="soft small">Mise de côté chaque mois sur un livret réservé, elle paie vos charges quand elles tombent : votre quotidien ne les voit pas passer.</p>' : `<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}`}
+${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>${moisPasse(r) ? `<label>Prélevé en ${nomMois(curMois().start)} (le ${jo(moisPasse(r).d)})<span class="amt"><input inputmode="decimal" data-f="rec.mMois" value="${esc(r.mMois ?? inEuro(moisPasse(r).o ? moisPasse(r).o.montant : r.montant))}"><b>€</b></span></label><p class="soft small">Le prélèvement de ce mois-ci est déjà passé : il garde son montant réel. Le montant au-dessus vaut pour les mois suivants. Pas prélevé ce mois-ci ? Mettez 0.</p>` : ''}${quandHtml(r, isCh)}`}${charge && !r.id && /provision|anticip|mettre de c[ôo]t[ée]|r[ée]serve|mise de c[ôo]t[ée]/i.test(r.libelle || '') ? `<p class="hint">On dirait une provision : de l'argent mis de côté chaque mois pour une dépense à venir. Sa place est dans « Ce que je mets de côté chaque mois », pas dans ce qui part tout seul. <button class="link" data-act="recprov">En faire une provision</button></p>` : ''}
+${r.sens === 'sortie' && (r.categorie === 'immolocatif' || (r.categorie === 'logement' && /cr[ée]dit|pr[êe]t|emprunt|immo|pinel|lmnp/i.test(r.libelle || ''))) ? `<p class="hint">${LOGRULE}</p>` : ''}${isCh ? '<p class="soft small">Mise de côté chaque mois sur un livret réservé, elle paie vos charges quand elles tombent : votre quotidien ne les voit pas passer.</p>' : `<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ...(ep ? [] : [['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]])].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}`}
 ${isCh ? chEditor(r) : `<label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ...(charge && !enBloc(r) ? [] : [['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']])].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>${charge && !enBloc(r) ? `<p class="soft small">Trimestrielle ou annuelle ? <button class="link" data-act="chgo">Ajoutez-la à votre provision pour charges</button> : elle ne pèsera plus sur un seul mois.</p>` : ''}`}
 ${isCh ? `<label>Jour du virement vers votre livret<small class="soft">chaque mois ; le 1er ou le 2, quand la paie est déjà arrivée</small><select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>` : r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
 ${!isCh && enBloc(r) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || new Date().getMonth() + 1)).join('')}</select></label>${charge && r.id ? `<p class="small">Cette charge ne tombe pas tous les mois : sa place est dans votre provision pour charges. <button class="link" data-act="chmig">L'y ranger</button></p>` : ''}` : ''}
@@ -2418,6 +2433,11 @@ const ACT = {
     if (data.categorie === 'provision' && !data.manuel && (!r.id || (RECS.find(x => x.id === r.id) || {}).manuel !== false || r.virM == null)) { data.vir = today(); data.virM = data.montant; }
     if (data.estPaie) for (const x of RECS) if (x.estPaie && x.id !== r.id) await updateDoc(doc(col('recurrences'), x.id), { estPaie: false });
     let rid = r.id;
+    const cur0 = curMois().start, o0 = r.id ? RECS.find(x => x.id === r.id) : null, qd = quandHtml(r, isCh) ? (r.quand || (B.occurrences({ ...r, jour: Number(r.jour) || 1, actif: true, debut: null }, cur0, B.moisSuivant(cur0))[0] <= today() ? 'suiv' : 'ce')) : null;
+    const nv0 = !r.id || !!(o0 && ((o0.debut && o0.debut > cur0) || (o0.creeLe && B.key(new Date(o0.creeLe)) >= cur0)));
+    const qd2 = qd && r.id && nv0 ? (r.quand || (o0.debut > cur0 ? 'suiv' : 'ce')) : qd;
+    if (qd2 && nv0) { if (qd2 === 'suiv') data.debut = B.moisSuivant(cur0); else if (r.id) data.debut = deleteField(); }
+    else if (qd && r.id) data.avant = qd === 'suiv' ? { montant: (o0.avant && o0.avant.des > cur0 ? o0.avant.montant : o0.montant), des: B.moisSuivant(cur0) } : deleteField();
     const mp = moisPasse(r), vM = mp ? (r.mMois != null ? parseEuro(r.mMois) : (mp.o ? mp.o.montant : r.montant)) : null;
     if (r.id) await updateDoc(doc(col('recurrences'), r.id), { ...data, lisse: deleteField() }); else rid = (await addDoc(col('recurrences'), { ...data, creeLe: Date.now() })).id;
     // 0 € : prélèvement pas effectué ce mois-ci (ex. taxe foncière mensualisée, soldée avant décembre).
@@ -2434,6 +2454,7 @@ const ACT = {
     if (data.estPaie && data.frequence === 'mensuelle' && data.jour !== F.reglages.jourPaie) await updateDoc(fRef(), { 'reglages.jourPaie': data.jour });
     sheet = sheet.back === 'plan' ? null : { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; flash('Enregistré');
   },
+  recprov: () => { Object.assign(sheet.r, { categorie: 'provision', manuel: false }); },
   recdel: async () => { if (arm !== 'recdel') { arm = 'recdel'; return; } await deleteDoc(doc(col('recurrences'), sheet.r.id)); arm = null; sheet = sheet.back === 'plan' ? null : { t: sheet.back === 'abos' ? 'abos' : 'recs', f: sheet.r.sens }; },
   quot: () => { sheet = { t: 'quot', q: vcFromF() }; },
   mois: () => { sheet = { t: 'mois' }; },
@@ -2539,7 +2560,7 @@ function update(el, commit) {
   const live = el.type === 'checkbox' || el.tagName === 'SELECT';
   if (root === 'ob') { setPath(ob, rest.join('.'), v); saveOb(); if (live || commit) render(); return; }
   if (root === 'pad') { padS[rest[0]] = v; if (rest[0] === 'date' && commit) render(); return; }
-  if (root === 'rec') { if (!sheet?.r) return; if (rest.length > 1) { setPath(sheet.r, rest.join('.'), v); if (live || commit) render(); return; } sheet.r[rest[0]] = v; if (live) render(); return; }
+  if (root === 'rec') { if (!sheet?.r) return; if (rest.length > 1) { setPath(sheet.r, rest.join('.'), v); if (live || commit) render(); return; } sheet.r[rest[0]] = v; if (live || (commit && rest[0] === 'm')) render(); return; }
   if (root === 'quot') { sheet.q[rest[0]] = v; if (commit) render(); return; }
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
   if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }

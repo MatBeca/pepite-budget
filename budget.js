@@ -84,7 +84,7 @@ export function occurrences(r, from, to) {
   if (f === 'hebdomadaire') {
     let d = from;
     while (parse(d).getDay() !== (r.jour % 7)) d = addDays(d, 1);
-    for (; d < to; d = addDays(d, 7)) out.push(d);
+    for (; d < to; d = addDays(d, 7)) if (!r.debut || d >= r.debut) out.push(d);
     return out;
   }
   const step = { mensuelle: 1, trimestrielle: 3, annuelle: 12 }[f] || 1;
@@ -96,7 +96,8 @@ export function occurrences(r, from, to) {
     const d = onDay(y, m, r.jour || 1);
     if (d >= from && d < to) out.push(d);
   }
-  return [...new Set(out)].sort();
+  // Une ligne qui commence plus tard (r.debut, premier jour d'un mois) n'a pas d'échéance avant.
+  return [...new Set(out)].filter(d => !r.debut || d >= r.debut).sort();
 }
 
 // Équivalent mensuel d'une récurrence, en centimes.
