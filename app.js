@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.50.0';
+const VERSION = 'v2.50.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -2027,12 +2027,19 @@ function chEditor(r) {
 <p class="small">${mens ? `<b>Votre virement vers le livret : ${eu(mens, true)} par mois</b>, la somme de ce qu'il faut mettre de côté pour chaque charge. Il passe avant toute autre épargne.` : 'Ajoutez vos charges : Pépite calcule ce qu\'il faut mettre de côté chaque mois.'}${r.id ? ` Dans la provision aujourd'hui : ${eu(dispo, true)}.` : ''}</p>
 ${r.id ? '' : `<label>Déjà de côté pour ces charges<span class="amt"><input inputmode="decimal" data-f="rec.init" value="${esc(r.init || '')}"><b>€</b></span></label><p class="small"><button class="link" data-act="chnon">Je n'ai pas de charge de ce genre</button></p>`}`;
 }
+// Prélèvement mensuel déjà passé ce mois-ci : son montant réel (op liée) reste celui du mois, même si le plan change.
+function moisPasse(r) {
+  if (!r.id || r.sens !== 'sortie' || B.estEpargne(r) || enBloc(r) || estCh(r) || (r.frequence || 'mensuelle') !== 'mensuelle') return null;
+  const m = curMois(), d = B.occurrences(r, m.start, m.next)[0];
+  if (!d || d > today() || d < debutSuivi()) return null;
+  return { d, o: OPS.find(o => o.recurrenceId === r.id && o.sens === 'sortie' && o.date >= m.start && o.date < m.next) };
+}
 function recEditSheet() {
   const r = sheet.r, ep = B.estEpargne(r), charge = r.sens === 'sortie' && !ep, isCh = estCh(r), cats = r.sens === 'entree' ? B.CATS_IN : ep ? Object.fromEntries(B.EPARGNE_CATS.map(k => [k, B.CATS[k]])) : Object.fromEntries(Object.entries(B.CATS).filter(([k]) => !B.EPARGNE_CATS.includes(k)));
   const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
   return `<div class="sheet"><header><h3>${isCh ? 'Provision pour charges' : r.id ? 'Modifier' : ep ? 'Épargne ou placement' : 'Nouvelle opération régulière'}</h3><button class="iconbtn" data-act="${sheet.back === 'plan' ? 'close' : sheet.back === 'abos' ? 'abos' : 'recs'}" data-v="${r.sens}" aria-label="Retour">‹</button></header>
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
-${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>`}
+${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>${moisPasse(r) ? `<label>Prélevé en ${nomMois(curMois().start)} (le ${jo(moisPasse(r).d)})<span class="amt"><input inputmode="decimal" data-f="rec.mMois" value="${esc(r.mMois ?? inEuro(moisPasse(r).o ? moisPasse(r).o.montant : r.montant))}"><b>€</b></span></label><p class="soft small">Le prélèvement de ce mois-ci est déjà passé : il garde son montant réel. Le montant au-dessus vaut pour les mois suivants.</p>` : ''}`}
 ${r.sens === 'sortie' && (r.categorie === 'immolocatif' || (r.categorie === 'logement' && /cr[ée]dit|pr[êe]t|emprunt|immo|pinel|lmnp/i.test(r.libelle || ''))) ? `<p class="hint">${LOGRULE}</p>` : ''}${isCh ? '<p class="soft small">Mise de côté chaque mois sur un livret réservé, elle paie vos charges quand elles tombent : votre quotidien ne les voit pas passer.</p>' : `<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : [['Épargne et placements', B.EPARGNE_CATS], ['Charges', Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))]].sort((x) => (x[1].includes(r.categorie) ? -1 : 1)).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</optgroup>`).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}`}
 ${isCh ? chEditor(r) : `<label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ...(charge && !enBloc(r) ? [] : [['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']])].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>${charge && !enBloc(r) ? `<p class="soft small">Trimestrielle ou annuelle ? <button class="link" data-act="chgo">Ajoutez-la à votre provision pour charges</button> : elle ne pèsera plus sur un seul mois.</p>` : ''}`}
 ${isCh ? `<label>Jour du virement vers votre livret<small class="soft">chaque mois ; le 1er ou le 2, quand la paie est déjà arrivée</small><select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>` : r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
@@ -2411,7 +2418,9 @@ const ACT = {
     if (data.categorie === 'provision' && !data.manuel && (!r.id || (RECS.find(x => x.id === r.id) || {}).manuel !== false || r.virM == null)) { data.vir = today(); data.virM = data.montant; }
     if (data.estPaie) for (const x of RECS) if (x.estPaie && x.id !== r.id) await updateDoc(doc(col('recurrences'), x.id), { estPaie: false });
     let rid = r.id;
+    const mp = moisPasse(r), vM = mp ? (r.mMois != null ? parseEuro(r.mMois) : (mp.o ? mp.o.montant : r.montant)) : null;
     if (r.id) await updateDoc(doc(col('recurrences'), r.id), { ...data, lisse: deleteField() }); else rid = (await addDoc(col('recurrences'), { ...data, creeLe: Date.now() })).id;
+    if (mp && vM) { if (mp.o) { if (mp.o.montant !== vM) await updateDoc(doc(col('operations'), mp.o.id), { montant: vM }); } else if (vM !== data.montant) await addDoc(col('operations'), { sens: 'sortie', montant: vM, categorie: data.categorie, date: mp.d, occ: mp.d, recurrenceId: rid, via: 'auto', note: data.libelle, auteur: user.uid, creeLe: Date.now() }); }
     if (isCh && (!r.id || F.reglages.pc)) await updateDoc(fRef(), { ...(!r.id && parseEuro(r.init) ? { [`provisions.${rid}`]: parseEuro(r.init) } : {}), ...(F.reglages.pc ? { 'reglages.pc': deleteField() } : {}) });
     if (isCh && ch.length) await rattacher(ch, rid);
     const G = aboGlobal();
@@ -2529,7 +2538,7 @@ function update(el, commit) {
   const live = el.type === 'checkbox' || el.tagName === 'SELECT';
   if (root === 'ob') { setPath(ob, rest.join('.'), v); saveOb(); if (live || commit) render(); return; }
   if (root === 'pad') { padS[rest[0]] = v; if (rest[0] === 'date' && commit) render(); return; }
-  if (root === 'rec') { if (rest.length > 1) { setPath(sheet.r, rest.join('.'), v); if (live || commit) render(); return; } sheet.r[rest[0]] = v; if (live) render(); return; }
+  if (root === 'rec') { if (!sheet?.r) return; if (rest.length > 1) { setPath(sheet.r, rest.join('.'), v); if (live || commit) render(); return; } sheet.r[rest[0]] = v; if (live) render(); return; }
   if (root === 'quot') { sheet.q[rest[0]] = v; if (commit) render(); return; }
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
   if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }
