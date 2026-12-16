@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.52.0';
+const VERSION = 'v2.53.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -378,6 +378,11 @@ const cagnotte = rid => ((F.provisions || {})[rid] || 0);
 // Cumul des cagnottes des provisions (vacances, charges…) : réservé, compté à part de l'épargne disponible.
 const provTotal = () => RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision').reduce((x, r) => x + Math.max(0, cagnotte(r.id)), 0);
 const epPlan = () => lignesEp().reduce((x, r) => x + B.mensuel(r), 0);
+// Provision subie : une dépense qui tombera quoi qu'il arrive (charges non mensuelles, impôts à venir). Elle se compte
+// avec ce qui est subi, pas avec ce qu'on choisit de mettre de côté. Par défaut : provision pour charges et impôts.
+const provSubie = r => r.categorie === 'provision' && (estCh(r) || (r.subie ?? (r.ic || provIc(r.libelle)) === '🏛️'));
+const subMois = () => lignesEp().filter(provSubie).reduce((x, r) => x + B.mensuel(r), 0);
+const epChoix = () => lignesEp().filter(r => !provSubie(r)).reduce((x, r) => x + B.mensuel(r), 0);
 // Une provision pour charges ne peut pas se remplir le mois où elle paie déjà ses charges : son premier versement
 // est pour le mois suivant (sinon ce mois-là compterait deux fois les charges).
 function epDebut(r) {
@@ -1266,7 +1271,7 @@ const ajusts = () => B.ajustements(OPS.filter(B.estNotee), F.reglages.budgetsCat
 /* ---------- visite guidée ---------- */
 const GUIDE = [
   { e: 'clin-doeil', p: 'point', t: 'Ce que Pépite va faire pour vous', b: `<ol class="steps"><li><b>Vous dire chaque jour où vous en êtes</b> : ce qui vous reste pour le mois, et si vous allez trop vite.</li><li><b>Mettre de côté d'abord</b> : vous décidez ce que vous mettez de côté, l'appli vous dit si c'est tenable et où trouver ce qui manque.</li><li><b>Voir venir les mois chargés</b> : charges trimestrielles, dépenses prévues, rien ne vous prend par surprise.</li></ol><p class="soft small">Sans connexion à votre banque : vous gardez la main sur tout.</p>` },
-  { e: 'contente', p: 'rest', t: '1. Votre plan, une fois', b: `<p>Dans <b>Mon plan</b>, de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul (vos charges)<br><span>−</span> votre quotidien<br><span>=</span> ce que vous pouvez mettre de côté</div><p>Vous décidez ensuite ce que vous mettez de côté chaque mois : <b>🎯 des provisions</b> pour une dépense qui viendra, <b>🛟 votre épargne de précaution</b> pour les imprévus, <b>📈 vos placements</b> pour le long terme. C'est votre objectif. S'il dépasse ce qui reste, <b>« Y arriver »</b> vous montre où baisser, poste par poste.</p><p class="soft small">Un virement automatique vers un livret part tout seul, mais l'argent reste à vous : ce n'est pas une charge, Pépite le range dans ce que vous mettez de côté.</p>` },
+  { e: 'contente', p: 'rest', t: '1. Votre plan, une fois', b: `<p>Dans <b>Mon plan</b>, de haut en bas :</p><div class="formula">ce qui rentre<br><span>−</span> ce qui part tout seul (vos charges)<br><span>−</span> vos dépenses certaines à venir, lissées<br><span>−</span> votre quotidien<br><span>=</span> ce que vous pouvez vraiment mettre de côté</div><p>Vous décidez ensuite ce que vous mettez de côté chaque mois : <b>🎯 des provisions</b> pour vos projets (vacances, voiture…), <b>🛟 votre épargne de précaution</b> pour les imprévus, <b>📈 vos placements</b> pour le long terme. C'est votre objectif. S'il dépasse ce qui reste, <b>« Y arriver »</b> vous montre où baisser, poste par poste.</p><p class="soft small">Un virement automatique vers un livret part tout seul, mais l'argent reste à vous : ce n'est pas une charge, Pépite le range dans ce que vous mettez de côté.</p>` },
   { e: 'fiere', p: 'wave', t: '2. Chaque jour, dix secondes', b: `<p>Vous notez ce que vous payez vous-même avec le bouton <b>+</b>. Les prélèvements, eux, ne se notent pas : ils sont déjà dans le plan.</p><p>En retour, l'accueil vous dit <b>ce qui vous reste</b> jusqu'à la fin du mois. La barre montre ce que vous avez dépensé, le trait où vous en êtes du mois : <b>restez derrière le trait</b>. Le visage de Pépite suit cet écart, rien d'autre.</p><p class="soft small">Une avance pour quelqu'un, un remboursement de la mutuelle ? Le bouton + les gère aussi, sans fausser votre mois.</p>` },
   { e: 'etonnee', p: 'mouth', t: '3. Les charges qui ne tombent pas tous les mois', b: `<p>Une charge trimestrielle de 900 € ? Mettez-en <b>300 € de côté chaque mois</b> sur un livret réservé : c'est votre provision pour charges, à faire avant toute épargne.</p><div class="formula">chaque mois : 300 € vers la provision<br><span>+</span> le mois de la charge : payée par la provision<br><span>=</span> un quotidien identique toute l'année</div><p>Le mois où elle tombe, l'accueil vous la montre : validez-la quand elle passe. Déjà notée dans vos dépenses ? Dites-le, elle ne comptera pas deux fois.</p><p class="soft small">Ces charges ne vont jamais dans ce qui part tout seul : elles se rangent dans votre provision pour charges, dans Mon plan.</p>` },
   { e: 'clin-doeil', p: 'point', t: '4. Votre compte, toujours aligné', b: `<p>De temps en temps, dans Réglages, <b>« Comparer avec mon compte »</b> : vous tapez votre solde, Pépite vous dit s'il colle avec votre plan, et vous aide à régler l'écart.</p><p>Un montant change (loyer, impôts, assurance) ? Modifiez la ligne : Pépite vous demande s'il compte <b>dès ce mois-ci ou à partir du mois prochain</b>. Le mois en cours reste juste.</p>` },
@@ -1539,16 +1544,16 @@ const LOGRULE = 'Un crédit immobilier est une charge, qu\'il s\'agisse de votre
 const epLignes = L => L.filter(r => r.categorie !== 'provision').map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small><span class="dot" style="background:${FAMCOL[r.categorie]}"></span>${B.CATS[r.categorie].label} · ${isAuto(r) ? 'automatique' : 'à cocher'}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('');
 // Bloc 2 : avec ce qui reste, ce que je place (et où) et ce que je garde en épargne de précaution.
 function epSection(reste) {
-  const L = lignesEp().sort((a, b) => B.mensuel(b) - B.mensuel(a)), tot = epPlan(), rev = B.revenusMensuels(RECS);
+  const L = lignesEp().filter(r => !provSubie(r)).sort((a, b) => B.mensuel(b) - B.mensuel(a)), tot = epChoix(), rev = B.revenusMensuels(RECS);
   const plac = L.filter(r => !B.FAMILLES[r.categorie].precaution && !B.FAMILLES[r.categorie].provision), prec = L.filter(r => B.FAMILLES[r.categorie].precaution), prov = L.filter(r => B.FAMILLES[r.categorie].provision);
   const sum = A => A.reduce((x, r) => x + B.mensuel(r), 0), libre = reste - tot;
   const fam = {}; for (const r of L) fam[r.categorie] = (fam[r.categorie] || 0) + B.mensuel(r);
   const pc = v => tot ? Math.round(v / tot * 100) : 0, perte = L.filter(r => B.FAMILLES[r.categorie].perte).reduce((x, r) => x + B.mensuel(r), 0);
   const cible = besoin() * (F.reglages.moisCoussin || 3);
   return `<section class="card ep"><h3>2. Ce que je mets de côté chaque mois</h3>
-<p class="soft small">Il vous reste <b>${eu(reste, true)}</b> par mois. Décidez ce que vous provisionnez, gardez en précaution et placez chaque mois : c'est votre objectif, Pépite vous aide à le tenir. Tous les montants de ce bloc sont mensuels.</p>
+<p class="soft small">Une fois payé tout ce qui est subi, vous pouvez mettre de côté <b>${eu(reste, true)}</b> par mois. Décidez ce que vous provisionnez pour vos projets, gardez en précaution et placez : c'est votre objectif, Pépite vous aide à le tenir. Tous les montants de ce bloc sont mensuels.</p>
 ${objLigne()}
-<h4>🎯 Mes provisions <span class="iv">${money(sum(prov), '', true)}</span></h4>
+<h4>🎯 Mes provisions pour des projets <span class="iv">${money(sum(prov), '', true)}</span></h4>
 ${prov.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r), '', true)}</span></button>`).join('') || '<p class="soft small">Vacances, Noël, entretien de la voiture… Mettez de côté chaque mois, puis payez avec : la dépense ne pèsera pas sur votre quotidien du mois.</p>'}
 <button class="link" data-act="provnew">+ Ajouter une provision</button>
 <h4>🛟 Mon épargne de précaution <span class="iv">${money(sum(prec), '', true)}</span></h4>
@@ -1583,14 +1588,15 @@ ${B.EPARGNE_CATS.map(k => { const f = B.FAMILLES[k], c = B.CATS[k]; return `<div
 }
 function planView() {
   const R = F.reglages, rev = B.revenusMensuels(RECS), prel = prelMois();
-  const bud = VIECATS.reduce((x, k) => x + ((R.budgetsCat || {})[k] || 0), 0), reste = rev - prel - bud;
+  const sub = subMois(), bud = VIECATS.reduce((x, k) => x + ((R.budgetsCat || {})[k] || 0), 0), reste = rev - prel - sub - bud;
   const row = (act, extra, t, sub, v) => `<button class="pl" data-act="${act}" ${extra}><span><b>${t}</b><small>${sub}</small></span><span class="iv">${v}</span>${I.chev}</button>`;
   return `${topbar()}<main class="view"><h2>Mon plan</h2>
 <section class="card plan"><h3>1. Chaque mois</h3>
 ${row('recs', 'data-v="entree"', 'Ce qui rentre', 'Salaires, loyers perçus, allocations', `<span class="g">+${money(rev, '', true)}</span>`)}
 ${row('recs', 'data-v="sortie"', 'Ce qui part tout seul', blocRecs().length ? 'Dont des charges trimestrielles à ranger dans votre provision' : 'Loyer ou crédit de la maison, énergie, assurances, abonnements…', `−${money(prel, '', true)}`)}
+${sub || provCh() ? row('subies', '', 'Mes dépenses certaines à venir', `Lissées chaque mois : ${et(lignesEp().filter(provSubie).map(r => esc(r.libelle).toLowerCase()))}`, `−${money(sub, '', true)}`) : ''}
 ${row('quot', '', 'Ce qui va partir au cours du mois', serre() ? `Votre quotidien, serré de ${eu(serre(), true)} par mois` : 'Votre quotidien : courses, carburant, sorties…', `−${money(bud, '', true)}`)}
-<div class="pl total"><span><b>Ce qu'il me reste</b><small>à placer et à mettre de côté</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
+<div class="pl total"><span><b>Ce que je peux vraiment mettre de côté</b><small>une fois payé tout ce qui est subi</small></span><span class="iv ${reste < 0 ? 'neg' : ''}">${money(reste, '', true)}</span></div>
 ${reste < 0 ? '<p class="warn small">Vos dépenses dépassent vos revenus. Avant d\'épargner, revoyez ce qui part tout seul ou votre quotidien.</p>' : ''}</section>
 ${epSection(reste)}
 <h4>4. Mon diagnostic</h4>
@@ -1898,11 +1904,11 @@ ${s === 0 ? `<div class="footlinks"><button class="link" data-act="logout">Chang
 /* ---------- y arriver : ce que je veux mettre de côté (les lignes du bloc 2), l'écart avec ce qui reste, et où le trouver ---------- */
 // Un seul calcul pour le plan, « Y arriver », l'accompagnement et le diagnostic : revenus − prélèvements − budgets du quotidien.
 function objCalc() {
-  const O = epPlan(); if (!O) return null;
+  const O = epChoix(); if (!O) return null;
   const bc = F.reglages.budgetsCat || {}, moy = moyennes();
   const quot = VIECATS.reduce((x, k) => x + (bc[k] || 0), 0);
   const b0 = F.reglages.base0 || {}, postes = B.POSTES_BAISSE.filter(cat => bc[cat]).map(cat => ({ cat, base: bc[cat], base0: b0[cat] }));
-  const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois(), quot, postes });
+  const r = B.planObjectif({ objectif: O, rev: B.revenusMensuels(RECS), prel: prelMois() + subMois(), quot, postes });
   // Moins d'un euro d'écart (des centimes) : l'objectif est tenu.
   return { ...r, ...(r.ecart < 100 ? { ecart: 0, manque: 0 } : {}), O, quot, moy, prov: lignesProv().reduce((x, l) => x + B.mensuel(l), 0) };
 }
@@ -2020,7 +2026,7 @@ ${f === 'sortie' ? chInfo(bl, ligne) + epAutoInfo() : ''}
 function epAutoInfo() {
   const L = lignesEp().filter(isAuto); if (!L.length) return '';
   const t = L.reduce((x, r) => x + B.mensuel(r), 0);
-  return `<h4>Partent aussi tout seuls : vos virements vers l'épargne</h4><p class="soft small">Ils quittent votre compte chaque mois, mais l'argent reste à vous. Ils sont comptés dans « Ce que je mets de côté chaque mois », pas ici.</p>${L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${r.categorie === 'provision' ? 'provision' : (B.FAMILLES[r.categorie] || {}).precaution ? 'épargne de précaution' : 'placement'} · le ${jr(r.jour)}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}</small></span><span class="opm">${money(B.mensuel(r))}</span></button>`).join('')}<p class="small">Vers l'épargne : <b>${eu(t, true)}</b> par mois.</p>`;
+  return `<h4>Partent aussi tout seuls : vos virements vers l'épargne</h4><p class="soft small">Ils quittent votre compte chaque mois, mais l'argent reste à vous. Ils ne sont pas dans ce total : les dépenses certaines à venir ont leur ligne dans Mon plan, le reste est dans « Ce que je mets de côté chaque mois ».</p>${L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${r.categorie === 'provision' ? (provSubie(r) ? 'dépense certaine à venir' : 'provision pour un projet') : (B.FAMILLES[r.categorie] || {}).precaution ? 'épargne de précaution' : r.categorie === 'epenfants' ? 'épargne des enfants' : 'placement'} · le ${jr(r.jour)}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}</small></span><span class="opm">${money(B.mensuel(r))}</span></button>`).join('')}<p class="small">Vers l'épargne : <b>${eu(t, true)}</b> par mois.</p>`;
 }
 // Les charges qui ne tombent pas tous les mois ne sont pas ici : elles vivent dans la provision pour charges (Mon plan).
 function chInfo(bl, ligne) {
@@ -2082,6 +2088,7 @@ ${isCh ? `<label>Jour du virement vers votre livret<small class="soft">chaque mo
 ${!isCh && enBloc(r) ? `<label>${r.frequence === 'annuelle' ? 'Mois' : 'Premier mois'}<select data-f="rec.mois">${MOIS.map((m, i) => opt(i + 1, m, r.mois || new Date().getMonth() + 1)).join('')}</select></label>${charge && r.id ? `<p class="small">Cette charge ne tombe pas tous les mois : sa place est dans votre provision pour charges. <button class="link" data-act="chmig">L'y ranger</button></p>` : ''}` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.auto" ${('auto' in r ? r.auto : isAuto(r)) ? 'checked' : ''}><span>${r.sens === 'entree' ? 'Versé automatiquement sur mon compte' : ep ? 'Versé automatiquement (virement programmé ou prélèvement)' : 'Prélevé automatiquement'} : déjà déduit de votre plan. Décochez si vous le réglez vous-même : il apparaîtra dans « À cocher ».</span></label>
 ${r.sens === 'entree' ? `<label class="chk"><input type="checkbox" data-f="rec.estPaie" ${r.estPaie ? 'checked' : ''}><span>C'est ma paie principale (sa date sert à savoir quel mois votre épargne finance)</span></label>` : ''}
+${prov && !isCh ? `<label class="chk"><input type="checkbox" data-f="rec.subie" ${provSubie(r) ? 'checked' : ''}><span>Dépense certaine : elle tombera quoi qu'il arrive (impôts, charges…). Décochez pour un projet que vous choisissez (vacances, voiture…).</span></label>` : ''}
 <label class="chk"><input type="checkbox" data-f="rec.pause" ${r.actif === false ? 'checked' : ''}><span>En pause</span></label>
 ${r.id && (RECS.find(x => x.id === r.id) || {}).categorie === 'provision' && !B.estEpargne(r) ? `<p class="small warn">⚠️ Avec cette famille, la ligne quitte vos provisions et passe dans ce qui part tout seul : sa cagnotte et ses charges ne seront plus suivies.</p>` : ''}${r.id && isCh && arm === 'recdel' ? `<p class="small warn">⚠️ Supprimer la provision, c'est retirer ${et((r.charges || []).map(c => `« ${esc(c.l)} »`)) || 'vos charges'} de votre plan : elles ne seront plus prévues nulle part, et votre objectif paraîtra plus facile qu'il ne l'est. Pour arrêter les versements un temps, cochez plutôt « En pause ».</p>` : ''}${r.id && r.categorie === 'abonnements' && sheet.back !== 'abos' ? '<p class="small"><button class="link" data-act="abos">Voir et détailler tous mes abonnements</button></p>' : ''}<div class="row">${r.id ? `<button class="btn danger sm" data-act="recdel">${arm === 'recdel' ? 'Confirmer' : 'Supprimer'}</button>` : ''}<button class="btn sm" data-act="recsave">Enregistrer</button></div></div>`;
 }
@@ -2198,6 +2205,9 @@ function sheetView() {
   else if (t === 'avs') h = avSheet();
   else if (t === 'hq') h = horsSheet();
   else if (t === 'cpt') h = cptSheet();
+  else if (t === 'subies') { const L = lignesEp().filter(provSubie), tt = L.reduce((x, r) => x + B.mensuel(r), 0); h = simpleSheet('Mes dépenses certaines à venir', `<p class="soft small">Des dépenses qui tomberont quoi qu'il arrive, mais pas tous les mois : charges trimestrielles ou annuelles, hausse d'impôts annoncée… Chaque mois, vous en mettez une part de côté sur un livret réservé. Ce n'est pas un choix d'épargne : Pépite les compte avec ce qui est subi, avant ce que vous pouvez mettre de côté.</p>
+${L.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small>cagnotte : ${eu(Math.max(0, cagnotte(r.id)), true)} · ${isAuto(r) ? 'automatique' : 'à cocher'}${!epActif(r, B.debutMois(today())) ? ` · à partir ${deMois(epDes(r))}` : ''}${estCh(r) && (r.charges || []).length ? ` · paie ${et((r.charges || []).map(c => esc(c.l)))}` : ''}</small></span><span class="opm">${money(B.mensuel(r))}</span></button>`).join('') || '<p class="soft small">Aucune pour l\'instant.</p>'}
+${L.length ? `<p class="small">Total : <b>${eu(tt, true)}</b> par mois.</p>` : ''}<div class="row"><button class="btn sm" data-act="provnew">Ajouter</button></div>`); }
   else if (t === 'sortnew') { const P = provCh(); h = simpleSheet('Qu\'est-ce qui part ?', `<p class="soft small">Ce qui quitte votre compte tout seul n'est pas toujours une dépense : un virement vers votre épargne reste à vous. Pépite les range à part.</p>
 <button class="opt-c" data-act="recnew" data-v="sortie"><b>🧾 Une charge chaque mois</b><small>Loyer, crédit, énergie, assurance, abonnement, impôt mensualisé : de l'argent dépensé.</small></button>
 <button class="opt-c" data-act="chgo"><b>📅 Une charge qui ne tombe pas tous les mois</b><small>Taxe foncière, copropriété, assurance annuelle : ${P ? 'elle rejoint votre provision pour charges' : 'Pépite crée une provision pour charges qui la paiera'}.</small></button>
@@ -2421,6 +2431,7 @@ const ACT = {
   chgo: () => { const P = provCh(); if (P) return ACT.recedit({ dataset: { id: P.id, b: 'plan' } }); sheet = { t: 'rec', back: 'plan', r: { sens: 'sortie', libelle: 'Provision pour charges', m: '', categorie: 'provision', frequence: 'mensuelle', jour: 1, actif: true, auto: false, pourCharges: true, init: F.reglages.pc && F.reglages.pc.init ? inEuro(F.reglages.pc.init) : '', charges: [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }] } }; },
   provnew: () => { sheet = { t: 'provnew' }; },
   sortnew: () => { sheet = { t: 'sortnew' }; },
+  subies: () => { sheet = { t: 'subies' }; },
   chdbl: async el => { const r = RECS.find(x => x.id === el.dataset.id); if (!r) return; if (arm !== 'chdbl' + r.id) { arm = 'chdbl' + r.id; return flash('Touchez encore pour retirer', `« ${r.libelle} » sortira de ce qui part tout seul.`); } arm = null; await deleteDoc(doc(col('recurrences'), r.id)); flash('Retiré', 'Vos charges trimestrielles ne sont plus comptées qu\'une fois, dans votre provision.'); },
   chdblno: () => { ls.set('pb-dbl-non', [...(ls.get('pb-dbl-non', '') || '').split(',').filter(Boolean), ...chDoublons().map(r => r.id)].join(',')); },
   chadd: () => { sheet.r.charges = [...(sheet.r.charges || []), { id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'divers' }]; },
@@ -2454,7 +2465,7 @@ const ACT = {
     if (!m) return flash(isCh ? 'Indiquez au moins une charge et son montant' : 'Indiquez un montant');
     const data = { libelle: (r.libelle || '').trim() || (B.CATS[r.categorie] || B.CATS_IN[r.categorie] || {}).label || 'Opération', sens: r.sens, montant: m, categorie: r.categorie, frequence: r.frequence || 'mensuelle', jour: Number(r.jour) || 1, mois: Number(r.mois) || new Date().getMonth() + 1, actif: !r.pause && r.actif !== false ? true : false, estPaie: !!r.estPaie };
     if ('pause' in r) data.actif = !r.pause;
-    if (data.categorie === 'provision' && !isCh) data.ic = r.ic || provIc(data.libelle);
+    if (data.categorie === 'provision' && !isCh) { data.ic = r.ic || provIc(data.libelle); if ('subie' in r) data.subie = !!r.subie; }
     data.manuel = !('auto' in r ? r.auto : isAuto(r));
     if (isCh) { data.frequence = 'mensuelle'; if (ch.length) { data.charges = ch; data.pourCharges = true; } }
     // Virement automatique déclaré : on retient son montant, pour signaler s'il faut l'ajuster quand les charges changent.
