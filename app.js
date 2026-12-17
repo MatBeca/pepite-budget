@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.53.1';
+const VERSION = 'v2.54.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1199,8 +1199,8 @@ function pointCard() {
 ${b.reste > 0 && !P.bonus ? `<p class="soft small">Ces ${eu(b.reste, true)} sont peut-être encore sur votre compte. Si vous les mettez de côté, dites-le : votre épargne grossit d'autant.</p><div class="row"><button class="btn ghost sm" data-act="ptbonus" data-m="${m.start}" data-v="${b.reste}">J'ai mis ${eu(b.reste, true)} de côté</button></div>` : ''}
 ${verifHTML(m, b, e)}<p><b>Votre compte courant est-il dans le vert ?</b></p><div class="pills">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="pill" data-act="ptvert" data-m="${m.start}" data-v="${v ? 1 : 0}" aria-pressed="${P.vert === v}">${l}</button>`).join('')}</div>
 ${P.vert === false ? '<p class="soft small">Ça arrive. Regardez dans l\'historique ce qui n\'a pas été noté, et revoyez les budgets ci-dessous : c\'est souvent un poste sous-estimé.</p>' : ''}
-${saisonHTML(m)}${baissesHTML()}${lst.length ? `<h4>Vos budgets à revoir</h4><p class="soft small">Pour chaque poste, Pépite propose la moyenne de vos ${lst[0].n > 1 ? `${lst[0].n} derniers mois` : 'dépenses du mois'}. Gardez votre budget pour faire mieux, ou calez-le sur la réalité.</p>${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers, cal = ptSel[a.k] === 'caler'; if (a.saison) { const pm = Math.ceil(a.surplus / 12 / 100) * 100, nomP = B.PROV_SAISON[a.ms] || 'Saison'; return `<div class="ajl"><p><b>${c.ic} ${VIELBL[a.k] || c.label}</b><small>${eu(Math.max(0, a.dep), true)} dépensés pour ${eu(a.bud, true)} prévus</small></p><p class="small">C'est de saison (${B.NOM_SAISON[a.ms] || 'la saison'}) : votre budget habituel tient, inutile de le relever toute l'année. L'an prochain, une provision « ${nomP} » de ${eu(pm, true)} par mois couvrira ces ${eu(a.surplus, true)}.</p>${lignesProv().some(r => r.libelle === nomP) ? '' : `<div class="row"><button class="btn ghost sm" data-act="recnew" data-v="epargne" data-c="provision" data-l="${esc(nomP)}" data-m="${inEuro(pm)}">Créer la provision « ${esc(nomP)} »</button></div>`}</div>`; }
-  return `<div class="ajl"><p><b>${c.ic} ${VIELBL[a.k] || c.label}</b><small>${eu(Math.max(0, a.dep), true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois${a.moy !== a.dep ? ', hors effet de saison' : ''}` : ''}</small></p><div class="pills"><button class="pill" data-act="ptsel" data-k="${a.k}" data-v="garder" aria-pressed="${!cal}">${a.bud ? `Garder ${eu(a.bud, true)}` : 'Pas de budget'}</button><button class="pill" data-act="ptsel" data-k="${a.k}" data-v="caler" aria-pressed="${cal}">Passer à ${eu(a.prop, true)}</button></div></div>`; }).join('')}${ptEffet(lst)}` : ''}
+${saisonHTML(m)}${baissesHTML()}${lst.length ? `<h4>Vos budgets à revoir</h4><p class="soft small">Pour chaque poste, Pépite propose la moyenne de vos ${lst[0].n > 1 ? `${lst[0].n} derniers mois` : 'dépenses du mois'}. Gardez votre budget pour faire mieux, ou calez-le sur la réalité. Un dépassement qui ne se reproduira pas (une hospitalisation, une grosse réparation) ? « Exceptionnel ce mois-ci » : le budget ne bouge pas, et ce mois ne comptera pas dans les moyennes de ce poste.</p>${lst.map(a => { const c = B.CATS[a.k] || B.CATS.divers, cal = ptSel[a.k] === 'caler'; if (a.saison) { const pm = Math.ceil(a.surplus / 12 / 100) * 100, nomP = B.PROV_SAISON[a.ms] || 'Saison'; return `<div class="ajl"><p><b>${c.ic} ${VIELBL[a.k] || c.label}</b><small>${eu(Math.max(0, a.dep), true)} dépensés pour ${eu(a.bud, true)} prévus</small></p><p class="small">C'est de saison (${B.NOM_SAISON[a.ms] || 'la saison'}) : votre budget habituel tient, inutile de le relever toute l'année. L'an prochain, une provision « ${nomP} » de ${eu(pm, true)} par mois couvrira ces ${eu(a.surplus, true)}.</p>${lignesProv().some(r => r.libelle === nomP) ? '' : `<div class="row"><button class="btn ghost sm" data-act="recnew" data-v="epargne" data-c="provision" data-l="${esc(nomP)}" data-m="${inEuro(pm)}">Créer la provision « ${esc(nomP)} »</button></div>`}</div>`; }
+  return `<div class="ajl"><p><b>${c.ic} ${VIELBL[a.k] || c.label}</b><small>${eu(Math.max(0, a.dep), true)} dépensés pour ${a.bud ? `${eu(a.bud, true)} prévus` : 'aucun budget prévu'}${a.n > 1 ? ` · moyenne ${eu(a.moy, true)} sur ${a.n} mois${a.moy !== a.dep ? ', hors effet de saison' : ''}` : ''}</small></p><div class="pills"><button class="pill" data-act="ptsel" data-k="${a.k}" data-v="garder" aria-pressed="${!cal && ptSel[a.k] !== 'exc'}">${a.bud ? `Garder ${eu(a.bud, true)}` : 'Pas de budget'}</button><button class="pill" data-act="ptsel" data-k="${a.k}" data-v="caler" aria-pressed="${cal}">Passer à ${eu(a.prop, true)}</button>${a.dep > a.bud ? `<button class="pill" data-act="ptsel" data-k="${a.k}" data-v="exc" aria-pressed="${ptSel[a.k] === 'exc'}">Exceptionnel ce mois-ci</button>` : ''}</div></div>`; }).join('')}${ptEffet(lst)}` : ''}
 <div class="row"><button class="btn gr full" data-act="ptfin" data-m="${m.start}">Terminer le point</button></div></section>`;
 }
 
@@ -1221,6 +1221,7 @@ function saisonHTML(m) {
 // Point du mois : budgets calés poste par poste (par défaut on garde), et ce que ça change pour l'objectif d'épargne.
 let ptSel = {};
 const ptChoisis = lst => lst.filter(a => !a.saison && ptSel[a.k] === 'caler');
+const ptExc = lst => lst.filter(a => !a.saison && ptSel[a.k] === 'exc');
 function ptEffet(lst) {
   const ch = ptChoisis(lst); if (!ch.length) return '';
   const d = ch.reduce((x, a) => x + a.prop - a.bud, 0), c = objCalc(), manque = c ? Math.max(0, c.O - (c.capacite - d)) : 0;
@@ -1265,7 +1266,9 @@ function moisPasses(n = 6) {
 const moisComplets = (n = 6) => moisPasses(n + 1).slice(1).filter(m => m.start >= debutSuivi());
 // Saisons : propre historique dès qu'un même mois existe l'an passé, repère de départ sinon.
 const coefMois = (k, start) => B.coefSaison(OPS.filter(B.estNotee), k, start, moisComplets(13));
-const ajusts = () => B.ajustements(OPS.filter(B.estNotee), F.reglages.budgetsCat || {}, moisComplets(3), VIECATS, coefMois);
+// Un poste déclaré exceptionnel au point d'un mois (hospitalisation, grosse réparation) ne fausse plus ses moyennes.
+const estExc = (k, m) => ((points()[m] || {}).exc || []).includes(k);
+const ajusts = () => B.ajustements(OPS.filter(B.estNotee), F.reglages.budgetsCat || {}, moisComplets(3), VIECATS, coefMois, estExc);
 
 
 /* ---------- visite guidée ---------- */
@@ -2120,8 +2123,9 @@ function moyennes() {
   const cs = moisComplets(6);
   if (!cs.length) return null;
   const t = {};
-  for (const c of cs) for (const o of OPS) if (o.date >= c.start && o.date < c.next && B.valDep(o) && B.estNotee(o)) t[B.catDep(o)] = (t[B.catDep(o)] || 0) + B.valDep(o);
-  for (const k in t) t[k] = Math.round(t[k] / cs.length);
+  const n = {};
+  for (const c of cs) for (const o of OPS) if (o.date >= c.start && o.date < c.next && B.valDep(o) && B.estNotee(o) && !estExc(B.catDep(o), c.start)) t[B.catDep(o)] = (t[B.catDep(o)] || 0) + B.valDep(o);
+  for (const k in t) { const nk = cs.filter(c => !estExc(k, c.start)).length || 1; t[k] = Math.round(t[k] / nk); }
   t._n = cs.length;
   return t;
 }
@@ -2511,7 +2515,8 @@ const ACT = {
     const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
     if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
     if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(r => isAuto(r) && epActif(r, k)); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
-    const ch = ptChoisis(ajusts());
+    const ch = ptChoisis(ajusts()), ex = ptExc(ajusts());
+    if (ex.length) up[`points.${k}.exc`] = ex.map(a => a.k);
     if (ch.length) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of ch) bc[a.k] = a.prop; Object.assign(up, majHabituels(bc)); up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
     await updateDoc(fRef(), up); ptSel = {}; flash(ch.length ? `${ch.length > 1 ? `${ch.length} budgets ajustés` : 'Budget ajusté'}` : 'Point du mois fait', 'À dans un mois.'); },
   ptsel: el => { ptSel[el.dataset.k] = el.dataset.v; },

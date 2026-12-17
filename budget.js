@@ -264,7 +264,8 @@ export function coefSaison(ops, k, start, histo = []) {
 // Budgets à revoir au point du mois. Les dépenses sont ramenées à un mois ordinaire (divisées par le coefficient
 // de saison) avant d'en faire la moyenne : décembre ne gonfle pas le budget cadeaux de toute l'année. Un dépassement
 // expliqué par la saison est signalé comme tel (saison: true), sans proposer de relever le budget.
-export function ajustements(ops, budgetsCat = {}, mois = [], cats = [], coef = () => 1) {
+// exc(k, début du mois) : ce poste a été déclaré exceptionnel ce mois-là, le mois ne compte pas dans sa moyenne.
+export function ajustements(ops, budgetsCat = {}, mois = [], cats = [], coef = () => 1, exc = () => false) {
   if (!mois.length) return [];
   const last = mois[0], ref = mois.slice(0, 3);
   const sum = (m, k) => ops.reduce((s, o) => s + (!o.recurrenceId && catDep(o) === k && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
@@ -274,11 +275,11 @@ export function ajustements(ops, budgetsCat = {}, mois = [], cats = [], coef = (
     if (!dep) continue; // rien noté : on ne baisse pas un budget sur une absence de saisie
     if (!bud && dep < 3000) continue;
     if (bud && Math.abs(dep - bud) < Math.max(2000, bud * 0.1)) continue;
-    const moy = Math.round(ref.reduce((s, m) => s + sum(m, k) / coef(k, m.start), 0) / ref.length);
+    const refK = ref.filter(m => m === last || !exc(k, m.start)), moy = Math.round(refK.reduce((s, m) => s + sum(m, k) / coef(k, m.start), 0) / refK.length);
     if (cl >= 1.15 && dep > bud && dep / cl <= Math.max(bud * 1.1, bud + 2000)) { out.push({ k, bud, dep, moy, prop: bud, n: ref.length, saison: true, surplus: dep - bud, ms: moisNum(last.start) }); continue; }
     const prop = Math.max(1000, Math.round(moy / 1000) * 1000);
     if (prop === bud) continue;
-    out.push({ k, bud, dep, moy, prop, n: ref.length });
+    out.push({ k, bud, dep, moy, prop, n: refK.length });
   }
   return out.sort((a, b) => Math.abs(b.dep - b.bud) - Math.abs(a.dep - a.bud));
 }
