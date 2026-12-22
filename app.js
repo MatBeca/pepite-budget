@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.54.3';
+const VERSION = 'v2.55.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -57,7 +57,7 @@ let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [], opsOk
 let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
 let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '', qui: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
-let ob = null, padS = null, arm = null, showCalc = false, calcInit = false, quiDemande = false, focusAll = false, quotAll = false;
+let ob = null, padS = null, arm = null, calcInit = false, quiDemande = false, focusAll = false, quotAll = false;
 const dOuv = new Set();
 let theme = ls.get('pb-theme', 'light'), discret = ls.get('pb-discret', '0') === '1', reveal = false, revealT = null;
 let pinHash = ls.get('pb-pin', ''), unlocked = !pinHash, pinBuf = '', pinErr = false;
@@ -819,7 +819,7 @@ const avSous = o => [o.avance !== AV_ANON && o.note ? esc(o.note) : '', `du ${dS
 function avCard() {
   const L = avOuvertes(); if (!L.length) return '';
   const tot = L.reduce((x, o) => x + avReste(o), 0);
-  return `<section class="card"><h3>↪️ À récupérer : ${eu(tot, true)}</h3>${L.map(o => `<div class="ppl"><span class="cic">↪️</span><span><b>${esc(avTitre(o))} · ${eu(avReste(o), true)}</b><small>${avSous(o)}</small></span><button class="btn sm" data-act="avun" data-id="${o.id}">Remboursé</button></div>`).join('')}<p class="soft small">Ces avances ne comptent pas dans votre quotidien. <button class="link" data-act="avs">Remboursé en partie ou jamais ?</button></p></section>`;
+  return `<section class="card"><h3>↪️ À récupérer : ${eu(tot, true)}</h3>${L.map(o => `<div class="ppl"><span class="cic">↪️</span><span><b>${esc(avTitre(o))} · ${eu(avReste(o), true)}</b><small>${avSous(o)}</small></span><button class="btn sm" data-act="avun" data-id="${o.id}">Remboursé</button></div>`).join('')}<p class="small"><button class="link" data-act="avs">Remboursé en partie ou jamais ?</button></p></section>`;
 }
 function avSheet() {
   const L = avOuvertes(); if (!L.length) return simpleSheet('À récupérer', '<p>Plus rien à récupérer.</p>');
@@ -1341,7 +1341,7 @@ function santeJour(c, ry) {
   const tous = x, v = tous.filter(i => i.niv === 'vert').length;
   return `<button class="sfmini" data-act="diag" aria-label="Voir mon diagnostic"><span class="dots">${tous.map(i => `<i class="${i.niv}"></i>`).join('')}</span><span>${v} au vert sur ${tous.length}</span>${I.chev}</button>`;
 }
-let heroAct = '';
+let heroAct = '', heroCourt = ''; // la décision à prendre, et la cause en deux mots pour la carte de l'accueil
 // Pourquoi on est en avance sur le prévu : on part des dépenses réellement notées ce mois-ci, jamais d'une supposition.
 function avanceCause(c, ry) {
   const bc = F.reglages.budgetsCat || {}, dep = OPS.filter(o => o.sens === 'sortie' && B.estNotee(o) && o.date >= c.start && o.date < c.next && o.date >= debutSuivi());
@@ -1352,6 +1352,7 @@ function avanceCause(c, ry) {
   if (chq.length && C >= ry.ecart * 0.5) {
     const pre = (F.epargne || 0) >= C, pl = chq.length > 1;
     const ids = chq.map(o => o.id).join(',');
+    heroCourt = 'vos charges trimestrielles';
     heroAct = `<div class="row">${pre ? `<button class="btn sm" data-act="precop" data-id="${ids}">${pl ? 'Les prendre' : 'La prendre'} sur ma précaution</button>` : ''}<button class="btn ghost sm" data-act="chqquot" data-id="${ids}">Non, je ${pl ? 'les' : 'la'} garde sur mon quotidien</button></div>`;
     return `Ce n'est pas un dérapage : ${et(chq.map(o => `${nom(o)} (${eu(o.montant, true)})`))}, ${pl ? 'des charges trimestrielles payées' : 'une charge trimestrielle payée'} avant que votre provision pour charges soit remplie. ${pre ? `Vous pouvez ${pl ? 'les' : 'la'} prendre sur votre épargne de précaution (il faudra virer ${eu(C, true)} de votre livret vers votre compte) : votre quotidien retrouve ces ${eu(C, true)}. Ou ${pl ? 'les' : 'la'} garder sur votre quotidien, comme vous l'avez fait jusqu'ici.` : 'Elle pèse sur votre quotidien ce mois-ci seulement : une fois la provision remplie, plus aucun mois ne sera chargé.'}`;
   }
@@ -1359,6 +1360,7 @@ function avanceCause(c, ry) {
   const hors = dep.filter(o => !(bc[o.categorie] > 0) && !o.quot).sort((x, y) => y.montant - x.montant), H = hors.reduce((t, o) => t + o.montant, 0);
   if (H >= ry.ecart * 0.5) {
     const o = hors[0], pre = (F.epargne || 0) >= o.montant;
+    heroCourt = o.note && o.note.length <= 22 ? nom(o) : (B.CATS[o.categorie] || B.CATS.divers).label.toLowerCase();
     heroAct = `<div class="row">${pre ? `<button class="btn sm" data-act="precop" data-id="${o.id}">La prendre sur ma précaution</button>` : ''}<button class="btn ghost sm" data-act="horsquot" data-id="${o.id}">Non, c'est du quotidien</button></div>`;
     return `${hors.length > 1 ? `Surtout des dépenses hors budget (${eu(H, true)}), dont ${nom(o)}` : `C'est votre dépense non prévue ${nom(o)}`} : ${eu(o.montant, true)}. ${pre ? `Exceptionnelle ? Vous pouvez la prendre sur votre épargne de précaution (il faudra virer ${eu(o.montant, true)} de votre livret vers votre compte) : votre quotidien ne la portera plus.` : 'Vos autres postes devront la compenser d\'ici la fin du mois.'}`;
   }
@@ -1368,6 +1370,7 @@ function avanceCause(c, ry) {
   for (const o of dep) par[o.categorie] = (par[o.categorie] || 0) + o.montant;
   const top = Object.entries(par).filter(([cat]) => bc[cat] > 0).map(([cat, v]) => ({ cat, v, av: v - bc[cat] * k })).sort((x, y) => y.av - x.av)[0];
   if (!top || top.av <= 0) return '';
+  heroCourt = posteLbl(top.cat).toLowerCase();
   const cs = coefMois(top.cat, c.start), sai = cs >= 1.2 ? ` C'est de saison (${B.NOM_SAISON[B.moisNum(c.start)] || 'la saison'}) : d'habitude, ce poste monte ce mois-ci.` : '';
   // Un poste vital (santé, enfants) ne se rogne pas : on indique plutôt où compenser, parmi les postes plaisir qui ont encore de la marge.
   const marge = Object.keys(bc).filter(k => envDe(k) === 'plaisir' && bc[k] - (par[k] || 0) > 0).map(k => ({ k, r: bc[k] - (par[k] || 0) })).sort((x, y) => y.r - x.r)[0];
@@ -1378,7 +1381,7 @@ function avanceCause(c, ry) {
 function conseilPoste(cat, c, comp) {
   const suiv = nomMois(B.moisSuivant(c.start));
   const T = {
-    sante: ` Ce poste ne se rogne pas : vos soins passent avant. Notez les remboursements de la Sécurité sociale et de la mutuelle quand ils arrivent, ils le feront redescendre.${comp} Si c'est souvent le cas, relevez votre budget santé dans Mon plan.`,
+    sante: ` Vos soins passent avant : notez les remboursements quand ils arrivent, ce poste redescendra.${comp}`,
     enfants: ` Les besoins des enfants ne se reportent pas toujours. Si c'est un achat ponctuel (vêtements, activité, matériel), c'est normal.${comp}`,
     courses: ` Si c'était un gros plein, il vous couvre pour plusieurs jours : cuisinez ce qui est déjà dans les placards avant de racheter.`,
     midi: ` Un repas apporté de temps en temps suffit souvent à le recaler, et vos titres-restaurant aussi s'il vous en reste.`,
@@ -1409,9 +1412,29 @@ function avCompte(c) {
   const sur = c.reste - av;
   return `<p class="small avc">↪️ ${eu(av, true)} avancés, pas encore rendus : votre compte les a en moins. ${sur > 0 ? `En attendant, dépensez au plus <b>${eu(sur, true)}</b> pour ne pas puiser dans l'argent qu'on vous doit.` : `<b>Votre reste ne couvre pas cette avance</b> : jusqu'au remboursement, chaque dépense creuse votre compte.`}</p>`;
 }
+// L'accueil tient en une phrase : où j'en suis. Le pourquoi et le quoi faire sont dans la fiche, à un toucher.
+function heroTitre(c, st, ry) {
+  if (c.budget + c.entrees <= 0) return 'Votre plan ne laisse rien pour le quotidien';
+  if (c.reste < 0) return `${eu(-c.reste, true)} de trop ce mois-ci`;
+  if (st.e === 'endormie') return st.txt.split('.')[0];
+  if (ry.prevu > 0 && ry.ecart > Math.max(2000, ry.prevu * 0.03)) return `${eu(ry.ecart, true)} dépensés en plus du prévu${heroCourt ? `, surtout ${heroCourt}` : ''}`;
+  return ry.ecart < -ry.prevu * 0.05 ? `Bien parti : ${eu(-ry.ecart, true)} de marge à ce jour` : 'Pile dans le rythme';
+}
+function moisSheet() {
+  const c = calc(), st = heroState(c), ry = rythme(c), hb = ry.prevu - VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0);
+  return simpleSheet(`Où j'en suis en ${nomMois(c.start)}`, `<p>${st.txt}</p>${heroAct}${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}${avCompte(c)}${chargesNote(c).map(t => `<p class="small">${t}</p>`).join('')}
+<h4>Le calcul</h4>
+<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}${reportDe(c) ? `<small>dont ${eu(reportDe(c), true)} d'écart avec votre compte</small>` : ''}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +. <button class="link" data-act="cpt">Comparer avec mon compte</button></p>
+${hb > 0 ? `<p class="soft small">Sur ces ${eu(ry.prevu, true)}, ${eu(hb, true)} ne sont affectés à aucun poste : ils sont encore libres.</p>` : ''}
+<h4>Ma santé financière</h4>${santeJour(c, ry)}`);
+}
+function avCourt(c) {
+  const av = avOuvertes().reduce((x, o) => x + avReste(o), 0); if (!av || c.reste <= 0) return '';
+  return `<p class="avc">↪️ ${c.reste > av ? `On vous doit ${eu(av, true)} : d'ici là, dépensez <b>${eu(c.reste - av, true)}</b> au plus.` : `On vous doit ${eu(av, true)} : d'ici là, votre compte est juste.`}</p>`;
+}
 function heroState(c) { const r = heroMsg(c); return r.e === 'endormie' ? r : { ...r, ...visage(c) }; }
 function heroMsg(c) {
-  heroAct = '';
+  heroAct = ''; heroCourt = '';
   const last = OPS.find(o => o.sens === 'sortie' && B.estNotee(o));
   const z = (F.jours0 || []).slice().sort().at(-1), lastD = [last?.date, z].filter(Boolean).sort().at(-1);
   const sansSaisie = lastD ? B.diffDays(lastD, today()) : B.diffDays(debutSuivi(), today());
@@ -1468,12 +1491,12 @@ function quotCard(c) {
   const imp = by.imprevu || 0; delete by.imprevu;
   for (const k of Object.keys(bc)) if (bc[k] && !(k in by)) by[k] = 0;
   const alerte = ([k, v]) => { const b = bc[k] ? Math.round(bc[k] * c.part / 100) * 100 : 0; return b && v > b ? 2 : b && v > b * tps / 100 + b * 0.1 ? 1 : 0; };
-  const rows0 = Object.entries(by).sort((a, b) => alerte(b) - alerte(a) || (bc[b[0]] || b[1]) - (bc[a[0]] || a[1])), nAl = Math.max(4, rows0.filter(r => alerte(r)).length), rows = quotAll ? rows0 : rows0.slice(0, nAl);
+  const rows0 = Object.entries(by).sort((a, b) => alerte(b) - alerte(a) || (bc[b[0]] || b[1]) - (bc[a[0]] || a[1])), rows = quotAll ? rows0 : rows0.slice(0, 3);
   if (!rows.length && !imp) return '';
-  return `<section class="card"><h3>Mon quotidien ${deMois(c.start)}</h3>${serreLigne()}${ticketsOn() ? `<p class="small">🍽️ Titres-restaurant : <b>${eu(Math.max(0, ticketsSolde()), true)}</b> disponibles. Les repas payés avec ne comptent pas dans votre quotidien.</p>` : ''}<p class="soft small">Dépensé face au budget ; le trait, c'est aujourd'hui.</p>${rows.map(([k, v0]) => { const cat = B.CATS[k] || B.CATS.divers, bud = bc[k] ? k1(bc[k]) : 0, v = Math.max(0, v0), plus = v0 < 0 ? ` · ${eu(-v0, true)} remboursés en plus, rendus au mois` : '', ov = bud && v > bud;
+  return `<section class="card"><h3>Mon quotidien ${deMois(c.start)}</h3>${quotAll ? serreLigne() : ''}${ticketsOn() ? `<p class="small">🍽️ Titres-restaurant : <b>${eu(Math.max(0, ticketsSolde()), true)}</b> disponibles</p>` : ''}${rows.map(([k, v0]) => { const cat = B.CATS[k] || B.CATS.divers, bud = bc[k] ? k1(bc[k]) : 0, v = Math.max(0, v0), plus = v0 < 0 ? ` · ${eu(-v0, true)} remboursés en plus, rendus au mois` : '', ov = bud && v > bud;
     const vite = bud && v > bud * tps / 100 + bud * 0.1;
-    return `<div class="poste"><div class="envh"><b>${cat.ic} ${VIELBL[k] || cat.label}</b><span>${money(v, '', true)}${bud ? ` <small>/ ${eu(bud, true)}</small>` : ''}</span></div>${bud ? `<div class="gauge trait${ov ? ' over' : vite ? ' vite' : ''}" style="--c:var(--blue)"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i><em style="left:${tps}%"></em></div><small class="moy">${ov ? `dépassé de ${eu(v - bud, true)}` : `reste ${eu(bud - v, true)}`}${vite && !ov ? ' · en avance sur le mois' : ''}${plus}${moy[k] != null ? ` · moyenne ${eu(moy[k], true)}` : ''}${(F.reglages.base0 || {})[k] > (bc[k] || 0) ? ` · habituellement ${eu(F.reglages.base0[k], true)}` : ''}</small>` : moy[k] != null || plus ? `<small class="moy">${moy[k] != null ? `moyenne ${eu(moy[k], true)} par mois` : ''}${plus && moy[k] == null ? plus.slice(3) : plus}</small>` : ''}</div>`; }).join('')}
-${rows0.length > rows.length ? `<button class="link more" data-act="quotall">Voir les ${rows0.length - rows.length} autres postes</button>` : quotAll && rows0.length > 4 ? '<button class="link more" data-act="quotall">Replier</button>' : ''}${imp ? `<div class="poste"><div class="envh"><b>⚡ Imprévus</b><span>${money(imp, '', true)}</span></div><small class="moy">Hors budgets : ils pèsent sur le mois, pas sur un poste.</small></div>` : ''}${quiLigne(c)}<p class="soft small">Total noté : ${eu(Math.max(0, c.depenses), true)}. <button class="link" data-act="quot">Modifier mes budgets</button></p></section>`;
+    return `<div class="poste"><div class="envh"><b>${cat.ic} ${VIELBL[k] || cat.label}</b><span>${money(v, '', true)}${bud ? ` <small>/ ${eu(bud, true)}</small>` : ''}</span></div>${bud ? `<div class="gauge trait${ov ? ' over' : vite ? ' vite' : ''}" style="--c:var(--blue)"><i style="width:${Math.min(100, Math.round(v / bud * 100))}%"></i><em style="left:${tps}%"></em></div><small class="moy">${ov ? `dépassé de ${eu(v - bud, true)}` : `reste ${eu(bud - v, true)}`}${vite && !ov ? ' · en avance sur le mois' : ''}${plus}${quotAll && moy[k] != null ? ` · moyenne ${eu(moy[k], true)}` : ''}${quotAll && (F.reglages.base0 || {})[k] > (bc[k] || 0) ? ` · habituellement ${eu(F.reglages.base0[k], true)}` : ''}</small>` : moy[k] != null || plus ? `<small class="moy">${moy[k] != null ? `moyenne ${eu(moy[k], true)} par mois` : ''}${plus && moy[k] == null ? plus.slice(3) : plus}</small>` : ''}</div>`; }).join('')}
+${rows0.length > rows.length ? `<button class="link more" data-act="quotall">Voir les ${rows0.length - rows.length} autres postes</button>` : quotAll && rows0.length > 3 ? '<button class="link more" data-act="quotall">Replier</button>' : ''}${imp ? `<div class="poste"><div class="envh"><b>⚡ Imprévus</b><span>${money(imp, '', true)}</span></div><small class="moy">Hors budgets : ils pèsent sur le mois, pas sur un poste.</small></div>` : ''}${quotAll ? `${quiLigne(c)}<p class="soft small">Total noté : ${eu(Math.max(0, c.depenses), true)}. <button class="link" data-act="quot">Modifier mes budgets</button></p>` : ''}</section>`;
 }
 // Jours sans saisie : on propose de les déclarer « sans dépense » pour garder la série.
 // Premiers jours du suivi : ce qui commence, et ce qui ne compte pas (les essais du rodage).
@@ -1533,15 +1556,13 @@ function homeView() {
   const c = calc(), st = heroState(c), ry = rythme(c);
   if (st.p === 'wave') ls.set('pb-wave', today());
   const M = marches(), mc = marcheCourante(M), next = mc && mc.actions.find(a => !a.done);
-  const fin = B.addDays(c.next, -1);
   return `${topbar()}<main class="view">
-<section class="hero${c.reste < 0 ? ' neg' : ''}"><h3 class="htitle">Ma santé financière</h3><div class="say">${MASCOT(st.e, 'hm', st.p)}<p>${st.txt}</p></div>${heroAct}
-${santeJour(c, ry)}
-<button class="cdjb" data-act="calc" aria-expanded="${showCalc}"><span class="lbl">Il vous reste ce mois-ci</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)} jusqu'au ${dLong(fin).replace(/^\w+ /, '')}${(() => { const bud = VIECATS.reduce((x, k) => x + ((F.reglages.budgetsCat || {})[k] || 0), 0), hb = ry.prevu - bud; return hb > 0 ? `, dont ${eu(hb, true)} encore libres` : ''; })()}${chargesNote(c).map(t => `<span class="lbl cn">${t}</span>`).join('')}</span>${showCalc ? '' : '<span class="tap">Touchez pour voir le calcul</span>'}</button>
-<div class="pace"><div class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></div><small><b>${eu(Math.max(0, ry.dep), true)} dépensés</b> · le trait, c'est aujourd'hui : ${ry.ecoule} jour${ry.ecoule > 1 ? 's' : ''} sur ${ry.jm}</small></div>${avCompte(c)}${st.btn ? `<div class="row"><button class="btn sm" data-act="go" data-v="${st.btn}">Voir mon plan</button></div>` : ''}
-${showCalc ? `<dl class="calc"><div><dt>Ce qui rentre</dt><dd class="g">+${money(c.rev, '', true)}</dd></div><div><dt>Ce qui part tout seul${chargesDetail(c)}${reportDe(c) ? `<small>dont ${eu(reportDe(c), true)} d'écart avec votre compte</small>` : ''}</dt><dd>−${money(c.prel, '', true)}</dd></div><div><dt>Ce que vous mettez de côté${repriseTxt(c, c.epargne)}</dt><dd>−${money(c.epargne, '', true)}</dd></div>${c.part < 1 ? `<div><dt>Pour le quotidien, depuis votre inscription<small>${cap(nomMois(c.start))} entamé : ${Math.round(c.part * B.diffDays(c.start, c.next))} jours sur ${B.diffDays(c.start, c.next)}, soit ${eu(c.plein, true)} × ${Math.round(c.part * B.diffDays(c.start, c.next))}/${B.diffDays(c.start, c.next)}</small></dt><dd>${money(c.budget, '', true)}</dd></div>` : `<div><dt><b>Pour le quotidien</b></dt><dd><b>${money(c.budget, '', true)}</b></dd></div>`}${c.entrees ? `<div><dt>Rentrées exceptionnelles</dt><dd class="g">+${money(c.entrees, '', true)}</dd></div>` : ''}<div><dt>${c.part < 1 ? 'Noté depuis votre inscription' : 'Noté depuis le 1er'}</dt><dd>−${money(c.depenses + c.epExtra, '', true)}</dd></div><div><dt><b>Il reste</b><small>jusqu'à la fin du mois, ${c.jours} jour${c.jours > 1 ? 's' : ''}</small></dt><dd><b>${money(c.reste, '', true)}</b></dd></div></dl><p class="soft small">Les prélèvements ne se notent pas : ils sont déjà dans votre plan. Notez tout le reste avec le bouton +. <button class="link" data-act="cpt">Comparer avec mon compte</button></p>` : ''}
+<section class="hero hj${c.reste < 0 ? ' neg' : ''}"><button class="hjb" data-act="calc">
+<span class="hjt">${MASCOT(st.e, 'hm', st.p)}<span><span class="lbl">Il vous reste en ${nomMois(c.start)}</span><strong>${money(c.reste, 'cdj', true)}</strong><span class="lbl">sur ${eu(ry.prevu, true)}</span></span></span>
+<span class="pace"><span class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></span></span>
+<span class="hjm"><b>${heroTitre(c, st, ry)}</b><span class="hjl">${heroAct ? 'Que faire ?' : 'Comprendre'} ${I.chev}</span></span></button>${avCourt(c)}
 </section>
-${(() => { const F2 = [chDblCard(), precCard(), pointCard(), cptCard(), chCard(), chRappel(), moisChargeCard(), todoCard(), departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 2).join('') + (F2.length > 2 ? (focusAll ? F2.slice(2).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 2 > 1 ? `${F2.length - 2} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
+${(() => { const cp = cptCard(), al = cp.includes('pcc'); const F2 = [chDblCard(), precCard(), pointCard(), al && cp, todoCard(), chCard(), chRappel(), moisChargeCard(), !al && cp, departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 1).join('') + (F2.length > 1 ? (focusAll ? F2.slice(1).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 1 > 1 ? `${F2.length - 1} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 
 ${avCard()}
 ${quotCard(c)}
@@ -2200,6 +2221,7 @@ function sheetView() {
   const t = sheet.t;
   if (t === 'pad') h = padSheet();
   else if (t === 'recs') h = recsSheet();
+  else if (t === 'mois') h = moisSheet();
   else if (t === 'rec') h = recEditSheet();
   else if (t === 'quot') h = quotSheet();
   else if (t === 'familles') h = famillesSheet();
@@ -2302,7 +2324,7 @@ const ACT = {
   add: () => openPad(),
   close: () => { sheet = null; arm = null; showPepites(); },
   scrim: (el, e) => { if (e.target === el) { sheet = null; arm = null; } },
-  calc: () => { showCalc = !showCalc; ls.set('pb-calcvu', '1'); syncPepites(); },
+  calc: () => { sheet = { t: 'mois' }; ls.set('pb-calcvu', '1'); syncPepites(); },
   ppoff: () => { ls.set('pb-pp-off', '1'); },
   discret: () => { discret = !discret; ls.set('pb-discret', discret ? '1' : '0'); },
   theme: () => { theme = theme === 'dark' ? 'light' : 'dark'; ls.set('pb-theme', theme); document.documentElement.dataset.theme = theme; },
@@ -2370,7 +2392,7 @@ const ACT = {
   key: el => { padS.buf = B.padPress(padS.buf, el.dataset.k); },
   padsens: el => { padS.sens = el.dataset.v; padS.cat = null; },
   precop: async el => {
-    const L = el.dataset.id.split(',').map(id => OPS.find(x => x.id === id)).filter(o => o && !o.provision); if (!L.length) return;
+    const L = el.dataset.id.split(',').map(id => OPS.find(x => x.id === id)).filter(o => o && !o.provision); if (!L.length) return; sheet = null;
     const t = L.reduce((x, o) => x + o.montant, 0);
     for (const o of L) await updateDoc(doc(col('operations'), o.id), { provision: 'precaution', provT: Date.now() });
     await updateDoc(fRef(), { epargne: increment(-t) });
@@ -2378,7 +2400,7 @@ const ACT = {
   },
   precrend: async el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; const t = await precRendre([o]); flash('Gardée sur votre quotidien', t ? `${eu(t, true)} rendus à votre épargne de précaution.` : ''); },
   precvir: async () => { const L = precAVirer(curMois()); for (const o of L) await updateDoc(doc(col('operations'), o.id), { precVir: today() }); flash('Virement noté', 'Votre compte et votre plan sont alignés.'); },
-  chqquot: async el => { for (const id of el.dataset.id.split(',')) await updateDoc(doc(col('operations'), id), { quot: true }); flash('Gardées sur votre quotidien', 'Pépite ne vous le proposera plus pour ces charges.'); },
+  chqquot: async el => { for (const id of el.dataset.id.split(',')) await updateDoc(doc(col('operations'), id), { quot: true }); sheet = null; flash('Gardées sur votre quotidien', 'Pépite ne vous le proposera plus pour ces charges.'); },
   padpour: el => { padS.pour = el.dataset.k || null; padS.pick = false; return savePad('rembourse'); },
   padprov: el => { padS.prov = el.dataset.v || null; },
   padav: () => { padS.av = !padS.av; if (padS.av) padS.prov = null; },
@@ -2531,7 +2553,7 @@ const ACT = {
   ptsel: el => { ptSel[el.dataset.k] = el.dataset.v; },
   quotsave: async () => { const vc = sheet.q, nv = vcToCents(vc); await updateDoc(fRef(), { 'reglages.vieCourante': vcTotal(vc) ?? null, 'reglages.budgetsCat': nv, ...majHabituels(nv) }); F.reglages.budgetsCat = nv; sheet = null; flash('Enregistré', 'Votre plan et votre diagnostic sont à jour.'); },
   sante: () => { view = 'diag'; sheet = null; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },
-  diag: () => { view = 'diag'; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },
+  diag: () => { sheet = null; view = 'diag'; ls.set('pb-santevu', '1'); syncPepites(); showPepites(); scrollTo(0, 0); },
   fqui: el => { filt.qui = el.dataset.v; },
   espace: el => { if (el.dataset.v !== fid()) changerEspace(el.dataset.v); },
   foyer: () => { sheet = { t: 'foyer', nom: null }; },
