@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.56.0';
+const VERSION = 'v2.56.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -43,11 +43,6 @@ const PROPS = {
   coin: '<circle cx="33" cy="124" r="16" fill="#D9DCE6" stroke="#5A5870" stroke-width="3"/><circle cx="33" cy="124" r="9.5" fill="#F5B323" stroke="#B07A00" stroke-width="2"/>',
   flag: '<path d="M40,102 L32,26" stroke="#7A4B00" stroke-width="4.5" stroke-linecap="round"/><path class="mflag" d="M33,28 Q48,30 62,38 Q48,44 35,50 Z" fill="#13A05A" stroke="#0B7440" stroke-width="2.5" stroke-linejoin="round"/>'
 };
-// Deux visages propres à l'appli adultes, pour les petits écarts : attentive (elle garde un œil dessus) et gênée (petite grimace).
-const JOUES = '<ellipse cx="70" cy="126" rx="8" ry="5" fill="#F0905A" opacity=".55"/><ellipse cx="142" cy="126" rx="8" ry="5" fill="#F0905A" opacity=".55"/>';
-const YEUX = (dx, dy) => [88, 124].map(x => `<ellipse cx="${x + dx}" cy="${112 + dy}" rx="6.5" ry="8.5" fill="#1F1D3A"/><circle cx="${x + dx * 1.6 + 1}" cy="${109 + dy}" r="2.3" fill="#fff"/>`).join('');
-MASC.attentive = MASC['sans-visage'] + YEUX(3, 0) + '<path d="M118,95 Q127,89 135,95" stroke="#1F1D3A" stroke-width="4.5" stroke-linecap="round" fill="none"/><path d="M99,130 Q109,135 117,128" stroke="#1F1D3A" stroke-width="5" stroke-linecap="round" fill="none"/>' + JOUES;
-MASC.genee = MASC['sans-visage'] + YEUX(-3, 0) + '<path d="M77,96 Q84,90 93,92 M133,96 Q126,90 117,92" stroke="#1F1D3A" stroke-width="4.5" stroke-linecap="round" fill="none"/><rect x="92" y="125" width="28" height="12" rx="6" fill="#fff" stroke="#1F1D3A" stroke-width="4"/><path d="M101,126 V136 M111,126 V136" stroke="#1F1D3A" stroke-width="2.5"/>' + JOUES;
 const WIDE = ['wave', 'point', 'coin', 'flag'];
 const DEFPOSE = { 'cest-pepite': 'flag', etonnee: 'mouth', peur: 'bite', 'clin-doeil': 'point', fiere: 'wave' };
 const ARM = (pose = 'rest') => { if (pose === 'none') return ''; const [x, y, r, k] = POSES[pose] || POSES.rest; return `<g class="marm p-${pose}">${PROPS[pose] || ''}<g transform="translate(${x} ${y}) rotate(${r}) scale(${k}) translate(-52.5 -146)">${MINI}</g></g>`; };
