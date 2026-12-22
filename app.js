@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.54.1';
+const VERSION = 'v2.54.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -829,7 +829,8 @@ function avSheet() {
 function cadeauSheet() {
   const m = sheet.m, h = Math.round(m / 200) * 100, mo = nomMois(today());
   const opt = (v, t, sub) => `<button class="opt-c" data-act="cadeau" data-v="${v}"><b>${t}</b><small>${sub}</small></button>`;
-  return simpleSheet(`🎁 ${eu(m, true)} reçus`, `<p class="small">Un cadeau se dilue vite dans les dépenses du mois. Que voulez-vous en faire ?</p>${opt('tout', 'Tout mettre de côté', `${eu(m, true)} ajoutés à votre épargne. Votre quotidien ne bouge pas.`)}${m >= 2000 ? opt('moitie', 'Moitié, moitié', `${eu(h, true)} de côté, ${eu(m - h, true)} de plus à dépenser en ${mo}.`) : ''}${opt('mois', 'Le garder pour ce mois-ci', `${eu(m, true)} de plus à dépenser en ${mo}.`)}`);
+  const c = sheet.c || 'cadeau', ic = (B.CATS_IN[c] || B.CATS_IN.autre).ic;
+  return simpleSheet(`${ic} ${eu(m, true)} reçus en plus`, `<p class="small">${c === 'cadeau' ? 'Un cadeau' : c === 'prime' ? 'Une prime' : 'Un revenu en plus'} se dilue vite dans les dépenses du mois. Que voulez-vous en faire ?</p>${opt('tout', 'Tout mettre de côté', `${eu(m, true)} ajoutés à votre épargne. Votre quotidien ne bouge pas.`)}${m >= 2000 ? opt('moitie', 'Moitié, moitié', `${eu(h, true)} de côté, ${eu(m - h, true)} de plus à dépenser en ${mo}.`) : ''}${opt('mois', 'Le garder pour ce mois-ci', `${eu(m, true)} de plus à dépenser en ${mo}.`)}`);
 }
 async function savePad(cat) {
   const m = B.toCents(padS.buf);
@@ -868,7 +869,8 @@ async function savePad(cat) {
       if (stocke(prov)) updateDoc(fRef(), { [fondsPath(prov)]: increment(-m) });
       usage('saisies', padS.via === 'raccourci' ? { raccourci: increment(1) } : {});
       sheet = null;
-      if (sens === 'entree' && cat === 'cadeau') { sheet = { t: 'cadeau', m }; render(); return; }
+      // Une rentrée qui n'était pas prévue (cadeau, prime, autre revenu) : on décide tout de suite où elle va.
+      if (sens === 'entree' && ['cadeau', 'prime', 'autre'].includes(cat) && !data.recurrenceId) { sheet = { t: 'cadeau', m, c: cat }; render(); return; }
       const tk = !prov && !av && sens === 'sortie' && ticketsOn() && TICKCATS.includes(cat) ? Math.min(m, ticketsJour(data.date)) : 0;
       flash(`${lbl} · ${eu(m)}`, av ? `Avance à récupérer auprès de ${av} : elle ne compte pas dans votre quotidien.` : data.pour ? `Déduit de votre poste ${posteLbl(data.pour).toLowerCase()} ce mois-ci.` : prov ? `Payé avec ${fondsLbl(prov)}${prov === 'precaution' ? ` : virez ${eu(m)} de votre livret vers votre compte` : ''}` : tk ? `Payé en partie avec vos titres-restaurant ?` : 'Enregistré', { act: 'undo', id: ref.id, ep: sens === 'epargne' ? m : 0, prov, m, tk });
     }
@@ -2379,8 +2381,8 @@ const ACT = {
   avpart: el => openPad({ sens: 'entree', cat: 'rembourse', pick: true, avId: el.dataset.id }),
   avperdu: async el => { const k = 'avperdu' + el.dataset.id; if (arm !== k) { arm = k; return; } arm = null; const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; await updateDoc(doc(col('operations'), o.id), { perdu: true }); flash('Noté', `${eu(avReste(o))} comptés sur votre quotidien ${deMois(B.debutMois(o.date))}.`); if (!avOuvertes().length) sheet = null; },
   cadeau: async el => {
-    const m = sheet.m, v = el.dataset.v, x = v === 'tout' ? m : v === 'moitie' ? Math.round(m / 200) * 100 : 0; sheet = null;
-    if (x) { await addDoc(col('operations'), { sens: 'epargne', montant: x, categorie: 'epargne', date: today(), note: 'Cadeau mis de côté', provision: null, auteur: user.uid, creeLe: Date.now(), via: 'pave' }); await updateDoc(fRef(), { epargne: increment(x) }); }
+    const m = sheet.m, c = sheet.c || 'cadeau', v = el.dataset.v, x = v === 'tout' ? m : v === 'moitie' ? Math.round(m / 200) * 100 : 0; sheet = null;
+    if (x) { await addDoc(col('operations'), { sens: 'epargne', montant: x, categorie: 'epargne', date: today(), note: `${c === 'cadeau' ? 'Cadeau' : c === 'prime' ? 'Prime' : 'Revenu en plus'} mis de côté`, provision: null, auteur: user.uid, creeLe: Date.now(), via: 'pave' }); await updateDoc(fRef(), { epargne: increment(x) }); }
     flash(x ? `${eu(x)} mis de côté` : 'Pour ce mois-ci', x === m ? 'Votre quotidien ne bouge pas.' : `${eu(m - x)} de plus à dépenser en ${nomMois(today())}.`);
   },
   paddate: el => { padS.date = el.dataset.v; },
