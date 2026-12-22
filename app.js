@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.55.0';
+const VERSION = 'v2.56.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -37,12 +37,17 @@ const ls = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch
 /* ---------- mascotte (même code que l'appli enfants) ---------- */
 const MVB = { full: '22 24 172 140', tight: '31 45 152 118', wide: '8 16 186 148' };
 if (!document.getElementById('pcpm')) document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><clipPath id="pcp"><path d="${BODY}"/></clipPath><clipPath id="pcpm"><path d="${MINI_D}"/></clipPath></defs></svg>`);
-const POSES = { rest: [52.5, 146, 0, 1], wave: [38, 92, 30, 1.05], point: [42, 126, -30, 1], chalk: [40, 124, -40, 1], coin: [42, 150, 0, 1], flag: [38, 100, 10, 1], heart: [50, 146, 0, 1], bite: [116, 144, -25, 1], mouth: [106, 140, 0, 1.1] };
+const POSES = { rest: [52.5, 146, 0, 1], wave: [38, 92, 30, 1.05], point: [42, 126, -30, 1], chalk: [40, 124, -40, 1], coin: [42, 150, 0, 1], flag: [38, 100, 10, 1], heart: [50, 146, 0, 1], bite: [116, 144, -25, 1], mouth: [106, 140, 0, 1.1], chin: [94, 146, -12, 1] };
 const PROPS = {
   point: '<path d="M46,122 L24,44" stroke="#7A4B00" stroke-width="7" stroke-linecap="round"/><path d="M46,122 L24,44" stroke="#D08A3E" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="44" r="4.5" fill="#fff" stroke="#7A4B00" stroke-width="2.5"/>',
   coin: '<circle cx="33" cy="124" r="16" fill="#D9DCE6" stroke="#5A5870" stroke-width="3"/><circle cx="33" cy="124" r="9.5" fill="#F5B323" stroke="#B07A00" stroke-width="2"/>',
   flag: '<path d="M40,102 L32,26" stroke="#7A4B00" stroke-width="4.5" stroke-linecap="round"/><path class="mflag" d="M33,28 Q48,30 62,38 Q48,44 35,50 Z" fill="#13A05A" stroke="#0B7440" stroke-width="2.5" stroke-linejoin="round"/>'
 };
+// Deux visages propres à l'appli adultes, pour les petits écarts : attentive (elle garde un œil dessus) et gênée (petite grimace).
+const JOUES = '<ellipse cx="70" cy="126" rx="8" ry="5" fill="#F0905A" opacity=".55"/><ellipse cx="142" cy="126" rx="8" ry="5" fill="#F0905A" opacity=".55"/>';
+const YEUX = (dx, dy) => [88, 124].map(x => `<ellipse cx="${x + dx}" cy="${112 + dy}" rx="6.5" ry="8.5" fill="#1F1D3A"/><circle cx="${x + dx * 1.6 + 1}" cy="${109 + dy}" r="2.3" fill="#fff"/>`).join('');
+MASC.attentive = MASC['sans-visage'] + YEUX(3, 0) + '<path d="M118,95 Q127,89 135,95" stroke="#1F1D3A" stroke-width="4.5" stroke-linecap="round" fill="none"/><path d="M99,130 Q109,135 117,128" stroke="#1F1D3A" stroke-width="5" stroke-linecap="round" fill="none"/>' + JOUES;
+MASC.genee = MASC['sans-visage'] + YEUX(-3, 0) + '<path d="M77,96 Q84,90 93,92 M133,96 Q126,90 117,92" stroke="#1F1D3A" stroke-width="4.5" stroke-linecap="round" fill="none"/><rect x="92" y="125" width="28" height="12" rx="6" fill="#fff" stroke="#1F1D3A" stroke-width="4"/><path d="M101,126 V136 M111,126 V136" stroke="#1F1D3A" stroke-width="2.5"/>' + JOUES;
 const WIDE = ['wave', 'point', 'coin', 'flag'];
 const DEFPOSE = { 'cest-pepite': 'flag', etonnee: 'mouth', peur: 'bite', 'clin-doeil': 'point', fiere: 'wave' };
 const ARM = (pose = 'rest') => { if (pose === 'none') return ''; const [x, y, r, k] = POSES[pose] || POSES.rest; return `<g class="marm p-${pose}">${PROPS[pose] || ''}<g transform="translate(${x} ${y}) rotate(${r}) scale(${k}) translate(-52.5 -146)">${MINI}</g></g>`; };
@@ -1397,13 +1402,22 @@ function conseilPoste(cat, c, comp) {
 }
 // Le visage de Pépite ne dit qu'une chose : où en sont les dépenses par rapport au trait. Le texte, lui, peut parler
 // d'autre chose (série, priorité, bienvenue). Seule exception : rien de noté depuis 3 jours, le trait ne veut alors rien dire.
+// Douze paliers, du plus serein au plus inquiet. L'écart se lit en part du budget du mois : quelques pourcents au-dessus
+// du trait ne sont pas un drame, le visage reste calme.
+const HUMEURS = [
+  [-0.20, 'cest-pepite', 'flag'], [-0.12, 'ravie', 'wave'], [-0.05, 'fiere', 'rest'], [-0.01, 'contente', 'wave'],
+  [0.03, 'clin-doeil', 'rest'], [0.06, 'attentive', 'rest'], [0.10, 'pensive', 'chin'], [0.16, 'genee', 'rest'],
+  [0.25, 'inquiete', 'rest'], [Infinity, 'etonnee', 'mouth']
+];
+function humeur(part, neg) {
+  if (neg > 0) return neg > 0.1 ? { e: 'sonnee', p: 'rest' } : { e: 'peur', p: 'bite' };
+  const [, e, p] = HUMEURS.find(h => part <= h[0]);
+  return { e, p };
+}
 function visage(c) {
-  const ry = rythme(c);
-  if (c.reste < 0) return { e: 'inquiete', p: 'bite' };
-  if (ry.prevu > 0 && ry.ecart > ry.prevu * 0.1) return { e: 'inquiete', p: undefined };
-  if (ry.prevu > 0 && ry.ecart > Math.max(2000, ry.prevu * 0.03)) return { e: 'etonnee', p: 'mouth' };
-  if (ry.prevu > 0 && ry.ecart < -ry.prevu * 0.05) return { e: 'fiere', p: 'rest' };
-  return { e: 'contente', p: ls.get('pb-wave', '') === today() ? 'rest' : 'wave' };
+  const ry = rythme(c), b = ry.prevu > 0 ? ry.prevu : 1, h = humeur(ry.prevu > 0 ? ry.ecart / b : 0, c.reste < 0 ? Math.max(0.001, -c.reste / b) : 0);
+  // Le coucou une fois par jour seulement.
+  return h.e === 'contente' && ls.get('pb-wave', '') === today() ? { ...h, p: 'rest' } : h;
 }
 // Une avance sort du quotidien (on la récupérera), mais pas du compte : tant qu'elle n'est pas rendue, le compte a ce
 // montant en moins. On dit ce qu'on peut dépenser sans aller plus bas que prévu sur le compte.
@@ -1417,7 +1431,7 @@ function heroTitre(c, st, ry) {
   if (c.budget + c.entrees <= 0) return 'Votre plan ne laisse rien pour le quotidien';
   if (c.reste < 0) return `${eu(-c.reste, true)} de trop ce mois-ci`;
   if (st.e === 'endormie') return st.txt.split('.')[0];
-  if (ry.prevu > 0 && ry.ecart > Math.max(2000, ry.prevu * 0.03)) return `${eu(ry.ecart, true)} dépensés en plus du prévu${heroCourt ? `, surtout ${heroCourt}` : ''}`;
+  if (ry.prevu > 0 && ry.ecart > Math.max(2000, ry.prevu * 0.03)) return `${ry.ecart <= ry.prevu * 0.06 ? `Juste au-dessus du trait, de ${eu(ry.ecart, true)}` : `${eu(ry.ecart, true)} dépensés en plus du prévu`}${heroCourt ? `, surtout ${heroCourt}` : ''}`;
   return ry.ecart < -ry.prevu * 0.05 ? `Bien parti : ${eu(-ry.ecart, true)} de marge à ce jour` : 'Pile dans le rythme';
 }
 function moisSheet() {
