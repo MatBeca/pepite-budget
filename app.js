@@ -10,7 +10,7 @@ import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.54.0';
+const VERSION = 'v2.54.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
