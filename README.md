@@ -16,6 +16,7 @@ L'appli des parents de la famille C'est Pépite : le budget au quotidien, puis l
 | `legal.js` | politique de confidentialité |
 | `firestore.rules` | règles **communes aux deux applis**, à coller en entier dans la console Firebase |
 | `tests/budget.test.mjs` | tests des calculs : `node tests/budget.test.mjs` |
+| `journal.js` | historique des actions et retour arrière, testé par `tests/journal.test.mjs` |
 
 ## Données (Firestore)
 

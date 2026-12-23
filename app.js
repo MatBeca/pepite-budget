@@ -2,15 +2,16 @@
 import { Idiomorph } from './vendor/idiomorph.esm.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, deleteDoc, getDocs, getDoc, writeBatch, collectionGroup, increment, arrayUnion, arrayRemove, deleteField, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc as setDoc0, updateDoc as updateDoc0, addDoc as addDoc0, deleteDoc as deleteDoc0, getDocs, getDoc, writeBatch as writeBatch0, collectionGroup, increment as increment0, arrayUnion as arrayUnion0, arrayRemove as arrayRemove0, deleteField as deleteField0, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig, CONTACT, ADMIN } from './config.js';
 import { privacyHTML, PRIVACY_VERSION } from './legal.js';
 import { MASC, BODY, MINI, MINI_D } from './mascot.js';
 import { LOGO, LOGO_WM } from './logo.js';
 import * as B from './budget.js';
+import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.56.1';
+const VERSION = 'v2.57.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -87,7 +88,9 @@ const nomDe = uid => (F?.noms || {})[uid] || (uid === user?.uid ? 'Vous' : 'Votr
 function ecouterFoyer() {
   if (subF) subF(); subsF.forEach(f => f()); subsF = [];
   F = null; fLoaded = false; OPS = []; RECS = []; opsOk = false; recsOk = false; ob = null;
+  jOublie();
   subF = onSnapshot(fRef(), s => {
+    snap.F = s;
     F = s.exists() ? { id: s.id, ...s.data() } : null; fLoaded = true;
     if (F?.reglages) F.reglages.cycle = 'paie'; // champ hérité de la v1, plus utilisé
     if (F && !subsF.length) listenFoyer();
@@ -103,6 +106,129 @@ function ecouterFoyer() {
 function changerEspace(id) { espace = id; ls.set('pb-espace-' + user.uid, id); view = 'home'; sheet = null; calcInit = false; ecouterFoyer(); render(); }
 const fRef = () => doc(db, 'foyers', fid());
 const col = n => collection(db, 'foyers', fid(), n);
+
+/* ---------- historique des actions : tout ce qu'une action écrit peut être défait (journal.js) ---------- */
+// Les écritures passent par ces fonctions, qui notent au passage ce qui change dans le foyer. Celles qui finissent par 0
+// n'enregistrent rien : badges, marches, synchronisations, mesure d'usage.
+const snap = { F: null, operations: [], recurrences: [] }, SENS = new WeakMap(), marque = (v, s) => { SENS.set(v, s); return v; };
+const increment = n => marque(increment0(n), { i: n }), arrayUnion = (...v) => marque(arrayUnion0(...v), { u: v }), arrayRemove = (...v) => marque(arrayRemove0(...v), { r: v }), deleteField = () => marque(deleteField0(), { x: 1 });
+const sentinelle = v => (v && typeof v === 'object' ? SENS.get(v) : null);
+const jEtat = d => { if (d === 'F') return snap.F?.exists() ? snap.F.data() : null; const [c, id] = d.split('/'), s = snap[c].find(x => x.id === id); return s ? s.data() : null; };
+// Chemin dans le foyer ouvert, ou null si l'écriture ne le concerne pas (notifications, avis, invitations…).
+const jChemin = r => { const p = r.path.split('/'); return p[0] !== 'foyers' || p[1] !== fid() ? null : p.length === 2 ? 'F' : p.length === 4 && (p[2] === 'operations' || p[2] === 'recurrences') ? `${p[2]}/${p[3]}` : null; };
+let jAct = null, jT = null, jLoc = {}, jCache = {};
+function jOuvre() { jFlush(); jAct = { id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: Date.now(), p: user?.uid || '', l: '', c: [] }; }
+function jOublie() { clearTimeout(jT); jT = null; jAct = null; jLoc = {}; jCache = {}; }
+function jDecrit(k, ref, data) {
+  const d = F && user ? jChemin(ref) : null; if (!d) return null;
+  if (k === 'upd') return J.changement(d, data, jEtat(d) || {}, sentinelle);
+  const v = k === 'add' ? data : jEtat(d); return v && d !== 'F' ? { d, k, v } : null;
+}
+function jNote(L) { L = L.filter(Boolean); if (!L.length) return () => {}; if (!jAct) jOuvre(); const e = jAct; e.c.push(...L); e.sale = true; clearTimeout(jT); jT = setTimeout(jFlush, 400); return () => { e.c = e.c.filter(c => !L.includes(c)); e.sale = true; }; }
+const ecrit = (L, f) => { const raye = jNote(L); return f().catch(e => { raye(); throw e; }); };
+const updateDoc = (r, d) => ecrit([jDecrit('upd', r, d)], () => updateDoc0(r, d));
+const setDoc = (r, d, o) => ecrit([o?.merge ? null : jDecrit('add', r, d)], () => o ? setDoc0(r, d, o) : setDoc0(r, d));
+const addDoc = async (c, d) => { const r = doc(c); await setDoc(r, d); return r; };
+const deleteDoc = r => ecrit([jDecrit('del', r)], () => deleteDoc0(r));
+function writeBatch() {
+  const b = writeBatch0(db), L = [];
+  return { set: (r, d, o) => { if (!o?.merge) L.push(jDecrit('add', r, d)); o ? b.set(r, d, o) : b.set(r, d); }, update: (r, d) => { L.push(jDecrit('upd', r, d)); b.update(r, d); }, delete: r => { L.push(jDecrit('del', r)); b.delete(r); }, commit: () => ecrit(L, () => b.commit()) };
+}
+// Range l'action en cours dans le foyer : une ligne de texte par action, partagée entre les membres.
+function jFlush() {
+  clearTimeout(jT); jT = null;
+  const e = jAct; if (!e || !e.sale || !F) return; e.sale = false;
+  if (!J.compte(e.c)) { if (jLoc[e.id]) { delete jLoc[e.id]; updateDoc0(fRef(), { [`journal.${e.id}`]: deleteField0() }).catch(console.error); } return; }
+  const { sale, ...x } = e, txt = JSON.stringify(x);
+  jLoc[e.id] = x;
+  if (txt.length > J.MAX_TAILLE) return; // trop gros pour être gardé : annulable seulement tant que l'appli reste ouverte
+  const up = { [`journal.${e.id}`]: txt };
+  for (const id of J.aOublier(journal())) if (id !== e.id) { up[`journal.${id}`] = deleteField0(); delete jLoc[id]; }
+  updateDoc0(fRef(), up).catch(console.error);
+}
+// Les actions connues, de la plus récente à la plus ancienne.
+function journal() {
+  const R = {};
+  for (const [id, s] of Object.entries(F?.journal || {})) { if (jCache[id]?.s !== s) { try { jCache[id] = { s, e: JSON.parse(s) }; } catch (e) { continue; } } R[id] = jCache[id].e; }
+  // Ce qui est déjà arrivé dans le foyer prime : l'autre membre peut l'avoir annulé depuis.
+  for (const [id, e] of Object.entries(jLoc)) { if (F?.journal?.[id] === JSON.stringify(e)) delete jLoc[id]; else R[id] = e; }
+  return Object.values(R).sort((a, b) => b.t - a.t);
+}
+async function jAnnule(L) {
+  L = L.filter(Boolean); if (!L.length) return false;
+  const b = writeBatch(db), ref = d => { if (d === 'F') return fRef(); const [c, id] = d.split('/'); return doc(col(c), id); };
+  const val = x => x.i !== undefined ? increment(x.i) : x.u ? arrayUnion(...x.u) : x.r ? arrayRemove(...x.r) : x.x ? deleteField() : x.v;
+  for (const w of J.inverse(L, jEtat)) w.k === 'del' ? b.delete(ref(w.d)) : w.k === 'set' ? b.set(ref(w.d), w.v) : b.update(ref(w.d), Object.fromEntries(Object.entries(w.f).map(([p, x]) => [p, val(x)])));
+  const tout = journal(); if (!jAct) jOuvre();
+  const moi = jAct; moi.u = L.map(e => e.id); moi.l = 'Annulation';
+  // On marque ce qui vient d'être annulé ; défaire une annulation remet ses actions en service.
+  const up = {}, note = e => { jLoc[e.id] = e; up[`journal.${e.id}`] = JSON.stringify(e); };
+  for (const e of L) { if (e.u) for (const y of tout.filter(y => e.u.includes(y.id))) { const { x, ...r } = y; note(r); } note({ ...e, x: moi.id }); }
+  b.update(fRef(), up); const fini = b.commit(); jFlush(); await fini; return true;
+}
+const jNomRec = id => esc((RECS.find(r => r.id === id) || journal().flatMap(e => e.c).find(c => c.d === `recurrences/${id}` && c.v)?.v || {}).libelle || 'une ligne supprimée');
+const jFonds = k => !k ? 'votre quotidien' : k === 'tickets' ? 'vos titres-restaurant' : k === 'precaution' ? 'votre épargne' : `« ${jNomRec(k)} »`;
+const jPoste = k => esc(posteLbl(k));
+// Ce qu'une action a changé, en phrases.
+function jLignes(e) {
+  const mt = c => discret && !reveal ? money(c) : eu(c);
+  const R = [], fl = (x, f) => `${x.b === undefined || x.b === null ? 'rien' : f(x.b)} → ${x.a === undefined || x.a === null ? 'rien' : f(x.a)}`, E = v => typeof v === 'number' ? mt(v) : esc(v), D = v => dShort(v);
+  const nomOp = o => `${catLbl(o).ic} ${esc(o.note && o.recurrenceId ? o.note : catLbl(o).label)}${o.note && !o.recurrenceId ? `, ${esc(o.note)}` : ''}`;
+  for (const c of e.c) {
+    const [g, id] = c.d.split('/');
+    if (g === 'operations') {
+      if (c.k !== 'upd') { R.push(`${c.k === 'add' ? 'Ajouté' : 'Supprimé'} : ${nomOp(c.v)}, ${mt(c.v.montant)}, le ${dShort(c.v.date)}`); continue; }
+      const o = OPS.find(x => x.id === id) || journal().flatMap(x => x.c).find(x => x.d === c.d && x.v)?.v, n = o ? nomOp(o) : 'Opération supprimée depuis', f = c.f, k0 = R.length;
+      if (f.montant) R.push(`${n} : ${f.montant.i !== undefined ? mt(f.montant.i) : fl(f.montant, E)}`);
+      if (f.categorie) R.push(`${n} : catégorie ${fl(f.categorie, v => esc((B.CATS[v] || B.CATS_IN[v] || { label: v }).label))}`);
+      if (f.date) R.push(`${n} : date ${fl(f.date, D)}`);
+      if (f.note) R.push(`${n} : note modifiée`);
+      if (f.provision) R.push(`${n} : payée avec ${jFonds(f.provision.b)} → ${jFonds(f.provision.a)}`);
+      if (f.avance || f.rendu || f.perdu) R.push(`${n} : suivi de l'avance`);
+      if (R.length === k0) R.push(`${n} : ${f.precVir ? 'virement noté' : f.quot ? 'gardée sur votre quotidien' : 'détails modifiés'}`);
+    } else if (g === 'recurrences') {
+      if (c.k !== 'upd') { R.push(`${c.k === 'add' ? 'Ajouté au plan' : 'Retiré du plan'} : ${recIc(c.v)} ${esc(c.v.libelle || '')}, ${mt(c.v.montant)}`); continue; }
+      const n = `Plan, ${jNomRec(id)}`, f = c.f, k0 = R.length;
+      if (f.montant) R.push(`${n} : ${fl(f.montant, E)}`);
+      if (f.libelle) R.push(`${n} : nom ${fl(f.libelle, v => `« ${esc(v)} »`)}`);
+      if (f.jour) R.push(`${n} : jour ${fl(f.jour, v => esc(v))}`);
+      if (f.actif) R.push(`${n} : ${f.actif.a === false ? 'mis en pause' : 'réactivé'}`);
+      if (R.length === k0) R.push(`${n} : ${f.charges || f.deja ? 'liste des charges' : f.vir ? 'virement noté' : 'réglages modifiés'}`);
+    } else for (const [p, x] of Object.entries(c.f)) {
+      const s = p.split('.'), m = x.i !== undefined ? `${x.i > 0 ? '+' : '−'}${mt(Math.abs(x.i))}` : fl(x, E);
+      if (p === 'epargne') R.push(`🛟 Votre épargne : ${m}`);
+      else if (s[0] === 'provisions' && s[1]) R.push(`🎯 Cagnotte « ${jNomRec(s[1])} » : ${m}`);
+      else if (p === 'reglages.budgetsCat') { const a = x.a || {}, b = x.b || {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[k] || 0) !== (b[k] || 0)) R.push(`Budget ${jPoste(k)} : ${mt(b[k] || 0)} → ${mt(a[k] || 0)}`); }
+      else if (p.startsWith('reglages.budgetsCat.')) R.push(`Budget ${jPoste(s[2])} : ${m}`);
+      else if (s[0] === 'reports') R.push(`Report de ${nomMois(s[1])} : ${m}`);
+      else if (p === 'reglages.moisCoussin') R.push(`Taille du coussin : ${fl(x, v => `${v} mois`)}`);
+      else if (p === 'reglages.tickets') R.push(`Titres-restaurant : ${m} par mois`);
+      else if (s[0] === 'points') R.push(`Point du mois de ${nomMois(s[1])}`);
+      else if (s[0] === 'lissages') R.push('Choix pour rattraper le mois');
+      else if (s[0] === 'soldes') R.push('Solde de votre compte');
+    }
+  }
+  const U = [...new Set(R)]; return U.length ? U : ['Réglage modifié'];
+}
+const jTitre = e => e.l && !/^(Supprimé|Retiré|Enregistré|Modifié|Noté)e?s?$/.test(e.l) ? esc(e.l) : jLignes(e)[0];
+const jHeure = e => new Date(e.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const jJour = e => { const k = B.key(new Date(e.t)); return k === today() ? 'Aujourd\'hui' : k === B.addDays(today(), -1) ? 'Hier' : cap(dLong(k)); };
+function jSheet() {
+  const T = journal();
+  if (sheet.id) {
+    const e = T.find(x => x.id === sheet.id); if (!e) { sheet.id = null; return jSheet(); }
+    const u = e.x && T.find(x => x.id === e.x), lies = J.aDefaire(T, u ? u.id : e.id).filter(x => x.id !== (u || e).id), dep = u ? [] : J.depuis(T, e.id), ls_ = jLignes(e), n = lies.length + 1;
+    const autres = u ? T.filter(x => u.u.includes(x.id) && x.id !== e.id) : [], liste = L => `<ul class="small jl">${L.map(x => `<li>${jTitre(x)} <span class="soft">(${jJour(x).toLowerCase()}, ${jHeure(x)})</span></li>`).join('')}</ul>`;
+    return simpleSheet(jTitre(e), `<p class="soft small">${jJour(e)} à ${jHeure(e)}${enCommun() ? `, par ${esc(nomDe(e.p))}` : ''}${u ? ` · annulée ${jJour(u).toLowerCase()} à ${jHeure(u)}` : ''}</p>
+<p class="small"><b>Ce que cette action a changé</b></p><ul class="small jl">${ls_.slice(0, 12).map(l => `<li>${l}</li>`).join('')}${ls_.length > 12 ? `<li>et ${ls_.length - 12} autres changements</li>` : ''}</ul>
+${autres.length ? `<p class="small"><b>Annulée en même temps, donc rétablie aussi</b></p>${liste(autres)}` : ''}${lies.length ? `<p class="small"><b>${lies.length > 1 ? 'Ces actions plus récentes en dépendent' : 'Cette action plus récente en dépend'}</b> : ${lies.length > 1 ? 'elles seront annulées' : 'elle sera annulée'} aussi.</p>${liste(lies)}` : ''}
+<div class="row"><button class="btn full" data-act="jun" data-id="${e.id}">${arm === 'jun' ? 'Touchez encore pour confirmer' : u ? (autres.length ? `Rétablir ces ${autres.length + 1} actions` : 'Rétablir cette action') : n > 1 ? `Annuler ces ${n} actions` : 'Annuler cette action'}</button></div>
+${dep.length > n ? `<div class="row"><button class="btn ghost full" data-act="jdep" data-id="${e.id}">${arm === 'jdep' ? `Touchez encore : ${dep.length} actions annulées` : 'Tout annuler depuis cette action'}</button></div><p class="soft small">Les ${dep.length} actions faites depuis, celle-ci comprise. Votre budget revient à ce qu'il était juste avant.</p>` : ''}`, '<div class="row"><button class="link" data-act="jliste">‹ Toutes les actions</button></div>');
+  }
+  const L = T.filter(e => !e.u), G = {}; L.forEach(e => (G[jJour(e)] = G[jJour(e)] || []).push(e));
+  return simpleSheet('Mes dernières actions', `<p class="soft small">Un doigt qui glisse, un mauvais choix ? Touchez une action pour voir ce qu'elle a changé et l'annuler. Pépite garde les ${J.MAX} dernières.</p>
+${L.length ? Object.entries(G).map(([j, es]) => `<section class="day"><header><b>${j}</b></header>${es.map(e => { const l = jLignes(e), t = jTitre(e); return `<button class="op${e.x ? ' jx' : ''}" data-act="jvoir" data-id="${e.id}"><span class="opt"><b>${t}</b><small>${jHeure(e)}${enCommun() ? ` · ${esc(nomDe(e.p))}` : ''}${e.x ? ' · annulée' : l[0] !== t ? ` · ${l[0]}${l.length > 1 ? ` et ${l.length - 1} autre${l.length > 2 ? 's' : ''}` : ''}` : ''}</small></span>${I.chev}</button>`; }).join('')}</section>`).join('') : '<p class="soft nothing">Rien pour l\'instant : vos prochaines actions s\'afficheront ici.</p>'}`);
+}
 
 /* ---------- Firebase ---------- */
 try {
@@ -131,8 +257,8 @@ try {
 } catch (e) { console.error(e); authReady = true; }
 
 function listenFoyer() {
-  subsF.push(onSnapshot(col('operations'), s => { opsOk = true; OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
-  subsF.push(onSnapshot(col('recurrences'), s => { recsOk = true; RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
+  subsF.push(onSnapshot(col('operations'), s => { snap.operations = s.docs; opsOk = true; OPS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.creeLe || 0) - (a.creeLe || 0)); afterData(); }));
+  subsF.push(onSnapshot(col('recurrences'), s => { snap.recurrences = s.docs; recsOk = true; RECS = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.estPaie ? 1 : 0) - (a.estPaie ? 1 : 0) || (a.sens < b.sens ? -1 : 1) || b.montant - a.montant); syncPoche(); afterData(); }));
   usage('ouvertures', { v: VERSION, inst: standalone(), m: (F.membres || []).length || 1 });
   if (params.get('n')) usage('notifClic');
   if (pushState === null) checkPush();
@@ -619,7 +745,7 @@ function syncPepites() {
   if (!nw.length) return;
   pepSyncing = true;
   const up = Object.fromEntries(nw.map(id => [`pepites.${id}`, today()]));
-  updateDoc(fRef(), up).catch(console.error).finally(() => { pepSyncing = false; });
+  updateDoc0(fRef(), up).catch(console.error).finally(() => { pepSyncing = false; });
   pepQueue.push(...nw);
 }
 function showPepites() { if (marcheQ && !sheet && unlocked) { sheet = { t: 'marche', ns: marcheQ }; marcheQ = null; return; } if (pepQueue.length && !sheet && unlocked) { sheet = { t: 'peps', ids: [...new Set(pepQueue)] }; pepQueue = []; } }
@@ -642,7 +768,7 @@ function syncEscalier() {
     }
     prevOk = prevOk && (m.ok || nouv.includes(m.k));
   }
-  if (Object.keys(up).length) { syncing = true; updateDoc(fRef(), up).catch(console.error).finally(() => { syncing = false; }); }
+  if (Object.keys(up).length) { syncing = true; updateDoc0(fRef(), up).catch(console.error).finally(() => { syncing = false; }); }
   if (nouv.length) { if (!sheet) sheet = { t: 'marche', ns: nouv }; else marcheQ = nouv; }
 }
 
@@ -650,7 +776,7 @@ function afterData() {
   if (F && pendingAdd && unlocked) { pendingAdd = false; openPad({ via: 'raccourci' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (F && pendingImp && unlocked && opsOk && recsOk) { pendingImp = false; history.replaceState(null, '', location.pathname + location.hash); importPartage(); }
   // Les objectifs du profil ne servent plus : on efface ce qui avait été enregistré.
-  if (F && F.profil) updateDoc(fRef(), { profil: deleteField() }).catch(() => {});
+  if (F && F.profil) updateDoc0(fRef(), { profil: deleteField() }).catch(() => {});
   if (F && !calcInit) { calcInit = true;  }
   if (F && opsOk && recsOk) { migrerEpargne(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
   render();
@@ -695,7 +821,7 @@ const kidsChecks = act => (KIDS || []).map(k => `<label class="chk kidc"><input 
 function syncPoche() {
   if (!F || !KIDS || !KIDS.length) return;
   const r = RECS.find(x => x.lienPepite), m = pocheMois();
-  if (r && r.montant !== m) updateDoc(doc(col('recurrences'), r.id), { montant: m }).catch(() => {});
+  if (r && r.montant !== m) updateDoc0(doc(col('recurrences'), r.id), { montant: m }).catch(() => {});
 }
 function obNums() {
   const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0) + (ob.rin || []).reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
@@ -970,7 +1096,7 @@ async function migrerEpargne() {
   if (migrating || !F || F.reglages.epV2) return;
   migrating = true;
   try {
-    const b = writeBatch(db), vir = F.reglages.virement || 0;
+    const b = writeBatch0(db), vir = F.reglages.virement || 0;
     if (vir > 0) {
       const ref = doc(col('recurrences')), jour = F.reglages.jourPaie || 1, r = { id: ref.id, montant: vir, jour, frequence: 'mensuelle' };
       b.set(ref, { libelle: 'Épargne de précaution', sens: 'sortie', montant: vir, categorie: 'livret', jour, frequence: 'mensuelle', actif: true, manuel: true, creeLe: Date.now() });
@@ -1294,6 +1420,8 @@ function maybeGuide() { if (!sheet && unlocked && F && ls.get('pb-guide6', '') !
 
 /* ---------- toast ---------- */
 function flash(msg, small = '', undo = null) {
+  // Toute action qui a changé le budget peut s'annuler depuis son message, et se retrouve sous ce nom dans « Mes dernières actions ».
+  if (jAct && !jAct.u && J.compte(jAct.c)) { if (!jAct.l) { jAct.l = msg; jAct.sale = true; } if (!undo?.tk) undo = { j: jAct.id }; }
   toast = { msg, small, undo }; clearTimeout(toastT);
   toastT = setTimeout(() => { toast = null; render(); }, undo?.tk ? 9000 : undo ? 5000 : 2600);
   render();
@@ -1663,7 +1791,7 @@ function histView() {
   list.slice(0, 400).forEach(o => (byDay[o.date] = byDay[o.date] || []).push(o));
   const pills = [['tout', 'Tout'], ['sortie', 'Dépenses'], ['entree', 'Rentrées'], ['epargne', 'Épargne']].map(([k, l]) => `<button class="pill" data-act="fenv" data-v="${k}" aria-pressed="${filt.env === k}">${l}</button>`).join('');
   return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}
-${impInput('📷 Importer une capture de ma banque', 'impbtn')}<input class="search" type="search" placeholder="Rechercher une note ou une catégorie" data-f="q" value="${esc(filt.q)}"><div class="pills">${pills}</div>${enCommun() ? `<div class="pills">${[['', 'Tout le monde'], ...F.membres.map(u => [u, nomDe(u)])].map(([k, l]) => `<button class="pill" data-act="fqui" data-v="${k}" aria-pressed="${filt.qui === k}">${esc(l)}</button>`).join('')}</div>` : ''}
+${impInput('📷 Importer une capture de ma banque', 'impbtn')}<button class="link jlk" data-act="jlist">↩️ Annuler une action récente</button><input class="search" type="search" placeholder="Rechercher une note ou une catégorie" data-f="q" value="${esc(filt.q)}"><div class="pills">${pills}</div>${enCommun() ? `<div class="pills">${[['', 'Tout le monde'], ...F.membres.map(u => [u, nomDe(u)])].map(([k, l]) => `<button class="pill" data-act="fqui" data-v="${k}" aria-pressed="${filt.qui === k}">${esc(l)}</button>`).join('')}</div>` : ''}
 ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, ops]) => { const tot = ops.reduce((x, o) => x + (o.sens === 'entree' ? o.montant : -o.montant), 0); return `<section class="day"><header><b>${dLong(d)}</b><span>${tot >= 0 ? '+' : '−'}${money(Math.abs(tot))}</span></header>${ops.map(opRow).join('')}</section>`; }).join('') : '<p class="soft nothing">Aucune opération.</p>'}
 </main>${tabbar()}`;
 }
@@ -1863,6 +1991,7 @@ ${it('pin', pinHash ? 'Code d\'accès activé' : 'Code d\'accès', pinHash ? 'To
 ${it('guidego', 'Comment ça marche ?', 'La visite guidée en sept écrans')}
 ${it('avis', 'Donner mon avis', 'Une idée, un bug, une remarque')}
 ${it('cpt', 'Comparer avec mon compte', 'Votre solde du jour face à ce que prévoit Pépite')}
+${it('jlist', 'Mes dernières actions', 'Voir et annuler ce qui vient d\'être fait')}
 ${it('csv', 'Exporter mon historique', 'Tableau CSV pour Excel ou Google Sheets')}
 <div class="item sw"><span><b>Statistiques d'usage</b><small>Anonymes, pour améliorer l'appli</small></span><button class="tog" data-act="stats" aria-pressed="${!F.statsOff}"><i></i></button></div>
 <button class="item" data-act="apropos"><span class="aboutic"><img src="img/matthieu.jpg" alt="" width="40" height="40"></span><span><b>Qui a créé Pépite ?</b><small>L'histoire de l'appli</small></span>${I.chev}</button>
@@ -2231,6 +2360,7 @@ function sheetView() {
   if (t === 'pad') h = padSheet();
   else if (t === 'recs') h = recsSheet();
   else if (t === 'mois') h = moisSheet();
+  else if (t === 'journal') h = jSheet();
   else if (t === 'rec') h = recEditSheet();
   else if (t === 'quot') h = quotSheet();
   else if (t === 'familles') h = famillesSheet();
@@ -2309,12 +2439,13 @@ function exportCSV() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `pepite-budget-${today()}.csv`; a.click();
 }
 async function wipe() {
+  jOublie();
   for (const n of ['operations', 'recurrences', 'usage']) {
-    const s = await getDocs(col(n)); let b = writeBatch(db), i = 0;
-    for (const d of s.docs) { b.delete(d.ref); if (++i % 400 === 0) { await b.commit(); b = writeBatch(db); } }
+    const s = await getDocs(col(n)); let b = writeBatch0(db), i = 0;
+    for (const d of s.docs) { b.delete(d.ref); if (++i % 400 === 0) { await b.commit(); b = writeBatch0(db); } }
     await b.commit();
   }
-  await deleteDoc(fRef());
+  await deleteDoc0(fRef());
   subsF.forEach(f => f()); subsF = []; OPS = []; RECS = []; ob = newOb(); view = 'home';
 }
 
@@ -2447,7 +2578,17 @@ const ACT = {
     else { await updateDoc(doc(col('operations'), o.id), { montant: o.montant - t }); await addDoc(col('operations'), { sens: 'sortie', montant: t, categorie: o.categorie, date: o.date, note: o.note || '', provision: 'tickets', env: o.env || null, auteur: user.uid, creeLe: Date.now(), via: o.via || 'pave' }); }
     flash(`${eu(t)} en titres-restaurant`, t === o.montant ? 'Votre quotidien n\'en porte rien.' : `${eu(o.montant - t)} restent sur votre quotidien.`);
   },
-  undo: async () => { const u = toast?.undo; if (!u) return; if (u.prec) { toast = null; await precRendre(u.prec.map(id => OPS.find(o => o.id === id)).filter(Boolean)); return flash('Annulé', 'Ces dépenses restent sur votre quotidien.'); } await deleteDoc(doc(col('operations'), u.id)); if (u.avIds) avDefaire(u.avIds); if (u.ep) updateDoc(fRef(), { epargne: increment(-u.ep) }); if (stocke(u.prov)) updateDoc(fRef(), { [fondsPath(u.prov)]: increment(u.m) }); toast = null; flash('Annulé'); },
+  undo: async () => { const id = toast?.undo?.j; if (!id) return; toast = null; const L = J.aDefaire(journal(), id); if (await jAnnule(L)) flash('Annulé', L.length > 1 ? `${L.length} actions liées sont annulées.` : 'Tout est revenu comme avant.'); },
+  jlist: () => { sheet = { t: 'journal' }; arm = null; },
+  jliste: () => { sheet.id = null; arm = null; },
+  jvoir: el => { sheet = { t: 'journal', id: el.dataset.id }; arm = null; },
+  jun: async el => {
+    if (arm !== 'jun') { arm = 'jun'; return; } arm = null;
+    const T = journal(), e = T.find(x => x.id === el.dataset.id); if (!e) return;
+    const L = J.aDefaire(T, e.x || e.id); sheet.id = null;
+    if (await jAnnule(L)) flash(e.x ? 'Rétabli' : L.length > 1 ? `${L.length} actions annulées` : 'Action annulée', e.x ? '' : 'Vous pouvez la rétablir depuis cette liste.');
+  },
+  jdep: async el => { if (arm !== 'jdep') { arm = 'jdep'; return; } arm = null; const L = J.depuis(journal(), el.dataset.id); sheet.id = null; if (await jAnnule(L)) flash(`${L.length} actions annulées`, 'Votre budget est revenu à ce moment-là.'); },
   // échéances
   occok: el => confirmOcc(el.dataset.r, el.dataset.d),
   occedit: el => { const r = RECS.find(x => x.id === el.dataset.r); sheet = { t: 'occ', r, d: el.dataset.d, v: inEuro(r.montant) }; },
@@ -2640,7 +2781,10 @@ document.addEventListener('click', async e => {
   if (el.dataset.act === 'scrim' && e.target !== el) return;
   const f = ACT[el.dataset.act]; if (!f) return;
   if (el.tagName === 'BUTTON') e.preventDefault();
+  if (F) jOuvre();
   try { await f(el, e); } catch (err) { console.error(err); flash('Oups, une erreur est survenue.'); }
+  if (jAct && !jAct.l && !jAct.u && jAct.c.some(c => c.k === 'del')) flash('Supprimé'); // jamais de suppression sans « Annuler » à portée
+  jFlush();
   if (ob && !F) saveOb();
   render();
 });
@@ -2656,7 +2800,7 @@ function update(el, commit) {
   if (root === 'quot') { sheet.q[rest[0]] = v; if (commit) render(); return; }
   if (root === 'env' && sheet?.e) { setPath(sheet.e, rest.join('.'), v); if (commit && rest[0] === 'vc') { sheet.e.vir = inEuro(envProp()) || '0'; render(); } return; }
   if (root === 'imp' && sheet?.L) { const o = sheet.L[+rest[0]]; if (o) o[rest[1]] = v; return; }
-  if (root === 'sheet') { if (rest.length > 1) { setPath(sheet, rest.join('.'), v); if (live || commit) render(); return; } sheet[rest[0]] = v; if (live) render(); return; }
+  if (root === 'sheet') { if (!sheet) return; if (rest.length > 1) { setPath(sheet, rest.join('.'), v); if (live || commit) render(); return; } sheet[rest[0]] = v; if (live) render(); return; }
   if (root === 'objd' && objD) { objD.v[rest[0]] = v; clearTimeout(objT); if (commit) render(); else objT = setTimeout(render, 350); return; }
   if (root === 'q') { filt.q = v; render(); return; }
   form[f] = v;
@@ -2677,7 +2821,7 @@ document.addEventListener('submit', async e => {
   form.busy = false; render();
 });
 addEventListener('hashchange', () => { route = location.hash.slice(1); render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && F) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) jFlush(); else if (F) render(); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
 render();
