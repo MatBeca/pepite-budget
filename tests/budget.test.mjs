@@ -164,4 +164,19 @@ assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, q
   assert.equal(B.chiffreDuMois({ ...base, ops: [{ ...av, rendu: 4000, perdu: true }, r] }).depenses, 2000);
   assert.ok(B.avOuverte({ ...av, rendu: 4000 }) && !B.avOuverte({ ...av, rendu: 6000 }));
 }
+// Invitations à Pépite Cagnotte : rares, jamais sans enfants, jamais si l'appli enfants sert déjà.
+{
+  const x = { today: '2027-02-10', depuis: '2027-01-02', enfants: true, etat: {} }, inv = o => B.invitation({ ...x, ...o });
+  assert.deepEqual(inv({}), { id: 'enfants', nouveau: true });
+  assert.equal(inv({ enfants: false }), null); assert.equal(inv({ dejaCagnotte: true }), null); assert.equal(inv({ depuis: '2027-02-08' }), null);
+  assert.equal(inv({ poche: true }).id, 'poche');
+  assert.equal(inv({ today: '2027-01-08' }).id, 'etrennes-2026'); assert.equal(inv({ today: '2027-12-27' }).id, 'etrennes-2027'); assert.equal(inv({ today: '2027-09-01' }).id, 'rentree-2027');
+  const vu = { id: 'enfants', d: '2027-02-10', vus: { enfants: '2027-02-10' } };
+  assert.deepEqual(inv({ today: '2027-02-15', etat: vu }), { id: 'enfants', nouveau: false });
+  assert.equal(inv({ today: '2027-02-15', etat: { ...vu, fin: true } }), null, 'fermée : elle ne revient pas');
+  assert.equal(inv({ today: '2027-02-20', poche: true, etat: vu }), null, 'silence entre deux invitations');
+  assert.equal(inv({ today: '2027-03-28', poche: true, etat: vu }).id, 'poche');
+  assert.equal(inv({ today: '2027-09-01', etat: { ...vu, stop: true } }), null, '« Ne plus me le proposer » est définitif');
+  assert.equal(inv({ today: '2028-09-01', etat: { d: '2028-01-01', fin: true, vus: { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1 } } }), null);
+}
 console.log('ok, tous les tests passent');

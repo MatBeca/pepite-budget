@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.57.0';
+const VERSION = 'v2.58.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -55,6 +55,7 @@ const MASCOT = (expr = 'contente', cls = '', pose, vb = 'full') => {
 /* ---------- état ---------- */
 let auth, db, user = null, authReady = false;
 let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [], opsOk = false, recsOk = false;
+let CAG = null; // l'appli enfants sert-elle déjà sur ce compte ? null tant qu'on ne sait pas
 let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
 let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '', qui: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
@@ -238,12 +239,13 @@ try {
   onAuthStateChanged(auth, u => {
     user = u; authReady = true;
     subs.forEach(f => f()); subsF.forEach(f => f()); subs = []; subsF = []; if (subF) { subF(); subF = null; } ESPACES = []; espace = null;
-    F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null; opsOk = false; recsOk = false;
+    F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null; CAG = null; opsOk = false; recsOk = false;
     if (u) {
       subs.push(onSnapshot(doc(db, 'familles', u.uid), s => {
+        CAG = s.exists() && (s.data().kids || []).length > 0;
         KIDS = s.exists() ? (s.data().kids || []).map(k => ({ id: k.id, name: k.name || 'Enfant', weekly: Number(k.weekly) || 0, test: !!k.test })).filter(k => k.weekly > 0) : [];
         syncPoche(); render();
-      }, () => { KIDS = []; }));
+      }, () => { KIDS = []; CAG = true; }));
       espace = ls.get('pb-espace-' + u.uid, '') || u.uid;
       subs.push(onSnapshot(query(collection(db, 'foyers'), where('membres', 'array-contains', u.uid)), s => {
         ESPACES = s.docs.map(d => ({ id: d.id, membres: d.data().membres || [], noms: d.data().noms || {} }));
@@ -1688,6 +1690,31 @@ ${notees.length ? `<section class="card"><h3>Vos essais</h3>${notees.slice(0, 5)
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
 </main>${tabbar()}`;
 }
+/* ---------- inviter à Pépite Cagnotte (règles et rythme : B.invitation) ---------- */
+const lienCag = src => `https://matbeca.github.io/tresor-famille/?src=epargne-${src}`;
+const INVITS = {
+  enfants: ['Et vos enfants ?', 'Vous faites votre budget. Eux peuvent apprendre à faire le leur, dès 3 ans, avec Pépite Cagnotte.'],
+  poche: ['Et s\'ils rangeaient leur argent de poche eux-mêmes ?', 'Dans Pépite Cagnotte, ils choisissent ce qu\'ils dépensent et ce qu\'ils gardent. Le montant se retrouve tout seul dans votre plan.'],
+  marche: ['Vous avancez. Et vos enfants ?', 'Vous avez déjà franchi une marche. Dans Pépite Cagnotte, ils mettent eux aussi de côté, pour leur propre projet.'],
+  etrennes: ['Un billet de Mamie pour les étrennes ?', 'Avec Pépite Cagnotte, vos enfants décident quoi en faire : un plaisir maintenant, un projet plus tard.'],
+  rentree: ['Nouvelle année, nouvel argent de poche ?', 'La rentrée est un bon moment pour commencer. Pépite Cagnotte propose un montant selon leur âge.'],
+  vacances: ['L\'argent des glaces, c\'est eux qui le gèrent', 'Un petit budget de vacances, et vos enfants apprennent à le faire durer avec Pépite Cagnotte.']
+};
+// Des enfants dans le budget ? On ne le devine pas : il faut une ligne, un budget ou une dépense « enfants ».
+const aEnfants = () => RECS.some(r => r.categorie === 'enfants' && r.actif !== false) || ((F.reglages.budgetsCat || {}).enfants || 0) > 0 || OPS.some(o => o.categorie === 'enfants' && o.sens === 'sortie');
+function invitCourante() {
+  if (!F || CAG === null || !opsOk || !recsOk) return null;
+  return B.invitation({ today: today(), depuis: inscrit(), enfants: aEnfants(), dejaCagnotte: CAG || RECS.some(r => r.lienPepite), etat: F.cagProp,
+    poche: RECS.some(r => estPoche(r) && r.actif !== false) || OPS.some(o => o.categorie === 'enfants' && /poche/i.test(o.note || '')), marche: Object.values(F.escalier || {}).some(m => m && m.ok) });
+}
+let invitNotee = '';
+function invitCard() {
+  const v = invitCourante(), T = v && INVITS[v.id.split('-')[0]]; if (!T) return '';
+  if (v.nouveau && invitNotee !== v.id) { invitNotee = v.id; setTimeout(() => { updateDoc0(fRef(), { 'cagProp.id': v.id, 'cagProp.d': today(), 'cagProp.fin': false, [`cagProp.vus.${v.id}`]: today() }).catch(console.error); usage('cagVu'); }); }
+  return `<section class="card cagcard"><button class="iconbtn" data-act="invitnon" aria-label="Fermer">✕</button><div>${MASCOT('clin-doeil', 'im', 'wave')}<span><h3>${T[0]}</h3><p>${T[1]}</p></span></div>
+<div class="row"><button class="btn ghost sm" data-act="invitoui" data-id="${v.id}">Découvrir Pépite Cagnotte</button><button class="link" data-act="invitstop">Ne plus me le proposer</button></div></section>`;
+}
+
 function homeView() {
   if (enRodage()) return rodageView();
   const c = calc(), st = heroState(c), ry = rythme(c);
@@ -1704,6 +1731,7 @@ ${(() => { const cp = cptCard(), al = cp.includes('pcc'); const F2 = [chDblCard(
 ${avCard()}
 ${quotCard(c)}
 <section class="card"><h3>Dernières dépenses notées</h3>${OPS.filter(o => o.via !== 'auto').length ? OPS.filter(o => o.via !== 'auto').slice(0, 3).map(opRow).join('') + `<button class="link" data-act="go" data-v="hist">Tout l'historique</button>` : `<p class="soft">Rien pour l'instant. Touchez le bouton + pour noter votre première dépense.</p>`}</section>
+${invitCard()}
 <button class="link howto" data-act="guidego">Comment ça marche ?</button>
 </main>${tabbar()}`;
 }
@@ -1941,7 +1969,7 @@ function adminStats() {
     const sem = Object.values(W), jours = [...new Set(sem.flatMap(s => s.jours || []))].sort(), som = k => sem.reduce((x, s) => x + (s[k] || 0), 0);
     const der = Object.keys(W).sort().map(k => W[k]).filter(s => s.v).pop() || {};
     return { id, jours, first: jours[0] || '', last: jours.at(-1) || '', semaines: Object.keys(W).filter(k => (W[k].jours || []).length), actSem: sem.filter(s => (s.jours || []).length).length,
-      ouv: som('ouvertures'), sai: som('saisies'), cap: som('captures'), capS: som('capture'), rac: som('raccourci'), zero: som('zero'),
+      ouv: som('ouvertures'), sai: som('saisies'), cap: som('captures'), capS: som('capture'), rac: som('raccourci'), zero: som('zero'), cagV: som('cagVu'), cagC: som('cagClic'),
       v: der.v || '', inst: sem.some(s => s.inst), m: Math.max(1, ...sem.map(s => s.m || 1)), perso: id.endsWith('_perso') };
   }).filter(r => r.jours.length);
   const n = rows.length, D = (x, y) => (B.parse(y) - B.parse(x)) / 864e5;
@@ -1966,7 +1994,7 @@ function adminView() {
 <div class="kpis">${kpi(s.n, 'espaces suivis', `+${s.new7} en 7 j · +${s.new30} en 30 j`)}${kpi(s.act7, 'actifs cette semaine', `${s.act30} sur 30 jours`)}${kpi(s.ret4, 'encore là après 4 semaines', `sur ${s.old28} espace${s.old28 > 1 ? 's' : ''} assez ancien${s.old28 > 1 ? 's' : ''}`)}${kpi(s.inst, 'ont installé l\'appli', '')}</div>
 <section class="card"><h3>Espaces actifs par semaine</h3><div class="wkbars">${s.semaines.map(w => `<div><i style="height:${Math.round(100 * w.v / max)}%"></i><b>${w.v}</b><small>${w.label}</small></div>`).join('')}</div></section>
 <section class="card"><h3>Rétention</h3><ul class="kv">${line('Encore actifs après 1 semaine', `${s.ret1} <small class="soft">(${s.old7})</small>`)}${line('Encore actifs après 4 semaines', `${s.ret4} <small class="soft">(${s.old28})</small>`)}${line('Ouvrent l\'appli 3 jours par semaine ou plus', s.habit)}</ul></section>
-<section class="card"><h3>Ce qui est utilisé</h3><ul class="kv">${line('Jours d\'ouverture par semaine active', s.jSem)}${line('Saisies par semaine active', s.sSem)}${line('Ont importé une capture bancaire', s.capt)}${line('· part des saisies venues d\'une capture', s.part)}${line('Ont utilisé le raccourci « Ajouter »', s.rac)}${line('Ont déclaré une journée sans dépense', s.zero)}${line('Foyers communs (deux comptes ou plus)', s.communs)}${line('Espaces perso', s.persos)}</ul></section>
+<section class="card"><h3>Ce qui est utilisé</h3><ul class="kv">${line('Jours d\'ouverture par semaine active', s.jSem)}${line('Saisies par semaine active', s.sSem)}${line('Invitation Pépite Cagnotte : vue / ouverte', `${s.rows.filter(r => r.cagV).length} / ${s.rows.filter(r => r.cagC).length}`)}${line('Ont importé une capture bancaire', s.capt)}${line('· part des saisies venues d\'une capture', s.part)}${line('Ont utilisé le raccourci « Ajouter »', s.rac)}${line('Ont déclaré une journée sans dépense', s.zero)}${line('Foyers communs (deux comptes ou plus)', s.communs)}${line('Espaces perso', s.persos)}</ul></section>
 <section class="card"><h3>Espaces (pseudonymes)</h3><ul class="kv">${s.rows.sort((x, y) => y.last.localeCompare(x.last)).slice(0, 30).map(r => line(`${r.perso ? '🔒' : r.m > 1 ? '👥' : '👤'} ${r.id.slice(0, 5)} <small class="soft">depuis le ${fmtD(r.first)}${r.inst ? ' · installée' : ''}${r.v ? ` · ${esc(r.v)}` : ''}</small>`, `${r.jours.length} j · ${r.sai} saisie${r.sai > 1 ? 's' : ''} · vu le ${fmtD(r.last)}`)).join('') || '<li><span class="soft">Aucun espace pour l\'instant.</span></li>'}</ul></section>
 <section class="card"><h3>Versions utilisées</h3><ul class="kv">${s.vers.map(([v, k]) => line(esc(v), k)).join('') || '<li><span class="soft">Pas encore de donnée : les versions sont mesurées depuis la v2.33.</span></li>'}</ul></section>
 <section class="card"><h3>Avis (${adminData.avis.length})</h3>${adminData.avis.length ? `<ul class="avislist">${adminData.avis.slice(0, 40).map(x => `<li><small class="soft">${fmtD(new Date(x.date).toISOString().slice(0, 10))} · ${esc(x.v || '')}</small><p>${esc(x.text)}</p></li>`).join('')}</ul>` : '<p class="soft small">Aucun avis pour l\'instant.</p>'}</section>
@@ -1994,6 +2022,7 @@ ${it('cpt', 'Comparer avec mon compte', 'Votre solde du jour face à ce que pré
 ${it('jlist', 'Mes dernières actions', 'Voir et annuler ce qui vient d\'être fait')}
 ${it('csv', 'Exporter mon historique', 'Tableau CSV pour Excel ou Google Sheets')}
 <div class="item sw"><span><b>Statistiques d'usage</b><small>Anonymes, pour améliorer l'appli</small></span><button class="tog" data-act="stats" aria-pressed="${!F.statsOff}"><i></i></button></div>
+${CAG ? '' : it('cagnotte', 'Pépite Cagnotte, pour vos enfants', 'L\'argent de poche qui apprend à épargner, dès 3 ans')}
 <button class="item" data-act="apropos"><span class="aboutic"><img src="img/matthieu.jpg" alt="" width="40" height="40"></span><span><b>Qui a créé Pépite ?</b><small>L'histoire de l'appli</small></span>${I.chev}</button>
 ${it('privacy', 'Confidentialité', '')}
 <button class="item danger" data-act="wipe"><span><b>${arm === 'wipe' ? 'Touchez encore pour tout effacer' : 'Supprimer mes données Pépite Épargne'}</b><small>${arm === 'wipe' ? 'Définitif : opérations, réglages, escalier' : 'Votre compte reste utilisable pour l\'appli enfants'}</small></span></button>
@@ -2707,6 +2736,10 @@ const ACT = {
   fqui: el => { filt.qui = el.dataset.v; },
   espace: el => { if (el.dataset.v !== fid()) changerEspace(el.dataset.v); },
   foyer: () => { sheet = { t: 'foyer', nom: null }; },
+  cagnotte: () => { usage('cagClic'); window.open(lienCag('reglages'), '_blank', 'noopener'); },
+  invitoui: el => { usage('cagClic'); updateDoc0(fRef(), { 'cagProp.fin': true }).catch(console.error); window.open(lienCag(el.dataset.id.split('-')[0]), '_blank', 'noopener'); },
+  invitnon: () => { updateDoc0(fRef(), { 'cagProp.fin': true }).catch(console.error); },
+  invitstop: () => { updateDoc0(fRef(), { 'cagProp.fin': true, 'cagProp.stop': true }).catch(console.error); flash('C\'est noté', 'Pépite Cagnotte reste accessible depuis les réglages.'); },
   inviter: async () => {
     const nom = (sheet.nom ?? (F.noms || {})[user.uid] ?? '').trim().slice(0, 20); if (!nom) { sheet.err = 'Indiquez votre prénom : votre conjoint saura que l\'invitation vient de vous.'; return; }
     const c = codeInvit(); sheet.err = '';

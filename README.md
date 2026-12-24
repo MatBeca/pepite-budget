@@ -30,3 +30,7 @@ Changer ensemble `VERSION` dans `app.js` et `CACHE` dans `sw.js`, et incrémente
 ## Import d'une capture bancaire
 
 Le lecteur de texte (tesseract.js, `vendor/ocr/`) tourne dans le navigateur : la capture ne quitte pas le téléphone. `budget.js` reconstitue les lignes (`lignesMots`), lit dates, libellés et montants (`lireReleve`) et propose une catégorie (`devineCat`). L'appli écarte ce qui est déjà dans le plan ou déjà noté, puis affiche un écran de vérification. Sur Android, l'appli installée apparaît dans le menu « Partager » (`share_target` du manifeste, reçu par `sw.js`).
+
+## Inviter à Pépite Cagnotte
+
+`invitation()` (budget.js, testée) décide si une carte s'affiche en bas de l'accueil : seulement s'il y a des enfants dans le budget et si l'appli enfants ne sert pas déjà. Une à la fois, 7 jours au plus, 45 jours de silence ensuite, 6 en tout, et « Ne plus me le proposer » est définitif. Textes : `INVITS` (app.js). État : `cagProp` dans le foyer. Pour ajouter un moment : une ligne dans `MOMENTS`, un texte dans `INVITS`.

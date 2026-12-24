@@ -539,3 +539,31 @@ export function verifCompte({ sDebut, sFin, rev, entrees = 0, prel, epargne = 0,
   const attendu = rev + entrees - prel - epargne - depenses, reel = sFin - sDebut, ecart = reel - attendu;
   return { attendu, reel, ecart, colle: Math.abs(ecart) <= Math.max(2000, Math.round(rev * 0.01)) };
 }
+
+/* ---------- inviter à Pépite Cagnotte : rarement, au bon moment, une seule chose à la fois ---------- */
+export const INVIT = { attente: 5, affiche: 7, repos: 45, max: 6 }; // jours : avant la première, durée d'affichage, silence entre deux ; nombre total
+// Les moments, du plus parlant au plus général. `saison` : [mois-jour, mois-jour], revient chaque année.
+const MOMENTS = [
+  { id: 'etrennes', saison: ['12-26', '01-20'] },
+  { id: 'rentree', saison: ['08-25', '09-25'] },
+  { id: 'vacances', saison: ['07-01', '07-25'] },
+  { id: 'poche', si: x => x.poche },
+  { id: 'marche', si: x => x.marche },
+  { id: 'enfants', si: () => true }
+];
+const joursEntre = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+// x : { today, depuis (inscription), enfants, dejaCagnotte, poche, marche, etat: { id, d, fin, stop, vus } }. Rend { id, nouveau } ou null.
+export function invitation(x) {
+  const e = x.etat || {}, vus = e.vus || {};
+  if (x.dejaCagnotte || !x.enfants || e.stop) return null;
+  if (e.id && !e.fin && joursEntre(e.d, x.today) < INVIT.affiche) return { id: e.id, nouveau: false };
+  if (joursEntre(x.depuis, x.today) < INVIT.attente || Object.keys(vus).length >= INVIT.max) return null;
+  if (e.d && joursEntre(e.d, x.today) < INVIT.repos) return null;
+  const md = x.today.slice(5), an = +x.today.slice(0, 4);
+  for (const m of MOMENTS) {
+    if (!m.saison) { if (m.si(x) && !vus[m.id]) return { id: m.id, nouveau: true }; continue; }
+    const [a, z] = m.saison, ok = a <= z ? md >= a && md <= z : md >= a || md <= z; if (!ok) continue;
+    const id = `${m.id}-${a > z && md <= z ? an - 1 : an}`; if (!vus[id]) return { id, nouveau: true };
+  }
+  return null;
+}
