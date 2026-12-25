@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.58.0';
+const VERSION = 'v2.59.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -57,7 +57,7 @@ let auth, db, user = null, authReady = false;
 let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [], opsOk = false, recsOk = false;
 let CAG = null; // l'appli enfants sert-elle déjà sur ce compte ? null tant qu'on ne sait pas
 let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
-let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', filt = { env: 'tout', q: '', qui: '' };
+let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', an = { m: '', k: '', g: 'jour', j: '', tout: false }, filt = { env: 'tout', q: '', qui: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
 let ob = null, padS = null, arm = null, calcInit = false, quiDemande = false, focusAll = false, quotAll = false;
 const dOuv = new Set();
@@ -1803,16 +1803,84 @@ ${diagCard(avisData())}
 </main>${tabbar()}`;
 }
 
-function histView() {
-  const tabs = `<div class="tabs2"><button data-act="htab" data-v="ops" aria-pressed="${histTab === 'ops'}">Opérations</button><button data-act="htab" data-v="bilans" aria-pressed="${histTab === 'bilans'}">Mois par mois</button></div>`;
-  const back = '<button class="backlink" data-act="go" data-v="home">‹ Aujourd\'hui</button>';
-  if (histTab === 'bilans') {
-    const moy = moyennes(), bc = F.reglages.budgetsCat || {};
-    const moyCard = moy ? `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft small">Par mois, sur ${moy._n > 1 ? `vos ${moy._n} derniers mois complets` : 'votre dernier mois complet'}.</p><dl class="calc">${Object.entries(moy).filter(([k]) => k !== '_n').sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = B.CATS[k] || B.CATS.divers; return `<div><dt>${c.ic} ${VIELBL[k] || c.label}</dt><dd>${money(v, '', true)}${bc[k] ? `<small class="soft"> / ${eu(bc[k], true)} prévus</small>` : ''}</dd></div>`; }).join('')}</dl></section>` : `<section class="card"><h3>Mon quotidien en moyenne</h3><p class="soft">Disponible le 1er ${nomMois(moyDispo())}, après votre premier mois complet.${enRodage() ? ` Votre suivi démarre le 1er ${nomMois(debutSuivi())}.` : ''}</p></section>`;
-    return `${topbar()}<main class="view">${back}<h2>Historique</h2>${tabs}${moyCard}${moisPasses().map((m, i) => { const b = i === 0 ? calc() : bilanMois(m), e = epBilan(m), P = points()[m.start] || {};
-      return `<section class="card"><h3>${i === 0 ? `${cap(nomMois(m.start))} (en cours)` : cap(nomMois(m.start, true))}</h3>
-<dl class="calc"><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (i === 0 ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements${repriseTxt(m, e.fait)}</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : 'rien de prévu'}</dd></div>${i ? `<div><dt>Compte dans le vert</dt><dd>${P.vert === true ? 'oui' : P.vert === false ? 'non' : '?'}</dd></div>` : ''}</dl></section>`; }).join('')}</main>${tabbar()}`;
+/* ---------- analyse : où part l'argent, et pourquoi ça change ---------- */
+const anMois = () => { const L = moisPasses(13); return { L, m: L.find(x => x.start === an.m) || L[0] }; };
+const anLbl = k => posteLbl(k).replace(/ \(.*\)$/, '');
+const posteIc = k => (B.CATS[k] || B.CATS.divers).ic;
+const eus = v => `${v < 0 ? '−' : '+'}${eu(Math.abs(v), true)}`;
+const mSigne = v => money(v, '', true).replace(eu(v, true), eus(v));
+const fois = n => `${n} dépense${n > 1 ? 's' : ''}`;
+const cache = () => discret && !reveal;
+function anGraphe(L, m) {
+  const k = an.k, val = p => B.notees(OPS, p, k).reduce((x, o) => x + B.valDep(o), 0), parMois = an.g === 'mois';
+  let bar, max, ligne = 0;
+  if (parMois) {
+    const T = [...L].reverse().slice(-12).map(x => ({ x, v: Math.max(0, val(x)) })), c = m.start === curMois().start ? calc() : bilanMois(m);
+    ligne = k ? (F.reglages.budgetsCat || {})[k] || 0 : Math.max(0, c.budget + c.entrees);
+    max = Math.max(1, ligne, ...T.map(t => t.v)) * 1.1;
+    bar = T.map(({ x, v }) => { const n = nomMois(x.start), l = T.length > 7 ? cap(n[0]) : cap(MOISC[B.parse(x.start).getMonth()]); return `<button data-act="anm" data-m="${x.start}" aria-pressed="${x.start === m.start}" aria-label="${cap(nomMois(x.start, true))}${cache() ? '' : ` : ${eu(v, true)}`}"><i style="height:${(v / max * 100).toFixed(1)}%"></i><small>${l}</small></button>`; }).join('');
+  } else {
+    const n = B.diffDays(m.start, m.next), T = Array.from({ length: n }, (_, i) => { const d = B.addDays(m.start, i); return { d, v: Math.max(0, val({ start: d, next: B.addDays(d, 1) })) }; });
+    max = Math.max(1, ...T.map(t => t.v)) * 1.05;
+    bar = T.map(({ d, v }, i) => `<button data-act="anj" data-j="${d}" class="${d > today() ? 'futur' : ''}" aria-pressed="${an.j === d}" aria-label="${dLong(d)}${cache() ? '' : ` : ${eu(v, true)}`}"><i style="height:${(v / max * 100).toFixed(1)}%"></i><small>${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ''}</small></button>`).join('');
   }
+  const jour = !parMois && an.j >= m.start && an.j < m.next ? B.notees(OPS, { start: an.j, next: B.addDays(an.j, 1) }, k) : null;
+  return `<div class="tabs2 mini"><button data-act="ang" data-v="jour" aria-pressed="${!parMois}">Par jour</button><button data-act="ang" data-v="mois" aria-pressed="${parMois}">Par mois</button></div>
+<div class="angr ${parMois ? '' : 'jours'}">${bar}${ligne ? `<span class="anl"><em style="bottom:${(ligne / max * 100).toFixed(1)}%"></em></span>` : ''}</div>
+${ligne ? `<p class="soft small anleg"><i></i>${k ? 'Votre budget' : `Votre quotidien prévu en ${nomMois(m.start)}`} : ${money(ligne, '', true)}</p>` : ''}
+${parMois && L.length === 1 ? '<p class="soft small">Votre premier mois. Les suivants viendront se ranger à côté.</p>' : ''}
+${jour ? `<div class="anjour"><p><b>${cap(dLong(an.j))}</b>${jour.length ? ` : ${money(jour.reduce((x, o) => x + B.valDep(o), 0))}` : ''}</p>${jour.length ? jour.map(opRow).join('') : '<p class="soft small">Aucune dépense notée ce jour-là.</p>'}</div>` : parMois ? '' : '<p class="soft small">Touchez un jour pour voir ce que vous avez payé.</p>'}`;
+}
+function anPourquoi(k, m) {
+  const av = B.periodeAvant(m, today(), debutSuivi());
+  if (!av) return '<p class="soft">La comparaison viendra avec un deuxième mois complet.</p>';
+  const w = B.pourquoi(OPS, k, m, av), nm = nomMois(av.start), ref = av.entier ? `en ${nm}` : `en ${nm} à la même date`;
+  if (!w.avant && !w.na) return `<p>Rien de noté ${ref}.</p>`;
+  const t = w.sens === 'pareil' ? `Presque autant qu'${ref}.`
+    : `<b>${money(Math.abs(w.ecart), '', true)} de ${w.sens}</b> qu'${ref}${w.cause === 'grosse' ? `, surtout à cause d'une dépense de ${money(B.valDep(w.op), '', true)} le ${dShort(w.op.date)}${w.op.note ? ` (${esc(w.op.note)})` : ''}` : w.cause === 'nombre' ? `, surtout parce que vous avez payé ${w.nb > w.na ? 'plus' : 'moins'} souvent` : w.cause === 'prix' ? `, surtout parce que chaque dépense a été ${w.mb > w.ma ? 'plus grosse' : 'plus petite'}` : ''}.`;
+  const D = w.ma && w.sens !== 'pareil' ? `<dl class="calc"><div><dt>Nombre de dépenses<small>${w.na} ${ref}, ${w.nb} cette fois</small></dt><dd>${mSigne(w.parNombre)}</dd></div><div><dt>Montant de chacune<small>${money(w.ma, '', true)} en moyenne, puis ${money(w.mb, '', true)}</small></dt><dd>${mSigne(w.parPrix)}</dd></div><div><dt><b>Écart</b></dt><dd>${mSigne(w.ecart)}</dd></div></dl>` : '';
+  return `<p>${t}</p>${D}`;
+}
+function anFaits(m) {
+  const f = B.faitsDuMois(OPS, m, { today: today(), depuis: debutSuivi(), exc: estExc }), P = [], lst = L => et(L.map(x => `${anLbl(x.k).toLowerCase()} (${mSigne(x.d)})`));
+  if (f.premier) P.push(['🏆', `Votre plus gros poste : <b>${anLbl(f.premier.k).toLowerCase()}</b>, ${f.premier.part} % de ce que vous avez noté.`]);
+  if (f.grosse) P.push(['💥', `Votre plus grosse dépense : <b>${money(B.valDep(f.grosse), '', true)}</b> le ${dShort(f.grosse.date)}, ${anLbl(f.grosse.categorie).toLowerCase()}${f.grosse.note ? ` (${esc(f.grosse.note)})` : ''}.`]);
+  if (f.av && f.avN) {
+    const nm = nomMois(f.av.start), ref = f.av.entier ? `en ${nm}` : `en ${nm} à la même date`;
+    P.push(['⚖️', Math.abs(f.ecart) < 1000 ? `Presque autant qu'${ref}.` : `<b>${money(Math.abs(f.ecart), '', true)} de ${f.ecart > 0 ? 'plus' : 'moins'}</b> qu'${ref}${f.hors.length ? ', dépenses exceptionnelles mises à part' : ''}.`]);
+    if (f.hausses.length) P.push(['📈', `En hausse : ${lst(f.hausses)}.`]);
+    if (f.baisses.length) P.push(['📉', `En baisse : ${lst(f.baisses)}.`]);
+  }
+  if (f.jour) P.push(['📅', `Le <b>${JOURS[f.jour.j]}</b> pèse lourd : ${f.jour.part} % de vos dépenses tombent ce jour-là.`]);
+  if (f.hors.length) P.push(['⚡', `Exceptionnel : ${et(f.hors.map(x => `${anLbl(x.k).toLowerCase()} (${money(x.v, '', true)})`))}.`]);
+  if (f.n && f.sansDepense) P.push(['🍃', `${f.sansDepense} jour${f.sansDepense > 1 ? 's' : ''} sans dépense notée.`]);
+  return P.map(([i, t]) => `<li><span aria-hidden="true">${i}</span><span>${t}</span></li>`).join('');
+}
+function anView() {
+  const { L, m } = anMois();
+  if (!m) return `<section class="card"><p class="soft">Votre suivi démarre le 1er ${nomMois(debutSuivi())}. Vos dépenses apparaîtront ici en images.</p></section>`;
+  const i = L.indexOf(m), k = an.k, cours = m.start === curMois().start, P = B.parPoste(OPS, m), tot = P.reduce((x, p) => x + p.v, 0), bc = F.reglages.budgetsCat || {};
+  const nav = `<div class="annav"><button class="iconbtn" data-act="anm" data-m="${L[i + 1]?.start || ''}" ${L[i + 1] ? '' : 'disabled'} aria-label="Mois précédent">‹</button><b>${cap(nomMois(m.start, true))}${cours ? '<small>en cours</small>' : ''}</b><button class="iconbtn" data-act="anm" data-m="${i ? L[i - 1].start : ''}" ${i ? '' : 'disabled'} aria-label="Mois suivant">›</button></div>`;
+  if (k) {
+    const x = P.find(p => p.k === k) || { v: 0, n: 0 }, ops = [...B.notees(OPS, m, k)].sort((a, b) => Math.abs(B.valDep(b)) - Math.abs(B.valDep(a))), vus = an.tout ? ops : ops.slice(0, 5);
+    return `<button class="backlink" data-act="ank" data-k="">‹ Toutes mes dépenses</button>${nav}
+<section class="card"><h3>${posteIc(k)} ${anLbl(k)}</h3><p class="antot">${money(Math.max(0, x.v), '', true)}</p><p class="soft small">${x.n ? `${fois(x.n)}${x.v > 0 ? `, ${money(x.v / x.n, '', true)} en moyenne` : ''}` : 'Rien de noté ce mois-ci'}</p>${anGraphe(L, m)}</section>
+<section class="card"><h3>Ce qui a changé</h3>${anPourquoi(k, m)}</section>
+${ops.length ? `<section class="card"><h3>${ops.length > 5 && !an.tout ? 'Les plus grosses dépenses' : 'Vos dépenses'}</h3>${vus.map(opRow).join('')}${ops.length > 5 ? `<button class="link" data-act="antout">${an.tout ? 'Réduire' : `Voir les ${ops.length}`}</button>` : ''}</section>` : ''}`;
+  }
+  const b = cours ? calc() : bilanMois(m), e = epBilan(m), Z = points()[m.start] || {}, mx = Math.max(1, ...P.map(p => Math.max(p.v, bc[p.k] || 0)));
+  const faits = anFaits(m);
+  return `${nav}
+<section class="card"><h3>Votre quotidien</h3><p class="antot">${money(tot, '', true)}</p><p class="soft small">${fois(B.notees(OPS, m).filter(o => o.sens === 'sortie').length)} notée${B.notees(OPS, m).filter(o => o.sens === 'sortie').length > 1 ? 's' : ''}, sans les prélèvements</p>${anGraphe(L, m)}</section>
+${faits ? `<section class="card"><h3>Ce que vous avez fait</h3><ul class="anf">${faits}</ul></section>` : ''}
+<section class="card"><h3>Où est parti votre argent</h3>${P.length ? `<p class="soft small">Touchez une ligne pour comprendre ce qui a changé.${P.some(p => bc[p.k]) ? ' Le trait marque votre budget.' : ''}</p>${P.map(p => `<button class="anp" data-act="ank" data-k="${p.k}"><span class="cic">${posteIc(p.k)}</span><span class="anpc"><span><b>${anLbl(p.k)}</b><b>${money(Math.max(0, p.v), '', true)}</b></span><span class="anb"><i class="${bc[p.k] && p.v > bc[p.k] ? 'trop' : ''}" style="width:${(Math.max(0, p.v) / mx * 100).toFixed(1)}%"></i>${bc[p.k] ? `<em style="left:${Math.min(99.4, bc[p.k] / mx * 100).toFixed(1)}%"></em>` : ''}</span></span>${I.chev}</button>`).join('')}` : '<p class="soft">Rien de noté ce mois-ci.</p>'}</section>
+<section class="card"><h3>Le bilan du mois</h3><dl class="calc"><div><dt>Prélèvements et charges</dt><dd>${money(b.prel, '', true)}</dd></div><div><dt>Quotidien prévu${b.part < 1 ? '<small>mois entamé à l\'inscription</small>' : ''}</dt><dd>${money(b.budget + b.entrees, '', true)}</dd></div><div><dt>Noté${b.epExtra ? '<small>avec l\'épargne en plus</small>' : ''}</dt><dd>${money(b.depenses + b.epExtra, '', true)}</dd></div><div><dt>${b.reste >= 0 ? (cours ? 'Reste' : 'Non dépensé') : 'Dépassement'}</dt><dd class="${b.reste >= 0 ? 'g' : ''}">${money(Math.abs(b.reste), '', true)}</dd></div><div><dt>Épargne et placements${repriseTxt(m, e.fait)}</dt><dd>${e.prevu ? `${money(e.fait, 'g', true)} <small class="soft">/ ${eu(e.prevu, true)}</small>` : 'rien de prévu'}</dd></div>${cours ? '' : `<div><dt>Compte dans le vert</dt><dd>${Z.vert === true ? 'oui' : Z.vert === false ? 'non' : '?'}</dd></div>`}</dl></section>`;
+}
+
+function histView() {
+  const tabs = `<div class="tabs2"><button data-act="htab" data-v="ops" aria-pressed="${histTab === 'ops'}">Opérations</button><button data-act="htab" data-v="analyse" aria-pressed="${histTab === 'analyse'}">Analyse</button></div>`;
+  const back = '<button class="backlink" data-act="go" data-v="home">‹ Aujourd\'hui</button>';
+  if (histTab === 'analyse') return an.k ? `${topbar()}<main class="view an">${anView()}</main>${tabbar()}` : `${topbar()}<main class="view an">${back}<h2>Historique</h2>${tabs}${anView()}</main>${tabbar()}`;
   const q = filt.q.trim().toLowerCase();
   const list = OPS.filter(o => o.via !== 'auto' && (!filt.qui || o.auteur === filt.qui) && (filt.env === 'tout' || o.sens === filt.env || (filt.env === 'epargne' && o.categorie === 'placement')) && (!q || (o.note || '').toLowerCase().includes(q) || catLbl(o).label.toLowerCase().includes(q)));
   const byDay = {};
@@ -2016,6 +2084,7 @@ ${it('mois', 'Taille de mon coussin', `${R.moisCoussin || 3} mois de dépenses e
 <div class="item sw"><span><b>Thème sombre</b></span><button class="tog" data-act="theme" aria-pressed="${theme === 'dark'}"><i></i></button></div>
 ${it('pin', pinHash ? 'Code d\'accès activé' : 'Code d\'accès', pinHash ? 'Toucher pour le retirer' : 'Protéger l\'appli par un code à 4 chiffres')}
 <h4>Mes données</h4>
+${it('anvoir', 'Où part mon argent ?', 'Vos dépenses en images, et ce qui a changé')}
 ${it('guidego', 'Comment ça marche ?', 'La visite guidée en sept écrans')}
 ${it('avis', 'Donner mon avis', 'Une idée, un bug, une remarque')}
 ${it('cpt', 'Comparer avec mon compte', 'Votre solde du jour face à ce que prévoit Pépite')}
@@ -2627,6 +2696,12 @@ const ACT = {
   epsave: async () => { const v = parseEuro(sheet.v ?? inEuro(epargne())); if (v == null) return flash('Montant invalide'); await updateDoc(fRef(), { epargne: v, epargneT: Date.now() }); sheet = null; flash('Épargne mise à jour'); },
   // historique
   htab: el => { histTab = el.dataset.v; },
+  anvoir: () => { view = 'hist'; histTab = 'analyse'; an = { m: '', k: '', g: 'jour', j: '', tout: false }; window.scrollTo(0, 0); },
+  ang: el => { an.g = el.dataset.v; an.j = ''; },
+  anm: el => { if (!el.dataset.m) return; an.m = el.dataset.m; an.j = ''; an.tout = false; },
+  anj: el => { an.j = an.j === el.dataset.j ? '' : el.dataset.j; },
+  ank: el => { an.k = el.dataset.k; an.j = ''; if (an.k && moisPasses(2).length > 1) an.g = 'mois'; an.tout = false; window.scrollTo(0, 0); },
+  antout: () => { an.tout = !an.tout; },
   fenv: el => { filt.env = el.dataset.v; },
   // escalier
   action: el => {

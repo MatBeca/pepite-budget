@@ -407,6 +407,58 @@ export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv 
 export const POSTES_BAISSE = ['courses', 'midi', 'sorties', 'shopping', 'beaute', 'loisirs', 'transport', 'cadeaux', 'divers'];
 export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (estNotee(o) && catDep(o) === cat && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
 
+/* ---------- analyse de l'historique : ce que j'ai fait, et pourquoi ça change ---------- */
+// Les dépenses notées d'une période, un poste ou tous. v : montant net des remboursements ; n : nombre de dépenses.
+export const notees = (ops, m, k = '') => ops.filter(o => o.date >= m.start && o.date < m.next && (o.sens === 'sortie' || estRemb(o)) && estNotee(o) && valDep(o) && (!k || catDep(o) === k));
+export function parPoste(ops, m) {
+  const t = {};
+  for (const o of notees(ops, m)) { const k = catDep(o), x = t[k] = t[k] || { k, v: 0, n: 0 }; x.v += valDep(o); if (o.sens === 'sortie') x.n++; }
+  return Object.values(t).sort((a, b) => b.v - a.v);
+}
+// La période à comparer : le mois d'avant, arrêté au même jour si le mois est en cours. Rien si ce mois-là n'a pas été suivi en entier.
+export function periodeAvant(m, today, depuis = '') {
+  const start = moisPrecedent(m.start), fin = m.start;
+  if (start < depuis) return null;
+  if (today >= m.next) return { start, next: fin, entier: true };
+  const c = addDays(start, diffDays(m.start, today) + 1);
+  return { start, next: c < fin ? c : fin, entier: false };
+}
+// Pourquoi un poste a bougé : plus souvent (n), plus cher à chaque fois (prix), ou une grosse dépense à elle seule. En euros entiers, la somme tombe juste.
+export function pourquoi(ops, k, m, av) {
+  const P = p => { const L = notees(ops, p, k), S = L.filter(o => o.sens === 'sortie'); return { v: L.reduce((s, o) => s + valDep(o), 0), b: S.reduce((s, o) => s + valDep(o), 0), n: S.length, S }; };
+  const e = v => Math.round(v / 100) * 100, a = P(av), b = P(m), ecart = e(b.v) - e(a.v), r = { avant: a.v, apres: b.v, na: a.n, nb: b.n, ecart, sens: 'pareil' };
+  if (Math.abs(ecart) >= Math.max(500, a.v * 0.05)) r.sens = ecart > 0 ? 'plus' : 'moins';
+  if (!a.n || !b.n || a.v !== a.b || b.v !== b.b) return r; // rien à comparer, ou un remboursement fausse le prix moyen
+  r.ma = a.v / a.n; r.mb = b.v / b.n; r.parNombre = e((b.n - a.n) * r.ma); r.parPrix = ecart - r.parNombre;
+  if (r.sens === 'pareil') return r;
+  const g = [...b.S].sort((x, y) => valDep(y) - valDep(x))[0];
+  if (ecart > 0 && b.n > 1 && valDep(g) >= ecart * 0.6 && valDep(g) >= 2 * (b.v - valDep(g)) / (b.n - 1)) { r.cause = 'grosse'; r.op = g; }
+  else r.cause = Math.abs(r.parNombre) >= Math.abs(r.parPrix) ? 'nombre' : 'prix';
+  return r;
+}
+// Les faits marquants d'un mois. Les imprévus et les postes déclarés exceptionnels sont mis à part : ils ne disent rien des habitudes.
+export function faitsDuMois(ops, m, { today, depuis = '', exc = () => false } = {}) {
+  const L = notees(ops, m), S = L.filter(o => o.sens === 'sortie'), P = parPoste(ops, m), total = P.reduce((s, x) => s + x.v, 0), av = periodeAvant(m, today, depuis), hors = k => k === 'imprevu' || exc(k, m.start) || (!!av && exc(k, av.start));
+  const r = { total, n: S.length, premier: P[0] && P[0].v > 0 && total > 0 ? { ...P[0], part: Math.round(P[0].v / total * 100) } : null, av, hausses: [], baisses: [], hors: P.filter(x => hors(x.k) && x.v > 0) };
+  r.grosse = S.length > 1 ? [...S].sort((a, b) => valDep(b) - valDep(a))[0] : null;
+  if (av) {
+    const Q = parPoste(ops, av), clefs = [...new Set([...P, ...Q].map(x => x.k))].filter(k => !hors(k)), val = (T, k) => (T.find(x => x.k === k) || { v: 0 }).v;
+    r.avN = notees(ops, av).length;
+    r.ecart = clefs.reduce((s, k) => s + val(P, k) - val(Q, k), 0);
+    const D = clefs.map(k => ({ k, d: val(P, k) - val(Q, k) })).filter(x => Math.abs(x.d) >= 1000);
+    r.hausses = D.filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 2); r.baisses = D.filter(x => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 2);
+  }
+  const fin = today < m.next ? addDays(today, 1) : m.next, deb = depuis > m.start ? depuis : m.start, nbj = Math.max(0, diffDays(deb, fin)), pris = new Set(S.map(o => o.date));
+  r.sansDepense = 0; for (let i = 0; i < nbj; i++) if (!pris.has(addDays(deb, i))) r.sansDepense++;
+  // Un jour de la semaine qui pèse vraiment : au moins trois semaines de recul, dix dépenses, deux dates différentes, et 30 % du total.
+  const H = S.filter(o => !hors(o.categorie)), th = H.reduce((s, o) => s + valDep(o), 0);
+  if (nbj >= 21 && H.length >= 10) {
+    const J = [0, 1, 2, 3, 4, 5, 6].map(j => { const x = H.filter(o => parse(o.date).getDay() === j); return { j, v: x.reduce((s, o) => s + valDep(o), 0), d: new Set(x.map(o => o.date)).size }; }).sort((a, b) => b.v - a.v)[0];
+    if (J.d >= 2 && J.v >= th * 0.3) r.jour = { j: J.j, part: Math.round(J.v / th * 100) };
+  }
+  return r;
+}
+
 /* ---------- import d'une capture bancaire (texte lu sur le téléphone) ---------- */
 const sansAcc = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 const MOIS_TXT = ['janv', 'fev', 'mars', 'avr', 'mai', 'juin', 'juil', 'aout', 'sept', 'oct', 'nov', 'dec'];

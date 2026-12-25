@@ -179,4 +179,24 @@ assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, q
   assert.equal(inv({ today: '2027-09-01', etat: { ...vu, stop: true } }), null, '« Ne plus me le proposer » est définitif');
   assert.equal(inv({ today: '2028-09-01', etat: { d: '2028-01-01', fin: true, vus: { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1 } } }), null);
 }
+// Analyse de l'historique : pourquoi un poste change, et les faits du mois.
+{
+  const o = (date, categorie, e, x = {}) => ({ sens: 'sortie', date, categorie, montant: Math.round(e * 100), ...x });
+  const nov = { start: '2026-11-01', next: '2026-12-01' }, dec = { start: '2026-12-01', next: '2027-01-01' };
+  assert.deepEqual(B.periodeAvant(dec, '2026-12-25', '2026-11-01'), { start: '2026-11-01', next: '2026-11-26', entier: false });
+  assert.equal(B.periodeAvant(dec, '2027-01-03', '2026-11-01').entier, true);
+  assert.equal(B.periodeAvant(dec, '2026-12-25', '2026-11-28'), null, 'mois précédent incomplet : pas de comparaison');
+  assert.equal(B.periodeAvant({ start: '2027-03-01', next: '2027-04-01' }, '2027-03-31', '').next, '2027-03-01');
+  const A = [o('2026-11-03', 'sorties', 26), o('2026-11-10', 'sorties', 26)], C = n => Array.from({ length: n }, (_, i) => o(`2026-12-0${i + 1}`, 'sorties', 24));
+  let w = B.pourquoi([...A, ...C(4)], 'sorties', dec, nov);
+  assert.equal(w.cause, 'nombre'); assert.equal(w.ecart, 4400); assert.equal(w.parNombre + w.parPrix, w.ecart);
+  w = B.pourquoi([...A, o('2026-12-02', 'sorties', 40), o('2026-12-03', 'sorties', 42)], 'sorties', dec, nov); assert.equal(w.cause, 'prix'); assert.equal(w.parNombre, 0);
+  w = B.pourquoi([...A, ...C(2), o('2026-12-09', 'sorties', 120)], 'sorties', dec, nov); assert.equal(w.cause, 'grosse'); assert.equal(w.op.montant, 12000);
+  assert.equal(B.pourquoi([...A, ...C(2)], 'sorties', dec, nov).sens, 'pareil');
+  w = B.pourquoi([...A, o('2026-12-02', 'sorties', 90), { sens: 'entree', pour: 'sorties', categorie: 'rembourse', montant: 5000, date: '2026-12-04' }], 'sorties', dec, nov);
+  assert.equal(w.ecart, -1200); assert.equal(w.cause, undefined, 'remboursement : pas de prix moyen');
+  const f = B.faitsDuMois([...A, ...C(3), o('2026-12-05', 'courses', 100), o('2026-12-06', 'imprevu', 300), o('2026-12-07', 'logement', 900, { recurrenceId: 'r' })], dec, { today: '2026-12-10', depuis: '2026-11-01' });
+  assert.equal(f.total, 47200, 'les prélèvements ne comptent pas'); assert.equal(f.premier.k, 'imprevu'); assert.equal(f.hors[0].k, 'imprevu'); assert.equal(f.ecart, 12000, 'sans l\'imprévu'); assert.equal(f.sansDepense, 5); assert.equal(f.jour, undefined);
+  assert.equal(B.faitsDuMois([], dec, { today: '2026-12-10' }).premier, null);
+}
 console.log('ok, tous les tests passent');
