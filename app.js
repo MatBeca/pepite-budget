@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.59.0';
+const VERSION = 'v2.60.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -57,6 +57,7 @@ let auth, db, user = null, authReady = false;
 let F = null, fLoaded = false, OPS = [], RECS = [], subs = [], subsF = [], opsOk = false, recsOk = false;
 let CAG = null; // l'appli enfants sert-elle déjà sur ce compte ? null tant qu'on ne sait pas
 let KIDS = null; // enfants de l'appli C'est Pépite sur le même compte (lecture seule)
+let KEV = {}, kevSubs = {}; const pocheFait = new Set(); // gestes des enfants (lecture seule) et dépenses déjà créées
 let view = 'home', sheet = null, toast = null, toastT = null, histTab = 'ops', an = { m: '', k: '', g: 'jour', j: '', tout: false }, filt = { env: 'tout', q: '', qui: '' };
 let loginMode = 'in', form = { email: '', pw: '', ok: false, err: '', busy: false };
 let ob = null, padS = null, arm = null, calcInit = false, quiDemande = false, focusAll = false, quotAll = false;
@@ -240,11 +241,12 @@ try {
     user = u; authReady = true;
     subs.forEach(f => f()); subsF.forEach(f => f()); subs = []; subsF = []; if (subF) { subF(); subF = null; } ESPACES = []; espace = null;
     F = null; fLoaded = false; OPS = []; RECS = []; KIDS = null; CAG = null; opsOk = false; recsOk = false;
+    Object.values(kevSubs).forEach(f => f()); kevSubs = {}; KEV = {}; pocheFait.clear();
     if (u) {
       subs.push(onSnapshot(doc(db, 'familles', u.uid), s => {
         CAG = s.exists() && (s.data().kids || []).length > 0;
-        KIDS = s.exists() ? (s.data().kids || []).map(k => ({ id: k.id, name: k.name || 'Enfant', weekly: Number(k.weekly) || 0, test: !!k.test })).filter(k => k.weekly > 0) : [];
-        syncPoche(); render();
+        KIDS = s.exists() ? (s.data().kids || []).map(k => ({ id: k.id, name: k.name || 'Enfant', weekly: Number(k.weekly) || 0, test: !!k.test, petit: !!k.petit })).filter(k => k.weekly > 0) : [];
+        ecouterEnfants(); syncPoche(); render();
       }, () => { KIDS = []; CAG = true; }));
       espace = ls.get('pb-espace-' + u.uid, '') || u.uid;
       subs.push(onSnapshot(query(collection(db, 'foyers'), where('membres', 'array-contains', u.uid)), s => {
@@ -780,7 +782,7 @@ function afterData() {
   // Les objectifs du profil ne servent plus : on efface ce qui avait été enregistré.
   if (F && F.profil) updateDoc0(fRef(), { profil: deleteField() }).catch(() => {});
   if (F && !calcInit) { calcInit = true;  }
-  if (F && opsOk && recsOk) { migrerEpargne(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); }
+  if (F && opsOk && recsOk) { migrerEpargne(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); syncPocheReel(); }
   render();
 }
 
@@ -820,10 +822,64 @@ const pocheExclus = () => (F ? F.reglages.pocheExclus : ob?.pocheExclus) ?? (KID
 const kidsInclus = () => (KIDS || []).filter(k => !pocheExclus().includes(k.id));
 const pocheMois = () => Math.round(kidsInclus().reduce((s, k) => s + k.weekly * 100, 0) * 52 / 12);
 const kidsChecks = act => (KIDS || []).map(k => `<label class="chk kidc"><input type="checkbox" data-act="${act}" data-id="${esc(k.id)}" ${pocheExclus().includes(k.id) ? '' : 'checked'}><span>${esc(k.name)} · ${eu(Math.round(k.weekly * 100))} par semaine${k.test ? ' <small class="tag">mode test</small>' : ''}</span></label>`).join('');
+// Plan : tant qu'on n'a pas un mois entier de vrais versements, la paie hebdomadaire ramenée au mois ;
+// ensuite, la moyenne de ce qui a vraiment été versé les 3 derniers mois complets (paie, bonus, bourse compris).
+function pocheMoyenne() {
+  const dep = F?.reglages?.pocheReel; if (!dep) return null;
+  const mois = []; let m = B.debutMois(today());
+  for (let i = 0; i < 3; i++) { const avant = B.moisPrecedent(m); if (avant < B.debutMois(dep) || (avant === B.debutMois(dep) && dep > avant)) break; mois.push(avant); m = avant; }
+  if (!mois.length) return null;
+  const tot = OPS.filter(o => o.via === 'cagnotte' && mois.some(x => o.date >= x && o.date < B.moisSuivant(x))).reduce((t, o) => t + o.montant, 0);
+  return Math.round(tot / mois.length);
+}
 function syncPoche() {
   if (!F || !KIDS || !KIDS.length) return;
-  const r = RECS.find(x => x.lienPepite), m = pocheMois();
+  const r = RECS.find(x => x.lienPepite), m = pocheMoyenne() ?? pocheMois();
   if (r && r.montant !== m) updateDoc0(doc(col('recurrences'), r.id), { montant: m }).catch(() => {});
+}
+/* Argent de poche réellement versé, repris de C'est Pépite Cagnotte (lecture seule).
+   Chaque « C'est donné » (porte-monnaie) et « C'est rangé » (tirelire) touché dans Cagnotte, et chaque pièce donnée à un enfant
+   de l'espace petit, devient ici une dépense « Argent de poche », à la date du geste : plus rien à cocher.
+   L'argent reçu de quelqu'un d'autre que les parents (grands-parents, amis) ne compte pas : il ne sort pas de votre poche.
+   Les opérations ont un identifiant fixe (pas de doublon d'un appareil à l'autre) et sont des écritures automatiques. */
+function ecouterEnfants() {
+  if (!user) return;
+  const want = new Set((KIDS || []).map(k => k.id));
+  for (const id of Object.keys(kevSubs)) if (!want.has(id)) { kevSubs[id](); delete kevSubs[id]; delete KEV[id]; }
+  for (const k of KIDS || []) if (!kevSubs[k.id]) kevSubs[k.id] = onSnapshot(doc(db, 'familles', user.uid, 'enfants', k.id), sn => { KEV[k.id] = sn.exists() ? (sn.data().events || []) : []; syncPocheReel(); }, () => { KEV[k.id] = null; });
+}
+const deParents = e => e.fromParents || (!('fromParents' in e) && /papa|maman|parent|nous|p[eè]re|m[eè]re/i.test(e.from || ''));
+function pocheVerse(k, evs) {
+  const out = []; let tiers = 0; // argent de tiers donné aux parents, en attente d'être mis de côté
+  for (const e of [...evs].filter(e => e && e.d).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)) {
+    if (k.petit) { if (e.t === 'pdon' && e.amount > 0) out.push([e, e.amount]); continue; }
+    if (e.t === 'recu' && !e.pending && !e.refused) { if (deParents(e)) { if (e.dep > 0) out.push([e, e.dep]); } else tiers += e.inv || 0; }
+    else if (e.t === 'donne' && e.amount > 0) out.push([e, e.amount]);
+    else if (e.t === 'vire' && e.amount > 0) { const ex = Math.min(tiers, e.amount); tiers -= ex; if (e.amount - ex > 0.004) out.push([e, e.amount - ex]); }
+  }
+  return out.map(([e, m]) => ({ id: ('cag_' + k.id + '_' + e.t + '_' + e.d).replace(/[^A-Za-z0-9_-]/g, ''), date: B.key(new Date(e.d)), m: Math.round(m * 100) }));
+}
+let pocheEnCours = false;
+async function syncPocheReel() {
+  if (!F || !opsOk || !recsOk || !user || pocheEnCours || fid() === undefined) return;
+  const r = RECS.find(x => x.lienPepite && x.actif !== false); if (!r) return;
+  pocheEnCours = true;
+  try {
+    if (!F.reglages.pocheReel) { const d = today(); F.reglages.pocheReel = d; await updateDoc0(fRef(), { 'reglages.pocheReel': d }); } // on part d'aujourd'hui : le passé reste tel quel
+    const dep = F.reglages.pocheReel, ex = new Set(pocheExclus()), faites = OPS.filter(o => o.via === 'cagnotte');
+    for (const k of KIDS || []) {
+      if (ex.has(k.id) || !Array.isArray(KEV[k.id])) continue;
+      const L = pocheVerse(k, KEV[k.id]).filter(x => x.date >= dep), ids = new Set(L.map(x => x.id));
+      for (const x of L) {
+        if (pocheFait.has(x.id) || faites.some(o => o.id === x.id)) continue;
+        pocheFait.add(x.id);
+        const occ = B.occurrences(r, B.debutMois(x.date), B.moisSuivant(x.date))[0];
+        await setDoc0(doc(col('operations'), x.id), { sens: 'sortie', montant: x.m, categorie: 'enfants', date: x.date, note: `Argent de poche · ${k.name}`, kid: k.id, ...(occ ? { recurrenceId: r.id, occ } : {}), auteur: user.uid, creeLe: Date.now(), via: 'cagnotte' });
+      }
+      // Un don annulé dans Cagnotte (pièce reprise par erreur) disparaît aussi d'ici.
+      for (const o of faites) if (o.kid === k.id && o.date >= dep && !ids.has(o.id)) { pocheFait.delete(o.id); await deleteDoc0(doc(col('operations'), o.id)); }
+    }
+  } catch (e) { console.error(e); } finally { pocheEnCours = false; }
 }
 function obNums() {
   const rev = (parseEuro(ob.paie) || 0) + (parseEuro(ob.paie2) || 0) + (ob.rin || []).reduce((s, x) => s + (parseEuro(x.m) || 0), 0);
@@ -1616,7 +1672,7 @@ function premiersPas(c) {
 }
 // Ce qu'il y a à cocher : l'épargne du mois, et ce qu'on règle soi-même (argent de poche).
 function todoCard() {
-  const due = B.pending(RECS.filter(r => r.sens === 'sortie' && !isAuto(r)), OPS, B.moisPrecedent(B.debutMois(today())), B.moisSuivant(today()), B.depuisOf(F)).filter(x => x.d <= today() && x.d >= debutSuivi() && epActif(x.r, B.debutMois(x.d)));
+  const due = B.pending(RECS.filter(r => r.sens === 'sortie' && !isAuto(r) && !(r.lienPepite && F.reglages.pocheReel)), OPS, B.moisPrecedent(B.debutMois(today())), B.moisSuivant(today()), B.depuisOf(F)).filter(x => x.d <= today() && x.d >= debutSuivi() && epActif(x.r, B.debutMois(x.d)));
   const items = [];
   for (const x of due.slice(0, 6)) items.push(`<div class="todo"><span class="cic">${recIc(x.r)}</span><span class="opt"><b>${esc(x.r.libelle)}</b><small>${B.estEpargne(x.r) ? `${B.CATS[x.r.categorie].label} · ` : ''}${eu(x.r.montant)} · ${dShort(x.d)} · <button class="link" data-act="occedit" data-r="${x.r.id}" data-d="${x.d}">${B.estEpargne(x.r) ? 'autre montant' : 'modifier'}</button></small></span><button class="btn gr sm" data-act="occok" data-r="${x.r.id}" data-d="${x.d}">C'est fait</button></div>`);
   { const m = moisDe(B.debutMois(today())), aj = ajustEp(m); if (aj && lignesEp().length) items.unshift(`<p class="small aj">💡 Ce mois-ci, mettez <b>${eu(Math.abs(aj), true)} ${aj < 0 ? 'de moins' : 'de plus'}</b> de côté que d'habitude (${aj < 0 ? 'mois chargé' : 'rattrapage du mois chargé'}).</p>`); }
@@ -2351,7 +2407,7 @@ function recEditSheet() {
 ${prov && !isCh ? `<h4>Pour quoi ?</h4><div class="pills">${PROV_BUTS.map(([l, ic], i) => `<button class="pill" data-act="recbut" data-i="${i}" aria-pressed="${(r.ic || provIc(r.libelle)) === ic}">${ic} ${l}</button>`).join('')}</div>` : ''}
 <label>Nom<input data-f="rec.libelle" value="${esc(r.libelle || '')}" maxlength="60" placeholder="${prov ? 'Ex. hausse des impôts 2028' : r.sens === 'entree' ? 'Salaire' : 'Loyer'}"></label>
 ${charge && !r.lienPepite ? airProv(r.libelle) ? `<div class="hint"><p><b>On dirait une provision.</b> De l'argent que vous mettez de côté chaque mois pour une dépense à venir n'est pas une charge : il reste à vous. Sa place est dans « Ce que je mets de côté chaque mois ».</p><div class="row"><button class="btn sm" data-act="recprov">En faire une provision</button></div></div>` : `<p class="soft small">De l'argent que vous mettez de côté pour une dépense à venir ? <button class="link" data-act="recprov">C'est une provision</button></p>` : ''}
-${r.lienPepite ? `<p class="soft small">Montant repris de l'appli C'est Pépite : <b>${eu(pocheMois())}</b> par mois. Il suit la paie de vos enfants. Décochez un enfant pour l'exclure du calcul.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>${moisPasse(r) ? `<label>Prélevé en ${nomMois(curMois().start)} (le ${jo(moisPasse(r).d)})<span class="amt"><input inputmode="decimal" data-f="rec.mMois" value="${esc(r.mMois ?? inEuro(moisPasse(r).o ? moisPasse(r).o.montant : r.montant))}"><b>€</b></span></label><p class="soft small">Le prélèvement de ce mois-ci est déjà passé : il garde son montant réel. Le montant au-dessus vaut pour les mois suivants. Pas prélevé ce mois-ci ? Mettez 0.</p>` : ''}${quandHtml(r, isCh)}`}
+${r.lienPepite ? `<p class="soft small">Rien à cocher : chaque « C'est donné » et « C'est rangé » touché dans C'est Pépite Cagnotte est noté ici comme dépense, à la date où vous donnez l'argent. L'argent offert par d'autres (grands-parents, amis) n'est pas compté.</p><p class="soft small">Prévu : <b>${eu(pocheMoyenne() ?? pocheMois())}</b> par mois, ${pocheMoyenne() != null ? 'la moyenne de ce que vous avez vraiment versé ces derniers mois' : 'd’après la paie de vos enfants, en attendant un mois complet de versements réels'}. Décochez un enfant pour l'exclure.</p>${kidsChecks('px')}<div class="row"><button class="btn ghost sm" data-act="pxfree">Saisir le montant moi-même</button></div>` : isCh ? '' : `<label>Montant<span class="amt"><input inputmode="decimal" data-f="rec.m" value="${esc(r.m)}"><b>€</b></span></label>${moisPasse(r) ? `<label>Prélevé en ${nomMois(curMois().start)} (le ${jo(moisPasse(r).d)})<span class="amt"><input inputmode="decimal" data-f="rec.mMois" value="${esc(r.mMois ?? inEuro(moisPasse(r).o ? moisPasse(r).o.montant : r.montant))}"><b>€</b></span></label><p class="soft small">Le prélèvement de ce mois-ci est déjà passé : il garde son montant réel. Le montant au-dessus vaut pour les mois suivants. Pas prélevé ce mois-ci ? Mettez 0.</p>` : ''}${quandHtml(r, isCh)}`}
 ${r.sens === 'sortie' && (r.categorie === 'immolocatif' || (r.categorie === 'logement' && /cr[ée]dit|pr[êe]t|emprunt|immo|pinel|lmnp/i.test(r.libelle || ''))) ? `<p class="hint">${LOGRULE}</p>` : ''}${isCh ? '<p class="soft small">Mise de côté chaque mois sur un livret réservé, elle paie vos charges quand elles tombent : votre quotidien ne les voit pas passer.</p>' : prov && !r.famOn ? `<p class="soft small">Une provision met de côté, chaque mois, l'argent d'une dépense qui viendra. <button class="link" data-act="recfam">Plutôt de l'épargne ou un placement ?</button></p>` : `<label>${ep ? 'Famille' : 'Catégorie'}<select data-f="rec.categorie">${r.sens === 'entree' ? Object.entries(cats).map(([k, c]) => opt(k, `${c.ic} ${c.label}`, r.categorie)).join('') : (ep ? B.EPARGNE_CATS : Object.keys(B.CATS).filter(k => !B.EPARGNE_CATS.includes(k))).map(k => opt(k, `${B.CATS[k].ic} ${B.CATS[k].label}`, r.categorie)).join('')}</select></label>${ep ? `<p class="soft small">${cap(B.FAMILLES[r.categorie].dispo)} · ${B.FAMILLES[r.categorie].risque}. Exemples : ${B.FAMILLES[r.categorie].ex}.</p>` : ''}`}
 ${isCh ? chEditor(r) : `<label>Fréquence<select data-f="rec.frequence">${[['mensuelle', 'Chaque mois'], ['hebdomadaire', 'Chaque semaine'], ...(charge && !enBloc(r) ? [] : [['trimestrielle', 'Chaque trimestre'], ['annuelle', 'Chaque année']])].map(([k, l]) => opt(k, l, r.frequence || 'mensuelle')).join('')}</select></label>${charge && !enBloc(r) ? `<p class="soft small">Trimestrielle ou annuelle ? <button class="link" data-act="chgo">Ajoutez-la à votre provision pour charges</button> : elle ne pèsera plus sur un seul mois.</p>` : ''}`}
 ${isCh ? `<label>Jour du virement vers votre livret<small class="soft">chaque mois ; le 1er ou le 2, quand la paie est déjà arrivée</small><select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>` : r.frequence === 'hebdomadaire' ? `<label>Jour<select data-f="rec.jour">${[1, 2, 3, 4, 5, 6, 0].map(d => opt(d, JOURS[d], r.jour)).join('')}</select></label>` : `<label>Le<select data-f="rec.jour">${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, r.jour)).join('')}</select></label>`}
