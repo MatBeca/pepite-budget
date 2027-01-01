@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.63.3';
+const VERSION = 'v2.63.4';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -2002,7 +2002,7 @@ function cadCard() {
   if (!L.length) return '';
   return `<section class="card"><h3>🎁 ${L.length > 1 ? 'Des cadeaux à prévoir' : `${cadTitre(L[0])}, le ${dLong(L[0].d)}`}</h3>${L.map(e => {
     const dep = cadDep(e.k), ca = Math.max(0, cagnotte(r.id)), ec = dep - e.m;
-    return `<div class="dbl"><p>${L.length > 1 ? `<b>${cadTitre(e)}</b>, le ${dLong(e.d)}<br>` : ''}${money(e.m, '', true)} prévus${e.f ? `, dont ${money(e.f, '', true)} pour la fête` : ''}.${dep ? ` Déjà ${money(dep, '', true)} dépensés${ec > 0 ? ` : <b>${money(ec, '', true)} de plus que prévu</b>` : ec < 0 ? `, il reste ${money(-ec, '', true)}` : ', pile votre budget'}.` : ''}${dep >= e.m ? '' : `<br><span class="soft small">${ca >= e.m - dep ? `Votre provision est prête : ${eu(ca, true)} de côté.` : ca > 0 ? `${eu(ca, true)} de côté pour l'instant. Ce qui manque passera sur votre quotidien.` : 'Rien de côté pour l\'instant : il passera sur votre quotidien.'}</span>`}</p><div class="row"><button class="btn sm" data-act="cadnote" data-k="${e.k}">Noter un cadeau</button><button class="btn ghost sm" data-act="cadfait" data-k="${e.k}">${arm === 'cadfait' + e.k ? 'Oui, fermer la carte' : 'Tout est payé'}</button></div>${arm === 'cadfait' + e.k ? `<p class="soft small">Plus rien à acheter pour ${e.noel ? 'Noël' : `l'anniversaire ${dePrenom(esc(e.l || '?'))}`} ? La carte disparaît jusqu'à l'an prochain.</p>` : ''}${(() => { const nq = OPS.filter(o => o.cad === e.k && o.sens === 'sortie' && !o.provision).reduce((x, o) => x + o.montant, 0), p = Math.min(nq, ca); return p > 0 ? `<button class="btn gr sm" data-act="cadpayer" data-k="${e.k}" style="margin-top:8px">Payer ${eu(p, true)} de plus avec la provision</button>` : ''; })()}<button class="link small" data-act="caddeja" data-k="${e.k}">J'ai déjà payé une partie</button></div>`;
+    return `<div class="dbl"><p>${L.length > 1 ? `<b>${cadTitre(e)}</b>, le ${dLong(e.d)}<br>` : ''}${money(e.m, '', true)} prévus${e.f ? `, dont ${money(e.f, '', true)} pour la fête` : ''}.${dep ? ` Déjà ${money(dep, '', true)} dépensés${ec > 0 ? ` : <b>${money(ec, '', true)} de plus que prévu</b>` : ec < 0 ? `, il reste ${money(-ec, '', true)}` : ', pile votre budget'}.` : ''}${dep >= e.m ? '' : `<br><span class="soft small">${ca >= e.m - dep ? `Votre provision est prête : ${eu(ca, true)} de côté.` : ca > 0 ? `${eu(ca, true)} de côté pour l'instant. Ce qui manque passera sur votre quotidien.` : 'Rien de côté pour l\'instant : il passera sur votre quotidien.'}</span>`}</p><div class="row"><button class="btn sm" data-act="cadnote" data-k="${e.k}">Ajouter une dépense</button><button class="btn ghost sm" data-act="cadfait" data-k="${e.k}">${arm === 'cadfait' + e.k ? 'Oui, fermer la carte' : 'Tout est payé'}</button></div>${arm === 'cadfait' + e.k ? `<p class="soft small">Plus rien à acheter pour ${e.noel ? 'Noël' : `l'anniversaire ${dePrenom(esc(e.l || '?'))}`} ? La carte disparaît jusqu'à l'an prochain.</p>` : ''}${(() => { const nq = OPS.filter(o => o.cad === e.k && o.sens === 'sortie' && !o.provision).reduce((x, o) => x + o.montant, 0), p = Math.min(nq, ca); return p > 0 ? `<button class="btn gr sm" data-act="cadpayer" data-k="${e.k}" style="margin-top:8px">Payer ${eu(p, true)} de plus avec la provision</button>` : ''; })()}<button class="link small" data-act="caddeja" data-k="${e.k}">J'ai déjà payé une partie</button></div>`;
   }).join('')}</section>`;
 }
 function cadInvit() {
@@ -2947,7 +2947,8 @@ const ACT = {
   caddel: async () => { if (arm !== 'caddel') { arm = 'caddel'; return; } arm = null; await deleteDoc(doc(col('recurrences'), sheet.rid)); sheet = null; flash('Provision supprimée'); },
   cadnote: el => {
     const r = cadRec(), k = el.dataset.k, e = r && B.evtCadeaux(r.cad.P, B.addDays(today(), -14), B.addDays(today(), 46)).find(x => x.k === k); if (!e) return;
-    openPad({ cad: k, cat: 'cadeaux', note: e.noel ? 'Noël' : `Cadeau pour ${e.l}`, prov: cagnotte(r.id) > 0 ? r.id : null });
+    // Cadeau, courses pour la fête, déco… : on choisit la catégorie, la dépense reste rattachée à l'événement et payée par la provision.
+    openPad({ cadQ: k, note: e.noel ? 'Noël' : `Anniversaire ${dePrenom(e.l || '')}` });
   },
   caddeja: el => { sheet = { t: 'caddeja', k: el.dataset.k, sel: {} }; },
   cadsel: el => { sheet.sel[el.dataset.id] = !sheet.sel[el.dataset.id]; },
