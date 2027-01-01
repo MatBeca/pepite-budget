@@ -209,4 +209,26 @@ assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, q
   assert.equal(B.coche(r, ops, dec), ops[0]); assert.equal(B.coche(r, ops, jan), null);
   assert.equal(B.verseAuto(r, [{ ...ops[0], montant: 0 }], dec, '2027-01-01'), 0, 'noté « pas ce mois-ci »');
 }
+// Cadeaux de l'année : toujours assez de côté pour ce qui peut être préparé, et jamais de versement démesuré.
+{
+  const P = [{ id: 'l', l: 'Léo', j: 14, mo: 3, a: 6000 }, { id: 'o', l: 'Lou', j: 20, mo: 1, a: 4000, f: 2000 }, { id: 'z', l: 'Zoé', j: 29, mo: 2, n: 18000, a: 6000 }];
+  assert.deepEqual(B.evtCadeaux(P, '2027-01-01', '2028-01-01').map(e => e.d), ['2027-01-20', '2027-02-28', '2027-03-14', '2027-12-25']);
+  assert.equal(B.evtCadeaux(P, '2028-02-01', '2028-03-01')[0].d, '2028-02-29');
+  const p = B.planCadeaux(P, { today: '2027-01-01', depart: '2027-01-01', jour: 5 });
+  assert.equal(p.an, 36000); assert.equal(p.n, 3000); assert.deepEqual(p.evts.map(e => e.manque), [3000, 3000, 3000, 0]);
+  assert.equal(B.planCadeaux(P, { today: '2027-01-01', depart: '2027-01-01', jour: 5, c0: 9000 }).evts.every(e => !e.manque), true);
+  assert.equal(B.planCadeaux([], { today: '2027-01-01', depart: '2027-01-01' }).an, 0);
+  // Mille foyers au hasard : avec le même montant chaque mois, plus rien ne manque après la première année.
+  let g = 5; const R = n => (g = g * 16807 % 2147483647) % n;
+  for (let t = 0; t < 1000; t++) {
+    const Q = Array.from({ length: 1 + R(5) }, (_, i) => ({ id: 'p' + i, l: 'P', j: 1 + R(28), mo: 1 + R(12), a: R(9) * 1000, f: R(4) * 1500, n: R(9) * 1000 })), today = B.addDays('2027-01-01', R(365)), jour = 1 + R(28), c0 = R(3) ? 0 : R(20) * 1000;
+    let k = B.debutMois(today); if (Number(today.slice(8)) > jour) k = B.moisSuivant(k);
+    const q = B.planCadeaux(Q, { today, depart: k, jour, c0 }); if (!q.an) continue;
+    let c = c0; const E = B.evtCadeaux(Q, today, B.addDays(today, 1400)), prevu = Object.fromEntries(q.evts.map(e => [e.k, e.manque]));
+    for (let d = today; d < B.addDays(today, 1400); d = B.addDays(d, 1)) {
+      if (d >= k && Number(d.slice(8)) === jour) c += q.n;
+      for (const e of E.filter(x => x.d === d)) { const m = Math.max(0, e.m - c); c = Math.max(0, c - e.m); if (e.k in prevu) assert.equal(m, prevu[e.k], `annoncé, essai ${t}`); if (d >= B.addDays(today, 400)) assert.equal(m, 0, `il manque ${m} le ${d}, essai ${t}`); }
+    }
+  }
+}
 console.log('ok, tous les tests passent');

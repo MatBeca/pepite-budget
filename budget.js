@@ -415,6 +415,30 @@ export function verseAuto(r, ops, m, today) {
   return occurrences(r, m.start, m.next).filter(d => d <= today).length * r.montant;
 }
 
+/* ---------- cadeaux de l'année : anniversaires et Noël dans une seule provision ---------- */
+// P : les personnes [{ id, l, j, mo, a (cadeau), f (fête), n (Noël) }], montants en centimes. Une date sans année suffit.
+export function evtCadeaux(P, from, to) {
+  const L = [], a0 = parse(from).getFullYear(), noel = P.reduce((s, p) => s + (p.n || 0), 0);
+  for (let y = a0; y <= parse(to).getFullYear(); y++) {
+    for (const p of P) { const m = (p.a || 0) + (p.f || 0); if (!p.mo || !p.j || !m) continue; const fin = new Date(y, p.mo, 0).getDate(), d = key(new Date(y, p.mo - 1, Math.min(p.j, fin))); L.push({ k: `${p.id}|${y}`, d, l: p.l, m, a: p.a || 0, f: p.f || 0 }); }
+    if (noel) L.push({ k: `noel|${y}`, d: `${y}-12-25`, noel: true, l: 'Noël', m: noel });
+  }
+  return L.filter(e => e.d >= from && e.d < to).sort((a, b) => a.d.localeCompare(b.d));
+}
+// Combien mettre de côté : l'année divisée par 12, toujours le même montant pour qu'un virement automatique n'ait jamais à changer.
+// La cagnotte paie ce qu'elle peut ; les premiers mois, manque dit ce qui ira sur le quotidien. depart : mois du premier versement.
+export function planCadeaux(P, { today, depart, jour = 5, c0 = 0, paye = {} }) {
+  const an = P.reduce((s, p) => s + (p.mo && p.j ? (p.a || 0) + (p.f || 0) : 0) + (p.n || 0), 0), n = Math.ceil(an / 1200) * 100, a = parse(today);
+  const vers = []; for (let k = depart, i = 0; i < 13; i++, k = moisSuivant(k)) { const d = parse(k); vers.push(addDays(k, Math.min(jour, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()) - 1)); }
+  let c = c0, i = 0;
+  const evts = evtCadeaux(P, today, key(new Date(a.getFullYear() + 1, a.getMonth(), a.getDate()))).map(e => {
+    while (i < vers.length && vers[i] <= e.d) { c += n; i++; }
+    const m = Math.max(0, e.m - (paye[e.k] || 0)), manque = Math.max(0, m - c); c = Math.max(0, c - m);
+    return { ...e, m, manque };
+  });
+  return { an, n, evts };
+}
+
 /* ---------- analyse de l'historique : ce que j'ai fait, et pourquoi ça change ---------- */
 // Les dépenses notées d'une période, un poste ou tous. v : montant net des remboursements ; n : nombre de dépenses.
 export const notees = (ops, m, k = '') => ops.filter(o => o.date >= m.start && o.date < m.next && (o.sens === 'sortie' || estRemb(o)) && estNotee(o) && valDep(o) && (!k || catDep(o) === k));
