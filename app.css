@@ -420,3 +420,5 @@ p .link,small .link,.small .link{padding:0;min-height:0;vertical-align:baseline}
 .cadp{border-top:1px dashed var(--line);padding:12px 0 6px;margin-top:10px}.cadd{display:flex;align-items:center;gap:8px;margin:8px 0}.cadd span{flex:1;font-weight:700;font-size:15px}.cadd select{width:auto;flex:none;min-height:42px;padding-right:32px}
 .cada{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.cada label{margin:0;font-size:14px}.cada .amt{gap:3px}.cada .amt input{min-width:0;width:100%;min-height:42px;font-size:18px;padding:6px 8px}.cada .amt b{font-size:16px}
 .cadr{background:var(--glass);border-radius:16px;padding:12px 14px;margin:14px 0}.cadr p{margin:0}.cadn b{font:600 30px/1.1 Fredoka,sans-serif}.cadr ul{list-style:none;margin:8px 0 0;padding:0}.cadr li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px dashed var(--line)}.cadr li small{display:block;color:var(--soft)}.cadr li>span{min-width:0}.cadr li b{flex:none;white-space:nowrap}
+.objprop{margin:10px 0 4px;padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--gold,#f5b323) 12%,transparent)}
+.objz{display:block;margin:-6px 0 10px 64px}
