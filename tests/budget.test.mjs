@@ -199,4 +199,14 @@ assert.deepEqual(B.planObjectif({ objectif: 250000, rev: 600000, prel: 270000, q
   assert.equal(f.total, 47200, 'les prélèvements ne comptent pas'); assert.equal(f.premier.k, 'imprevu'); assert.equal(f.hors[0].k, 'imprevu'); assert.equal(f.ecart, 12000, 'sans l\'imprévu'); assert.equal(f.sansDepense, 5); assert.equal(f.jour, undefined);
   assert.equal(B.faitsDuMois([], dec, { today: '2026-12-10' }).premier, null);
 }
+// Provision automatique : versée le jour dit, jamais en plus d'un versement coché.
+{
+  const r = { id: 'v', sens: 'sortie', montant: 50000, jour: 5, categorie: 'provision' }, dec = { start: '2026-12-01', next: '2027-01-01' }, jan = { start: '2027-01-01', next: '2027-02-01' };
+  const ops = [{ recurrenceId: 'v', occ: '2026-12-01', date: '2026-12-01', montant: 50000 }];
+  assert.equal(B.verseAuto(r, ops, dec, '2027-01-01'), 0, 'déjà coché en décembre, même si le jour a changé');
+  assert.equal(B.verseAuto(r, ops, jan, '2027-01-01'), 0); assert.equal(B.verseAuto(r, ops, jan, '2027-01-05'), 50000);
+  assert.equal(B.verseAuto({ ...r, jour: 1 }, [], jan, '2027-01-01'), 50000);
+  assert.equal(B.coche(r, ops, dec), ops[0]); assert.equal(B.coche(r, ops, jan), null);
+  assert.equal(B.verseAuto(r, [{ ...ops[0], montant: 0 }], dec, '2027-01-01'), 0, 'noté « pas ce mois-ci »');
+}
 console.log('ok, tous les tests passent');

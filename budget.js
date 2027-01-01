@@ -407,6 +407,14 @@ export const priorites = (a, n = 3) => a.filter(i => i.niv === 'rouge' || i.niv 
 export const POSTES_BAISSE = ['courses', 'midi', 'sorties', 'shopping', 'beaute', 'loisirs', 'transport', 'cadeaux', 'divers'];
 export const depCat = (ops, cat, m) => ops.reduce((s, o) => s + (estNotee(o) && catDep(o) === cat && o.date >= m.start && o.date < m.next ? valDep(o) : 0), 0);
 
+/* ---------- versements automatiques dans une provision ---------- */
+// Ce qui est vraiment versé un mois donné : les échéances passées, sauf si le mois a été coché à la main (le montant coché est déjà dans la cagnotte).
+export const coche = (r, ops, m) => ops.find(o => o.recurrenceId === r.id && o.montant > 0 && (o.occ || o.date) >= m.start && (o.occ || o.date) < m.next) || null;
+export function verseAuto(r, ops, m, today) {
+  if (ops.some(o => o.recurrenceId === r.id && (o.occ || o.date) >= m.start && (o.occ || o.date) < m.next)) return 0;
+  return occurrences(r, m.start, m.next).filter(d => d <= today).length * r.montant;
+}
+
 /* ---------- analyse de l'historique : ce que j'ai fait, et pourquoi ça change ---------- */
 // Les dépenses notées d'une période, un poste ou tous. v : montant net des remboursements ; n : nombre de dépenses.
 export const notees = (ops, m, k = '') => ops.filter(o => o.date >= m.start && o.date < m.next && (o.sens === 'sortie' || estRemb(o)) && estNotee(o) && valDep(o) && (!k || catDep(o) === k));

@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.60.0';
+const VERSION = 'v2.61.0';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -504,7 +504,8 @@ const prelReels = m => RECS.filter(r => r.sens === 'sortie' && r.actif !== false
 // Épargne et placements : des lignes, automatiques ou à cocher, chacune dans une famille.
 const lignesEp = () => RECS.filter(r => B.estEpargne(r) && r.actif !== false);
 const lignesProv = () => lignesEp().filter(r => r.categorie === 'provision');
-const cagnotte = rid => ((F.provisions || {})[rid] || 0);
+// Une cagnotte : ce qui a été versé ou repris à la main (provisions), plus les versements automatiques, rangés par mois (provAuto).
+const cagnotte = rid => ((F.provisions || {})[rid] || 0) + Object.values((F.provAuto || {})[rid] || {}).reduce((x, v) => x + (v || 0), 0);
 // Cumul des cagnottes des provisions (vacances, charges…) : réservé, compté à part de l'épargne disponible.
 const provTotal = () => RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision').reduce((x, r) => x + Math.max(0, cagnotte(r.id)), 0);
 const epPlan = () => lignesEp().reduce((x, r) => x + B.mensuel(r), 0);
@@ -755,6 +756,41 @@ function syncPepites() {
 function showPepites() { if (marcheQ && !sheet && unlocked) { sheet = { t: 'marche', ns: marcheQ }; marcheQ = null; return; } if (pepQueue.length && !sheet && unlocked) { sheet = { t: 'peps', ids: [...new Set(pepQueue)] }; pepQueue = []; } }
 
 // Enregistre les actions automatiques une fois atteintes (une action gagnée reste gagnée) et les marches franchies.
+let provSync = false;
+// Une provision automatique se remplit le jour du versement, sans attendre le point du mois. Un montant par mois, toujours
+// réécrit à l'identique : deux appareils ouverts en même temps ne peuvent pas verser deux fois.
+function syncProv() {
+  if (!F || !opsOk || !recsOk || provSync) return;
+  const up = {}, cur = B.debutMois(today()), m0 = B.debutMois(debutSuivi());
+  for (const r of RECS.filter(x => B.estEpargne(x) && x.categorie === 'provision' && x.actif !== false)) {
+    const deja = (F.provAuto || {})[r.id] || {}, ne = r.creeLe ? B.debutMois(B.key(new Date(r.creeLe))) : '';
+    for (let k = m0 > ne ? m0 : ne; k <= cur; k = B.moisSuivant(k)) {
+      const p = points()[k] || {}, m = moisDe(k); if (p.fait && !p.v) continue; // mois clos avant la v2.61 : déjà versé au point du mois
+      const manuel = OPS.some(o => o.recurrenceId === r.id && (o.occ || o.date) >= m.start && (o.occ || o.date) < m.next);
+      if (!isAuto(r) && !manuel) continue;
+      const q = RM(r, m), v = !manuel && q && epActif(r, k) ? B.verseAuto(q, OPS, m, today()) : 0;
+      if (v ? (deja[k] == null || ((k === cur || r.frequence === 'hebdomadaire') && deja[k] !== v)) : deja[k] != null && (manuel || k === cur)) up[`provAuto.${r.id}.${k}`] = v || deleteField();
+    }
+  }
+  if (Object.keys(up).length) { provSync = true; updateDoc0(fRef(), up).catch(console.error).finally(() => { provSync = false; }); }
+}
+// Avant la v2.61, un versement coché puis passé en automatique était compté deux fois au point du mois. On le montre, la personne décide.
+function doublons() {
+  const L = [];
+  for (const [k, p] of Object.entries(points())) {
+    if (!p.fait || p.v) continue;
+    for (const r of lignesEp()) {
+      const prov = r.categorie === 'provision', prec = (B.FAMILLES[r.categorie] || {}).precaution, v = B.mensuel(r);
+      if (!isAuto(r) || !(prov ? p.autoProv : prec && (p.autoEp || 0) >= v) || (p.dbl || {})[r.id]) continue;
+      const o = B.coche(r, OPS, moisDe(k)); if (o) L.push({ k, r, v, o, prov });
+    }
+  }
+  return L;
+}
+function doublonCard() {
+  const L = doublons(); if (!L.length) return '';
+  return `<section class="card"><h3>Un versement compté deux fois ?</h3><p class="small">Vous l'aviez coché, puis le point du mois l'a ajouté une seconde fois. C'était une erreur de l'appli, corrigée depuis. Vérifiez avec votre livret.</p>${L.map(({ k, r, v, o, prov }) => `<div class="dbl"><p><b>${esc(r.libelle)}</b><br><span class="soft small">${money(o.montant, '', true)} cochés en ${nomMois(k)}, puis ${money(v, '', true)} ajoutés en trop. Total affiché : ${money(prov ? cagnotte(r.id) : epargne(), '', true)}.</span></p><div class="row"><button class="btn sm" data-act="dblret" data-k="${k}" data-id="${r.id}">Retirer ${eu(v, true)}</button><button class="btn ghost sm" data-act="dblok" data-k="${k}" data-id="${r.id}">C'est juste</button></div></div>`).join('')}</section>`;
+}
 let syncing = false, marcheQ = null;
 function syncEscalier() {
   if (!F || syncing || !fLoaded) return;
@@ -782,7 +818,7 @@ function afterData() {
   // Les objectifs du profil ne servent plus : on efface ce qui avait été enregistré.
   if (F && F.profil) updateDoc0(fRef(), { profil: deleteField() }).catch(() => {});
   if (F && !calcInit) { calcInit = true;  }
-  if (F && opsOk && recsOk) { migrerEpargne(); maybeGuide(); syncEscalier(); syncPepites(); showPepites(); syncPocheReel(); }
+  if (F && opsOk && recsOk) { migrerEpargne(); maybeGuide(); syncEscalier(); syncProv(); syncPepites(); showPepites(); syncPocheReel(); }
   render();
 }
 
@@ -1782,7 +1818,7 @@ function homeView() {
 <span class="pace"><span class="bar"><i class="${c.reste < 0 ? 'neg' : ry.ecart > ry.prevu * 0.1 ? 'over' : ''}" style="width:${ry.pct}%"></i><em style="left:${ry.temps}%"></em></span></span>
 <span class="hjm"><b>${heroTitre(c, st, ry)}</b><span class="hjl">${heroAct ? 'Que faire ?' : 'Comprendre'} ${I.chev}</span></span></button>${avCourt(c)}
 </section>
-${(() => { const cp = cptCard(), al = cp.includes('pcc'); const F2 = [chDblCard(), precCard(), pointCard(), al && cp, todoCard(), chCard(), chRappel(), moisChargeCard(), !al && cp, departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 1).join('') + (F2.length > 1 ? (focusAll ? F2.slice(1).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 1 > 1 ? `${F2.length - 1} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
+${(() => { const cp = cptCard(), al = cp.includes('pcc'); const F2 = [doublonCard(), chDblCard(), precCard(), pointCard(), al && cp, todoCard(), chCard(), chRappel(), moisChargeCard(), !al && cp, departCard(), premiersPas(c), zeroCard(), installCard()].filter(Boolean); return F2.slice(0, 1).join('') + (F2.length > 1 ? (focusAll ? F2.slice(1).join('') + '<button class="link more" data-act="focusall">Replier</button>' : `<button class="link more" data-act="focusall">${F2.length - 1 > 1 ? `${F2.length - 1} autres choses à voir` : 'Une autre chose à voir'}</button>`) : ''); })()}
 
 ${avCard()}
 ${quotCard(c)}
@@ -1824,13 +1860,18 @@ ${tot ? `<div class="rbar">${Object.entries(fam).map(([k, v]) => `<i style="flex
 ${stockSection(prov)}`;
 }
 // Bloc 3 : ce que j'ai déjà de côté, et à quoi chaque somme sert. Les placements varient : Pépite ne suit pas leur valeur.
+function prochainVers(r) {
+  if (!isAuto(r) || r.actif === false) return '';
+  const k = B.debutMois(today()), q = RM(r, moisDe(k)) || r, d = epActif(r, k) && !B.coche(r, OPS, moisDe(k)) ? B.occurrences(q, k, B.moisSuivant(k)).find(x => x > today()) : null;
+  return d ? ` · ${eu(q.montant, true)} le ${dShort(d)}` : '';
+}
 function stockSection(prov) {
   const ep = epargne(), cible = besoin() * (F.reglages.moisCoussin || 3), PV = RECS.filter(r => B.estEpargne(r) && r.categorie === 'provision' && (r.actif !== false || cagnotte(r.id) > 0)), pt = provTotal();
   const pct = cible ? Math.min(100, Math.round(ep / cible * 100)) : 0;
   return `<section class="card ep"><h3>3. Ce que j'ai déjà de côté</h3>
 <p class="soft small">L'argent déjà mis à l'abri, et à quoi il sert.</p>
 <h4>🎯 Pour des dépenses prévues <span class="iv">${money(pt, '', true)}</span></h4>
-${PV.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${estCh(r) && (r.charges || []).length ? `paie ${et((r.charges || []).map(c => esc(c.l)))}` : 'provision'}${!cagnotte(r.id) && r.actif !== false && !epActif(r, B.debutMois(today())) ? ` · premier versement ${deMois(epDes(r))}` : ''}</small></span><span class="opm">${money(Math.max(0, cagnotte(r.id)), '', true)}</span></button>`).join('') || '<p class="soft small">Aucune provision pour l\'instant.</p>'}
+${PV.map(r => `<button class="op" data-act="recedit" data-id="${r.id}" data-b="plan"><span class="cic">${recIc(r)}</span><span class="opt"><b>${esc(r.libelle)}</b><small>${estCh(r) && (r.charges || []).length ? `paie ${et((r.charges || []).map(c => esc(c.l)))}` : 'provision'}${!cagnotte(r.id) && r.actif !== false && !epActif(r, B.debutMois(today())) ? ` · premier versement ${deMois(epDes(r))}` : prochainVers(r)}</small></span><span class="opm">${money(Math.max(0, cagnotte(r.id)), '', true)}</span></button>`).join('') || '<p class="soft small">Aucune provision pour l\'instant.</p>'}
 <h4>🛟 Pour les imprévus <span class="iv">${money(ep, '', true)}</span></h4>
 <button class="pl sub" data-act="epedit"><span><b>Épargne de précaution</b><small>${cible ? `${pct} % de votre objectif : ${F.reglages.moisCoussin || 3} mois de dépenses essentielles, soit ${eu(cible, true)}` : 'disponible à tout moment'}</small></span><span class="iv">${money(ep, '', true)}</span>${I.chev}</button>
 ${cible ? `<div class="pace"><div class="bar"><i style="width:${pct}%"></i></div></div>` : ''}
@@ -2588,7 +2629,7 @@ function exportCSV() {
   const rows = [['date', 'sens', 'categorie', 'enveloppe', 'montant', 'note', 'payé avec', 'avance', 'prélèvement lié', 'origine']].concat([...OPS].sort((a, b) => a.date.localeCompare(b.date)).map(o => [o.date, o.sens, catLbl(o).label, B.envOf(o, envMap()) || '', (o.sens === 'entree' ? 1 : -1) * o.montant / 100, o.note || '', o.provision ? fondsLbl(o.provision) : '', o.avance ? `${o.avance}${o.perdu ? ' (perdue)' : o.rendu ? ` (${o.rendu / 100} rendus)` : ''}` : o.avM ? `remboursement ${o.avM / 100}` : '', o.recurrenceId ? recL(o.recurrenceId) : o.chg ? 'provision pour charges' : '', o.via || '']))
     // Le plan, pour comparer avec un relevé : ce qui rentre et part chaque mois, avec le jour.
     .concat([[], ['PLAN', 'sens', 'categorie', 'fréquence', 'montant', 'libellé', 'jour', 'automatique', 'actif', '']], RECS.map(r => ['plan', r.sens, (B.CATS[r.categorie] || B.CATS_IN[r.categorie] || {}).label || r.categorie, r.frequence || 'mensuelle', (r.sens === 'entree' ? 1 : -1) * r.montant / 100, r.libelle || '', r.jour || '', isAuto(r) ? 'oui' : 'à cocher', r.actif === false ? 'non' : 'oui', '']))
-    .concat([[], ['RÉGLAGES', 'épargne de précaution', F.epargne / 100, 'titres-restaurant', ticketsOn() ? ticketsSolde() / 100 : '', 'provisions', JSON.stringify(F.provisions || {}), '', '', '']]);
+    .concat([[], ['RÉGLAGES', 'épargne de précaution', F.epargne / 100, 'titres-restaurant', ticketsOn() ? ticketsSolde() / 100 : '', 'provisions', JSON.stringify(Object.fromEntries(RECS.filter(r => r.categorie === 'provision').map(r => [r.id, cagnotte(r.id)]))), '', '', '']]);
   const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace('.', typeof v === 'number' ? ',' : '.').replace(/"/g, '""')}"`).join(';')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `pepite-budget-${today()}.csv`; a.click();
 }
@@ -2852,10 +2893,10 @@ const ACT = {
   mois: () => { sheet = { t: 'mois' }; },
   ptvert: async el => { await updateDoc(fRef(), { [`points.${el.dataset.m}.vert`]: el.dataset.v === '1' }); },
   ptbonus: async el => { const v = Number(el.dataset.v), k = el.dataset.m; await addDoc(col('operations'), { sens: 'epargne', montant: v, categorie: 'epargne', date: today(), note: `Reste ${deMois(k)}`, auteur: user.uid, creeLe: Date.now(), via: 'mois' }); await updateDoc(fRef(), { epargne: increment(v), [`points.${k}.bonus`]: v }); flash(`${eu(v, true)} de plus sur votre épargne`); },
-  ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today() };
-    const autoPrec = lignesEp().filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution).reduce((x, r) => x + B.mensuel(r), 0);
+  ptfin: async el => { const k = el.dataset.m, up = { [`points.${k}.fait`]: today(), [`points.${k}.v`]: 2 };
+    // Un versement déjà coché ce mois-là est déjà dans l'épargne. Les provisions, elles, se remplissent au jour du versement (syncProv).
+    const autoPrec = recsDe(moisDe(k), lignesEp()).filter(r => isAuto(r) && (B.FAMILLES[r.categorie] || {}).precaution && !OPS.some(o => o.recurrenceId === r.id && (o.occ || o.date) >= k && (o.occ || o.date) < B.moisSuivant(k))).reduce((x, r) => x + B.mensuel(r), 0);
     if (autoPrec && !(points()[k] || {}).autoEp) { up.epargne = increment(autoPrec); up[`points.${k}.autoEp`] = autoPrec; }
-    if (!(points()[k] || {}).autoProv) { const ap = lignesProv().filter(r => isAuto(r) && epActif(r, k)); for (const r of ap) up[`provisions.${r.id}`] = increment(B.mensuel(r)); if (ap.length) up[`points.${k}.autoProv`] = true; }
     const ch = ptChoisis(ajusts()), ex = ptExc(ajusts());
     if (ex.length) up[`points.${k}.exc`] = ex.map(a => a.k);
     if (ch.length) { up[`points.${k}.ajuste`] = true; const bc = { ...(F.reglages.budgetsCat || {}) }; for (const a of ch) bc[a.k] = a.prop; Object.assign(up, majHabituels(bc)); up['reglages.budgetsCat'] = bc; up['reglages.vieCourante'] = VIECATS.reduce((x, c) => x + (bc[c] || 0), 0) || null; }
@@ -2869,6 +2910,12 @@ const ACT = {
   foyer: () => { sheet = { t: 'foyer', nom: null }; },
   cagnotte: () => { usage('cagClic'); window.open(lienCag('reglages'), '_blank', 'noopener'); },
   invitoui: el => { usage('cagClic'); updateDoc0(fRef(), { 'cagProp.fin': true }).catch(console.error); window.open(lienCag(el.dataset.id.split('-')[0]), '_blank', 'noopener'); },
+  dblret: async el => {
+    const x = doublons().find(y => y.k === el.dataset.k && y.r.id === el.dataset.id); if (!x) return;
+    await updateDoc(fRef(), { [x.prov ? `provisions.${x.r.id}` : 'epargne']: increment(-x.v), [`points.${x.k}.dbl.${x.r.id}`]: 'retire' });
+    flash(`${eu(x.v, true)} retirés`, `${x.r.libelle} : le montant est corrigé.`);
+  },
+  dblok: async el => { await updateDoc(fRef(), { [`points.${el.dataset.k}.dbl.${el.dataset.id}`]: 'ok' }); flash('C\'est noté', 'Rien ne change.'); },
   invitnon: () => { updateDoc0(fRef(), { 'cagProp.fin': true }).catch(console.error); },
   invitstop: () => { updateDoc0(fRef(), { 'cagProp.fin': true, 'cagProp.stop': true }).catch(console.error); flash('C\'est noté', 'Pépite Cagnotte reste accessible depuis les réglages.'); },
   inviter: async () => {
