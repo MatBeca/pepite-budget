@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.64.1';
+const VERSION = 'v2.64.2';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1057,6 +1057,7 @@ function cadeauSheet() {
 }
 async function savePad(cat) {
   // Dépense rattachée à un anniversaire ou à Noël depuis le pavé : quelle que soit sa catégorie (courses, fête…), la provision la paie.
+  if (padS.cadP === '_autre') { padS.cadQ = null; padS.cad = null; padS.prov = null; padS.cadP = ''; }
   if (padS.cadQ && !padS.cad && !padS.editId && padS.sens === 'sortie') { const r = cadRec(); padS.cad = padS.cadQ; if (r && cagnotte(r.id) > 0) padS.prov = r.id; }
   const m = B.toCents(padS.buf);
   if (!m) { flash('Indiquez d\'abord un montant.'); return; }
@@ -2017,7 +2018,7 @@ function cadNoelDetail(r, e) {
   const P = (r.cad.P || []).filter(x => x.n > 0), O = OPS.filter(o => o.cad === e.k && o.sens === 'sortie');
   if (!P.length) return '';
   const dep = id => O.filter(o => (o.cadP || '') === id).reduce((x, o) => x + o.montant, 0), commun = dep('');
-  return `<div class="noelp">${P.map(x => { const d = dep(x.id), ec = d - x.n; return `<div class="pl"><span>${esc(x.l)}</span><span class="iv ${ec > 0 ? 'neg' : ''}">${eu(d, true)} <small class="soft">sur ${eu(x.n, true)}</small></span></div>`; }).join('')}${commun ? `<div class="pl"><span>Plusieurs ou commun</span><span class="iv">${eu(commun, true)}</span></div>` : ''}</div>`;
+  return `<div class="noelp">${P.map(x => { const d = dep(x.id), ec = d - x.n; return `<div class="pl"><span>${esc(x.l)}</span><span class="iv ${ec > 0 ? 'neg' : ''}">${eu(d, true)} <small class="soft">sur ${eu(x.n, true)}</small></span></div>`; }).join('')}${commun ? `<div class="pl"><span>Plusieurs d'entre eux</span><span class="iv">${eu(commun, true)}</span></div>` : ''}</div>`;
 }
 function cadInvit() {
   if (cadRec() || F.reglages.cadVu || !(KB.length || aEnfants()) || !RECS.length) return '';
@@ -2504,7 +2505,7 @@ function padCad(p) {
 function padOpts(p) {
   const T = p.editId || p.cad ? [] : cadProchains(), sel = T.find(e => e.k === p.cadQ), proche = !sel && cadFenetre().find(e => T.some(x => x.k === e.k));
   const provs = [['', 'Mon quotidien', '']].concat(ticketsOn() ? [['tickets', '🍽️ Titres-restaurant', eu(Math.max(0, ticketsSolde() + (p.editId && OPS.find(o => o.id === p.editId)?.provision === 'tickets' ? OPS.find(o => o.id === p.editId).montant : 0)), true)]] : [], lignesProv().map(r => [r.id, `${recIc(r)} ${esc(r.libelle)}`, eu(cagnotte(r.id), true)]), (F.epargne || 0) > 0 ? [['precaution', '🛟 Épargne de précaution', eu(F.epargne, true)]] : []);
-  const cur = provs.find(x => x[0] === (p.prov || '')) || provs[0], avecProv = !p.av && provs.length > 1;
+  const autre = p.cadP === '_autre', cur = autre ? provs[0] : provs.find(x => x[0] === (p.prov || '')) || provs[0], avecProv = !p.av && !autre && provs.length > 1;
   const chips = [];
   if (T.length && !p.av) {
     if (sel) chips.push(`<button class="pill" data-act="padcadq" data-k="${sel.k}" aria-pressed="true">🎁 ${cap(cadNomEvt(sel))} ✕</button>`);
@@ -2514,7 +2515,7 @@ function padOpts(p) {
   if (avecProv) chips.push(`<button class="pill" data-act="padprovopen" aria-expanded="${!!p.provOpen}" aria-pressed="${!!p.prov}">Payé avec : ${cur[1]}${cur[2] ? ` · ${cur[2]}` : ''} ▾</button>`);
   const gens = sel && sel.noel ? (cadRec()?.cad.P || []).filter(x => x.n > 0) : [];
   return `<div class="pills padopts">${chips.join('')}</div>
-${gens.length ? `<div class="padlist"><span class="small" style="width:100%;text-align:center;font-weight:800">Pour qui ?</span>${gens.map(x => `<button class="pill" data-act="padcadp" data-v="${x.id}" aria-pressed="${p.cadP === x.id}">${esc(x.l)}</button>`).join('')}<button class="pill" data-act="padcadp" data-v="" aria-pressed="${!p.cadP}">Plusieurs ou commun</button></div>` : ''}
+${gens.length ? `<div class="padlist"><span class="small" style="width:100%;text-align:center;font-weight:800">Pour qui ?</span>${gens.map(x => `<button class="pill" data-act="padcadp" data-v="${x.id}" aria-pressed="${p.cadP === x.id}">${esc(x.l)}</button>`).join('')}<button class="pill" data-act="padcadp" data-v="" aria-pressed="${!p.cadP}">Plusieurs d'entre eux</button><button class="pill" data-act="padcadp" data-v="_autre" aria-pressed="${p.cadP === '_autre'}">Quelqu'un d'autre</button>${p.cadP === '_autre' ? `<p class="soft small" style="width:100%;text-align:center;margin:4px 0 0">Hors de votre enveloppe Noël : ce cadeau passe sur votre quotidien. Pour le prévoir l'an prochain, ajoutez cette personne dans « Anniversaires et Noël ».</p>` : ''}</div>` : ''}
 ${p.cadOpen && !sel ? `<div class="padlist">${T.slice(0, 8).map(e => `<button class="pill" data-act="padcadq" data-k="${e.k}">🎁 ${cap(cadNomEvt(e))}${e.noel ? '' : ` · ${dShort(e.d)}`}</button>`).join('')}</div>` : ''}
 ${p.av ? `<input class="note" placeholder="Qui vous remboursera ? (ex. mon employeur)" data-f="pad.qui" value="${esc(p.qui || '')}" maxlength="40" list="avnoms"><datalist id="avnoms">${[...avNoms(), 'Mon employeur'].filter((x, i, a) => a.indexOf(x) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}
 ${avecProv && p.provOpen ? `<div class="padlist">${provs.map(x => `<button class="pill" data-act="padprov" data-v="${x[0]}" aria-pressed="${(p.prov || '') === x[0]}">${x[1]}${x[2] ? ` · ${x[2]}` : ''}</button>`).join('')}</div>` : ''}
@@ -2905,7 +2906,7 @@ const ACT = {
   padprov: el => { padS.prov = el.dataset.v || null; padS.provOpen = false; },
   padprovopen: () => { padS.provOpen = !padS.provOpen; padS.cadOpen = false; },
   padcadq: el => { padS.cadQ = padS.cadQ === el.dataset.k ? null : el.dataset.k; padS.cadOpen = false; },
-  padcadp: el => { padS.cadP = el.dataset.v || ''; },
+  padcadp: el => { padS.cadP = el.dataset.v || ''; if (padS.cadP === '_autre') { padS.prov = null; padS.provOpen = false; } },
   padcadopen: () => { padS.cadOpen = !padS.cadOpen; padS.provOpen = false; },
   padav: () => { padS.av = !padS.av; if (padS.av) padS.prov = null; },
   padavq: el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; padS.avQui = o.avance; padS.avIds = [o.id]; padS.pick = false; return savePad('rembourse'); },
