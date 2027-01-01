@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.63.4';
+const VERSION = 'v2.63.5';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1917,6 +1917,13 @@ const cadRec = () => RECS.find(r => r.categorie === 'provision' && r.cad) || nul
 // « Cadeaux » seul prêtait à confusion avec les cadeaux faits à d'autres (filleuls, amis) : la provision dit ce qu'elle couvre.
 const CADLIB = 'Anniversaires et Noël';
 function cadNom() { const r = cadRec(); if (r && r.libelle === 'Cadeaux') updateDoc0(doc(col('recurrences'), r.id), { libelle: CADLIB }).catch(() => {}); }
+// Tous les anniversaires et Noël à venir sur un an (et ceux des deux dernières semaines), pas encore réglés : pour acheter en avance.
+function cadProchains() {
+  const r = cadRec(); if (!r || r.actif === false) return [];
+  const t = today(), ne = r.creeLe ? B.key(new Date(r.creeLe)) : '';
+  return B.evtCadeaux(r.cad.P, B.addDays(t, -14), B.addDays(t, 366)).filter(e => e.d >= ne && !(r.cad.faits || {})[e.k]);
+}
+const cadNomEvt = e => e.noel ? 'Noël' : `l'anniversaire ${dePrenom(esc(e.l || '?'))}`;
 // Anniversaires et Noël en cours (de 3 semaines avant, 6 pour Noël, à 2 semaines après), pas encore réglés.
 function cadFenetre() {
   const r = cadRec(); if (!r || r.actif === false) return [];
@@ -2474,6 +2481,17 @@ const invitBloc = c => `<div class="invit"><p class="small">Code à donner à vo
 
 
 /* ---------- feuilles ---------- */
+// Dans le pavé : rattacher la dépense à un anniversaire ou à Noël. Ceux qui approchent sont proposés d'office ;
+// les autres (dans un mois, à Noël prochain…) se choisissent dans la liste, pour acheter en avance.
+function padCad(p) {
+  const T = cadProchains(); if (!T.length) return '';
+  const pill = e => `<button class="pill" data-act="padcadq" data-k="${e.k}" aria-pressed="${p.cadQ === e.k}">🎁 Pour ${cadNomEvt(e)}${e.noel ? '' : ` (${dShort(e.d)})`} ?</button>`;
+  const sel = T.find(e => e.k === p.cadQ);
+  if (sel && !p.cadOpen) return `<div class="pills provp cadq">${pill(sel)}</div>`;
+  const proches = cadFenetre().filter(e => T.some(x => x.k === e.k));
+  if (p.cadOpen) return `<div class="pills provp cadq">${T.slice(0, 8).map(pill).join('')}</div>`;
+  return `<div class="pills provp cadq">${proches.map(pill).join('')}<button class="pill" data-act="padcadopen">🎁 ${proches.length ? 'Un autre anniversaire ou Noël…' : 'Pour un anniversaire ou Noël ?'}</button></div>`;
+}
 function padSheet() {
   const p = padS, entree = p.sens === 'entree';
   const sugg = entree ? Object.keys(B.CATS_IN) : B.suggest(OPS);
@@ -2482,7 +2500,7 @@ function padSheet() {
   return `<div class="sheet pad"><header><div class="tabs2 mini"><button data-act="padsens" data-v="sortie" aria-pressed="${!entree}">Dépense</button><button data-act="padsens" data-v="entree" aria-pressed="${entree}">Rentrée</button></div><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></header>
 ${p.editId ? '' : impInput('📷 Importer une capture de ma banque', 'impbtn')}<div class="amount ${entree ? 'g' : ''}">${p.buf ? esc(p.buf) : '0'}<span> €</span></div>
 <div class="padrow"><div class="pills">${[[today(), 'Aujourd\'hui'], [B.addDays(today(), -1), 'Hier']].map(([d, l]) => `<button class="pill" data-act="paddate" data-v="${d}" aria-pressed="${p.date === d}">${l}</button>`).join('')}<label class="pill datep" aria-pressed="${p.date !== today() && p.date !== B.addDays(today(), -1)}">${p.date !== today() && p.date !== B.addDays(today(), -1) ? dShort(p.date) : 'Autre jour'}<input type="date" data-f="pad.date" value="${p.date}" max="${B.addDays(today(), 60)}"></label></div>
-<input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${entree || p.editId || p.cad || p.av ? '' : cadFenetre().map(e => `<div class="pills provp cadq"><button class="pill" data-act="padcadq" data-k="${e.k}" aria-pressed="${p.cadQ === e.k}">🎁 Pour ${e.noel ? 'Noël' : `l'anniversaire ${dePrenom(esc(e.l || '?'))}`} ?</button></div>`).join('')}${entree ? '' : `<div class="pills provp"><button class="pill" data-act="padav" aria-pressed="${!!p.av}">↪️ Avance à me faire rembourser</button></div>${p.av ? `<input class="note" placeholder="Qui vous remboursera ? (ex. mon employeur)" data-f="pad.qui" value="${esc(p.qui || '')}" maxlength="40" list="avnoms"><datalist id="avnoms">${[...avNoms(), 'Mon employeur'].filter((x, i, a) => a.indexOf(x) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}`}${!entree && !p.av && (lignesProv().length || (F.epargne || 0) > 0 || ticketsOn()) ? `<div class="pills provp"><span class="small">Payé avec :</span><button class="pill" data-act="padprov" data-v="" aria-pressed="${!p.prov}">Mon quotidien</button>${ticketsOn() ? `<button class="pill" data-act="padprov" data-v="tickets" aria-pressed="${p.prov === 'tickets'}">🍽️ Titres-restaurant · ${eu(Math.max(0, ticketsSolde() + (p.editId && OPS.find(o => o.id === p.editId)?.provision === 'tickets' ? OPS.find(o => o.id === p.editId).montant : 0)), true)}</button>` : ''}${lignesProv().map(r => `<button class="pill" data-act="padprov" data-v="${r.id}" aria-pressed="${p.prov === r.id}">${recIc(r)} ${esc(r.libelle)} · ${eu(cagnotte(r.id), true)}</button>`).join('')}${(F.epargne || 0) > 0 ? `<button class="pill" data-act="padprov" data-v="precaution" aria-pressed="${p.prov === 'precaution'}">🛟 Épargne de précaution · ${eu(F.epargne, true)}</button>` : ''}</div>${p.prov === 'precaution' ? '<p class="soft small">Pour un vrai imprévu : la dépense ne pèse pas sur votre quotidien, elle est prise sur votre coussin. Pensez à le reconstituer.</p>' : ''}` : ''}${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
+<input class="note" placeholder="Note (facultatif)" data-f="pad.note" value="${esc(p.note)}" maxlength="140">${entree || p.editId || p.cad || p.av ? '' : padCad(p)}${entree ? '' : `<div class="pills provp"><button class="pill" data-act="padav" aria-pressed="${!!p.av}">↪️ Avance à me faire rembourser</button></div>${p.av ? `<input class="note" placeholder="Qui vous remboursera ? (ex. mon employeur)" data-f="pad.qui" value="${esc(p.qui || '')}" maxlength="40" list="avnoms"><datalist id="avnoms">${[...avNoms(), 'Mon employeur'].filter((x, i, a) => a.indexOf(x) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}`}${!entree && !p.av && (lignesProv().length || (F.epargne || 0) > 0 || ticketsOn()) ? `<div class="pills provp"><span class="small">Payé avec :</span><button class="pill" data-act="padprov" data-v="" aria-pressed="${!p.prov}">Mon quotidien</button>${ticketsOn() ? `<button class="pill" data-act="padprov" data-v="tickets" aria-pressed="${p.prov === 'tickets'}">🍽️ Titres-restaurant · ${eu(Math.max(0, ticketsSolde() + (p.editId && OPS.find(o => o.id === p.editId)?.provision === 'tickets' ? OPS.find(o => o.id === p.editId).montant : 0)), true)}</button>` : ''}${lignesProv().map(r => `<button class="pill" data-act="padprov" data-v="${r.id}" aria-pressed="${p.prov === r.id}">${recIc(r)} ${esc(r.libelle)} · ${eu(cagnotte(r.id), true)}</button>`).join('')}${(F.epargne || 0) > 0 ? `<button class="pill" data-act="padprov" data-v="precaution" aria-pressed="${p.prov === 'precaution'}">🛟 Épargne de précaution · ${eu(F.epargne, true)}</button>` : ''}</div>${p.prov === 'precaution' ? '<p class="soft small">Pour un vrai imprévu : la dépense ne pèse pas sur votre quotidien, elle est prise sur votre coussin. Pensez à le reconstituer.</p>' : ''}` : ''}${entree ? '<p class="soft small center">Vos revenus réguliers sont déjà dans votre plan : notez ici l\'exceptionnel (prime, remboursement, vente…).</p>' : ''}</div>
 <div class="keys">${keys.map(k => `<button data-act="key" data-k="${k}" aria-label="${k === 'del' ? 'Effacer' : k}">${k === 'del' ? I.del : k}</button>`).join('')}</div>
 ${p.cad && !p.editId ? '<div class="row"><button class="btn" data-act="padsave">Enregistrer ce cadeau</button></div>' : entree && p.pick ? `<p class="soft small center">Remboursement de quoi ? Il viendra en déduction de ce poste, sans gonfler vos rentrées.</p>
 <div class="cats">${avOuvertes().filter(o => !p.avId || o.id === p.avId).map(o => `<button class="catb" data-act="padavq" data-id="${o.id}"><span>↪️</span><b>Avance · ${esc(avTitre(o))} (${eu(avReste(o), true)})</b></button>`).join('')}${['sante', ...B.suggest(OPS, new Date(), 6).filter(k => k !== 'sante')].slice(0, 6).map(k => `<button class="catb ${p.pour === k ? 'on' : ''}" data-act="padpour" data-k="${k}"><span>${B.CATS[k].ic}</span><b>${B.CATS[k].label}</b></button>`).join('')}<button class="catb ${p.cat === 'rembourse' && !p.pour && p.editId ? 'on' : ''}" data-act="padpour" data-k=""><span>➕</span><b>Rien de précis</b></button></div>` : `<p class="soft small center">${p.editId ? 'Choisissez la catégorie ou enregistrez' : 'Touchez une catégorie pour enregistrer'}</p>
@@ -2857,7 +2875,8 @@ const ACT = {
   chqquot: async el => { for (const id of el.dataset.id.split(',')) await updateDoc(doc(col('operations'), id), { quot: true }); sheet = null; flash('Gardées sur votre quotidien', 'Pépite ne vous le proposera plus pour ces charges.'); },
   padpour: el => { padS.pour = el.dataset.k || null; padS.pick = false; return savePad('rembourse'); },
   padprov: el => { padS.prov = el.dataset.v || null; },
-  padcadq: el => { padS.cadQ = padS.cadQ === el.dataset.k ? null : el.dataset.k; },
+  padcadq: el => { padS.cadQ = padS.cadQ === el.dataset.k ? null : el.dataset.k; padS.cadOpen = false; },
+  padcadopen: () => { padS.cadOpen = true; },
   padav: () => { padS.av = !padS.av; if (padS.av) padS.prov = null; },
   padavq: el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; padS.avQui = o.avance; padS.avIds = [o.id]; padS.pick = false; return savePad('rembourse'); },
   avun: el => { const o = OPS.find(x => x.id === el.dataset.id); if (o) { sheet = null; return avRendre(o.avance, avReste(o), { ids: [o.id] }); } },
