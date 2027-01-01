@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.64.0';
+const VERSION = 'v2.64.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1063,7 +1063,7 @@ async function savePad(cat) {
   const sens = cat === 'epargne' ? 'epargne' : padS.sens;
   const av = sens === 'sortie' && padS.av ? ((padS.qui || '').trim().slice(0, 40) || 'Quelqu\'un') : null;
   const prov = sens === 'sortie' && !av && padS.prov && (padS.prov === 'precaution' || (padS.prov === 'tickets' && ticketsOn()) || RECS.some(r => r.id === padS.prov)) ? padS.prov : null;
-  const data = { sens, montant: m, categorie: cat, date: padS.date, note: padS.note.trim().slice(0, 140), provision: prov, avance: av, pour: sens === 'entree' && cat === 'rembourse' && padS.pour && B.CATS[padS.pour] ? padS.pour : null, env: sens === 'sortie' && padS.env && padS.env !== (envMap()[cat] || (B.CATS[cat] || {}).env) ? padS.env : null, ...(padS.cad && !padS.editId && sens === 'sortie' ? { cad: padS.cad } : {}) };
+  const data = { sens, montant: m, categorie: cat, date: padS.date, note: padS.note.trim().slice(0, 140), provision: prov, avance: av, pour: sens === 'entree' && cat === 'rembourse' && padS.pour && B.CATS[padS.pour] ? padS.pour : null, env: sens === 'sortie' && padS.env && padS.env !== (envMap()[cat] || (B.CATS[cat] || {}).env) ? padS.env : null, ...(padS.cad && !padS.editId && sens === 'sortie' ? { cad: padS.cad, ...(padS.cadP && /^noel\|/.test(padS.cad) ? { cadP: padS.cadP } : {}) } : {}) };
   const lbl = data.pour ? catLbl(data).label : cat === 'epargne' ? B.CAT_EPARGNE.label : (B.CATS[cat] || B.CATS_IN[cat] || {}).label || cat;
   try {
     if (padS.editId) {
@@ -2010,7 +2010,14 @@ function cadCard() {
   return `<section class="card"><h3>🎁 ${L.length > 1 ? 'Des cadeaux à prévoir' : `${cadTitre(L[0])}, le ${dLong(L[0].d)}`}</h3>${L.map(e => {
     const dep = cadDep(e.k), ca = Math.max(0, cagnotte(r.id)), ec = dep - e.m;
     return `<div class="dbl"><p>${L.length > 1 ? `<b>${cadTitre(e)}</b>, le ${dLong(e.d)}<br>` : ''}${money(e.m, '', true)} prévus${e.f ? `, dont ${money(e.f, '', true)} pour la fête` : ''}.${dep ? ` Déjà ${money(dep, '', true)} dépensés${ec > 0 ? ` : <b>${money(ec, '', true)} de plus que prévu</b>` : ec < 0 ? `, il reste ${money(-ec, '', true)}` : ', pile votre budget'}.` : ''}${dep >= e.m ? '' : `<br><span class="soft small">${ca >= e.m - dep ? `Votre provision est prête : ${eu(ca, true)} de côté.` : ca > 0 ? `${eu(ca, true)} de côté pour l'instant. Ce qui manque passera sur votre quotidien.` : 'Rien de côté pour l\'instant : il passera sur votre quotidien.'}</span>`}</p><div class="row"><button class="btn sm" data-act="cadnote" data-k="${e.k}">Ajouter une dépense</button><button class="btn ghost sm" data-act="cadfait" data-k="${e.k}">${arm === 'cadfait' + e.k ? 'Oui, fermer la carte' : 'Tout est payé'}</button></div>${arm === 'cadfait' + e.k ? `<p class="soft small">Plus rien à acheter pour ${e.noel ? 'Noël' : `l'anniversaire ${dePrenom(esc(e.l || '?'))}`} ? La carte disparaît jusqu'à l'an prochain.</p>` : ''}${(() => { const nq = OPS.filter(o => o.cad === e.k && o.sens === 'sortie' && !o.provision).reduce((x, o) => x + o.montant, 0), p = Math.min(nq, ca); return p > 0 ? `<button class="btn gr sm" data-act="cadpayer" data-k="${e.k}" style="margin-top:8px">Payer ${eu(p, true)} de plus avec la provision</button>` : ''; })()}<button class="link small" data-act="caddeja" data-k="${e.k}">J'ai déjà payé une partie</button></div>`;
-  }).join('')}</section>`;
+  }).join('')}${L.filter(e => e.noel).map(e => cadNoelDetail(r, e)).join('')}</section>`;
+}
+// Noël reste une seule enveloppe, mais chaque personne garde son budget et ce qui a été dépensé pour elle.
+function cadNoelDetail(r, e) {
+  const P = (r.cad.P || []).filter(x => x.n > 0), O = OPS.filter(o => o.cad === e.k && o.sens === 'sortie');
+  if (!P.length) return '';
+  const dep = id => O.filter(o => (o.cadP || '') === id).reduce((x, o) => x + o.montant, 0), commun = dep('');
+  return `<div class="noelp">${P.map(x => { const d = dep(x.id), ec = d - x.n; return `<div class="pl"><span>${esc(x.l)}</span><span class="iv ${ec > 0 ? 'neg' : ''}">${eu(d, true)} <small class="soft">sur ${eu(x.n, true)}</small></span></div>`; }).join('')}${commun ? `<div class="pl"><span>Plusieurs ou commun</span><span class="iv">${eu(commun, true)}</span></div>` : ''}</div>`;
 }
 function cadInvit() {
   if (cadRec() || F.reglages.cadVu || !(KB.length || aEnfants()) || !RECS.length) return '';
@@ -2505,7 +2512,9 @@ function padOpts(p) {
   }
   if (!p.cadQ) chips.push(`<button class="pill" data-act="padav" aria-pressed="${!!p.av}">↪️ Avance${p.av ? ' ✕' : ''}</button>`);
   if (avecProv) chips.push(`<button class="pill" data-act="padprovopen" aria-expanded="${!!p.provOpen}" aria-pressed="${!!p.prov}">Payé avec : ${cur[1]}${cur[2] ? ` · ${cur[2]}` : ''} ▾</button>`);
+  const gens = sel && sel.noel ? (cadRec()?.cad.P || []).filter(x => x.n > 0) : [];
   return `<div class="pills padopts">${chips.join('')}</div>
+${gens.length ? `<div class="padlist"><span class="small" style="width:100%;text-align:center;font-weight:800">Pour qui ?</span>${gens.map(x => `<button class="pill" data-act="padcadp" data-v="${x.id}" aria-pressed="${p.cadP === x.id}">${esc(x.l)}</button>`).join('')}<button class="pill" data-act="padcadp" data-v="" aria-pressed="${!p.cadP}">Plusieurs ou commun</button></div>` : ''}
 ${p.cadOpen && !sel ? `<div class="padlist">${T.slice(0, 8).map(e => `<button class="pill" data-act="padcadq" data-k="${e.k}">🎁 ${cap(cadNomEvt(e))}${e.noel ? '' : ` · ${dShort(e.d)}`}</button>`).join('')}</div>` : ''}
 ${p.av ? `<input class="note" placeholder="Qui vous remboursera ? (ex. mon employeur)" data-f="pad.qui" value="${esc(p.qui || '')}" maxlength="40" list="avnoms"><datalist id="avnoms">${[...avNoms(), 'Mon employeur'].filter((x, i, a) => a.indexOf(x) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}
 ${avecProv && p.provOpen ? `<div class="padlist">${provs.map(x => `<button class="pill" data-act="padprov" data-v="${x[0]}" aria-pressed="${(p.prov || '') === x[0]}">${x[1]}${x[2] ? ` · ${x[2]}` : ''}</button>`).join('')}</div>` : ''}
@@ -2896,6 +2905,7 @@ const ACT = {
   padprov: el => { padS.prov = el.dataset.v || null; padS.provOpen = false; },
   padprovopen: () => { padS.provOpen = !padS.provOpen; padS.cadOpen = false; },
   padcadq: el => { padS.cadQ = padS.cadQ === el.dataset.k ? null : el.dataset.k; padS.cadOpen = false; },
+  padcadp: el => { padS.cadP = el.dataset.v || ''; },
   padcadopen: () => { padS.cadOpen = !padS.cadOpen; padS.provOpen = false; },
   padav: () => { padS.av = !padS.av; if (padS.av) padS.prov = null; },
   padavq: el => { const o = OPS.find(x => x.id === el.dataset.id); if (!o) return; padS.avQui = o.avance; padS.avIds = [o.id]; padS.pick = false; return savePad('rembourse'); },
