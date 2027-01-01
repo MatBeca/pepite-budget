@@ -11,7 +11,7 @@ import * as B from './budget.js';
 import * as J from './journal.js';
 import { MATS, matSVG, mystSVG } from './pepites.js';
 
-const VERSION = 'v2.63.0';
+const VERSION = 'v2.63.1';
 const $app = document.getElementById('app');
 const N = ' ';
 
@@ -1981,7 +1981,7 @@ function cadCard() {
   if (!L.length) return '';
   return `<section class="card"><h3>🎁 ${L.length > 1 ? 'Des cadeaux à prévoir' : `${cadTitre(L[0])}, le ${dLong(L[0].d)}`}</h3>${L.map(e => {
     const dep = cadDep(e.k), ca = Math.max(0, cagnotte(r.id)), ec = dep - e.m;
-    return `<div class="dbl"><p>${L.length > 1 ? `<b>${cadTitre(e)}</b>, le ${dLong(e.d)}<br>` : ''}${money(e.m, '', true)} prévus${e.f ? `, dont ${money(e.f, '', true)} pour la fête` : ''}.${dep ? ` Déjà ${money(dep, '', true)} dépensés${ec > 0 ? ` : <b>${money(ec, '', true)} de plus que prévu</b>` : ec < 0 ? `, il reste ${money(-ec, '', true)}` : ', pile votre budget'}.` : ''}${dep >= e.m ? '' : `<br><span class="soft small">${ca >= e.m - dep ? `Votre provision est prête : ${eu(ca, true)} de côté.` : ca > 0 ? `${eu(ca, true)} de côté pour l'instant. Ce qui manque passera sur votre quotidien.` : 'Rien de côté pour l\'instant : il passera sur votre quotidien.'}</span>`}</p><div class="row"><button class="btn sm" data-act="cadnote" data-k="${e.k}">Noter un cadeau</button><button class="btn ghost sm" data-act="cadfait" data-k="${e.k}">C'est réglé</button></div><button class="link small" data-act="caddeja" data-k="${e.k}">J'ai déjà payé une partie</button></div>`;
+    return `<div class="dbl"><p>${L.length > 1 ? `<b>${cadTitre(e)}</b>, le ${dLong(e.d)}<br>` : ''}${money(e.m, '', true)} prévus${e.f ? `, dont ${money(e.f, '', true)} pour la fête` : ''}.${dep ? ` Déjà ${money(dep, '', true)} dépensés${ec > 0 ? ` : <b>${money(ec, '', true)} de plus que prévu</b>` : ec < 0 ? `, il reste ${money(-ec, '', true)}` : ', pile votre budget'}.` : ''}${dep >= e.m ? '' : `<br><span class="soft small">${ca >= e.m - dep ? `Votre provision est prête : ${eu(ca, true)} de côté.` : ca > 0 ? `${eu(ca, true)} de côté pour l'instant. Ce qui manque passera sur votre quotidien.` : 'Rien de côté pour l\'instant : il passera sur votre quotidien.'}</span>`}</p><div class="row"><button class="btn sm" data-act="cadnote" data-k="${e.k}">Noter un cadeau</button><button class="btn ghost sm" data-act="cadfait" data-k="${e.k}">${arm === 'cadfait' + e.k ? 'Oui, fermer la carte' : 'Tout est payé'}</button></div>${arm === 'cadfait' + e.k ? `<p class="soft small">Plus rien à acheter pour ${e.noel ? 'Noël' : `l'anniversaire ${dePrenom(esc(e.l || '?'))}`} ? La carte disparaît jusqu'à l'an prochain.</p>` : ''}<button class="link small" data-act="caddeja" data-k="${e.k}">J'ai déjà payé une partie</button></div>`;
   }).join('')}</section>`;
 }
 function cadInvit() {
@@ -2942,7 +2942,7 @@ const ACT = {
     }
     sheet = null; flash('Rattaché', pris ? `${eu(pris, true)} payés par votre provision${quot ? `, ${eu(quot, true)} restent sur votre quotidien` : ''}. Virez ${eu(pris, true)} de votre épargne vers votre compte si ce n'est pas déjà fait.` : 'Votre provision est vide : ces dépenses restent sur votre quotidien.');
   },
-  cadfait: async el => { const r = cadRec(); if (!r) return; await updateDoc(doc(col('recurrences'), r.id), { [`cad.faits.${el.dataset.k}`]: today() }); flash('C\'est réglé', 'Rendez-vous l\'an prochain.'); },
+  cadfait: async el => { if (arm !== 'cadfait' + el.dataset.k) { arm = 'cadfait' + el.dataset.k; return; } arm = null; const r = cadRec(); if (!r) return; await updateDoc(doc(col('recurrences'), r.id), { [`cad.faits.${el.dataset.k}`]: today() }); flash('Tout est payé', 'La carte revient l\'an prochain.'); },
   recedit: el => { const r = RECS.find(x => x.id === el.dataset.id); if (!r) return; if (r.cad) return cadOuvre(); sheet = { t: 'rec', back: el.dataset.b || 'recs', r: { ...r, m: inEuro(r.montant), ...(estCh(r) ? { charges: (r.charges || []).map(c => ({ ...c, mE: inEuro(c.m) })) } : {}) } }; if (estCh(r) && !(r.charges || []).length) sheet.r.charges = [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }]; },
   chgo: () => { const P = provCh(); if (P) return ACT.recedit({ dataset: { id: P.id, b: 'plan' } }); sheet = { t: 'rec', back: 'plan', r: { sens: 'sortie', libelle: 'Provision pour charges', m: '', categorie: 'provision', frequence: 'mensuelle', jour: 1, actif: true, auto: false, pourCharges: true, init: F.reglages.pc && F.reglages.pc.init ? inEuro(F.reglages.pc.init) : '', charges: [{ id: newId(), l: '', mE: '', f: 'trimestrielle', mo: new Date().getMonth() + 1, j: 1, cat: 'logement' }] } }; },
   provnew: () => { sheet = { t: 'provnew' }; },
